@@ -329,13 +329,13 @@ export function localFrameEnv(root: string, ctx: SiteContext, options: LocalFram
     originsFor: (req) => {
       const named = ctx.namedOrigins?.(req.headers.host) ?? null;
       if (!named) return null;
-      const port = new URL(named.shell).port;
       return {
         shell: named.shell,
         shellOrigins: [named.shell],
         content: named.content,
         connectSrc: [named.shell.replace(/^http:/, 'ws:')],
-        frameSrc: `http://*.frame.localhost${port ? `:${port}` : ''}`,
+        // The page origins at the same place as this one (`<id>.frame.<localhost or a local alias>:<port>`).
+        frameSrc: named.content.replace(/^http:\/\/[^.]+\./, 'http://*.'),
       };
     },
     withholdIdentity: false,

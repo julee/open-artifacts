@@ -7,6 +7,7 @@ import { open } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 import { MEDIA_TYPES, mediaTypeOf, withLegacyEnvelope, type FrameDeniedReason } from '@openartifactsai/protocol';
+import { isLocalAliasName } from '@openartifactsai/protocol/local-names';
 
 /** Media types by extension (the protocol's table, which the daemon shares uploads by too). */
 export const MIME: Readonly<Record<string, string>> = MEDIA_TYPES;
@@ -183,5 +184,5 @@ export function sendError(res: ServerResponse, error: unknown): void {
 export function isLocalHost(host: string | undefined): boolean {
   if (!host) return false;
   const name = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
-  return name === 'localhost' || name === '127.0.0.1' || name === '::1' || name.endsWith('.localhost');
+  return name === 'localhost' || name === '127.0.0.1' || name === '::1' || name.endsWith('.localhost') || isLocalAliasName(name);
 }

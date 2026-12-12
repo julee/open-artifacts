@@ -54,7 +54,14 @@ type Any = any;
   const askedOuter = params.get('open_artifacts_shell') || params.get(LEGACY_SHELL_PARAM) || '';
   // A loopback Shell is taken at once; any other only when the session names it (a site's app origin), so a page
   // that frames this one under a made-up parameter speaks to no one. Its messages until then wait in `outerEarly`.
-  let outerOrigin: string | null = LOCAL_ORIGIN.test(askedOuter) ? askedOuter : null;
+  // Fork patch: a Shell on the local alias this page is served under (`<label>.type.<alias>` framed by `<alias>`):
+  // the server answers that name only when its owner declared the alias, so it is this computer too.
+  const ALIAS_ORIGIN = /^http:\/\/([a-z0-9.-]+)(:\d{1,5})?$/.exec(askedOuter);
+  const onAlias =
+    !!ALIAS_ORIGIN &&
+    (location.hostname.endsWith(`.type.${ALIAS_ORIGIN[1]}`) || location.hostname.endsWith(`.frame.${ALIAS_ORIGIN[1]}`)) &&
+    (ALIAS_ORIGIN[2] ?? '') === (location.port ? `:${location.port}` : '');
+  let outerOrigin: string | null = LOCAL_ORIGIN.test(askedOuter) || onAlias ? askedOuter : null;
   let outer: Window | null = outerOrigin && window.parent !== window ? window.parent : null;
   const outerPending = !outer && !!askedOuter && window.parent !== window;
   const outerEarly: unknown[] = [];
