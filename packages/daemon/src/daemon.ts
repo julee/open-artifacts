@@ -190,7 +190,7 @@ import { ensureDir, expandHome, files, homeResolution, inside, openArtifactsHome
 import { ACTION_CALL_MS, TypeServers } from './servers.ts';
 import { proxyRequest, proxyUpgrade, type ProxyTarget } from './local-proxy.ts';
 import { OwnerAccess, type OwnerOptions } from './owner-access.ts';
-import { artifactHostOf, localTypeOrigin, loopbackHostPort, retargetLocalName, typeHostOf } from '@openartifactsai/protocol/local-names';
+import { artifactHostOf, localFrameSource, localTypeOrigin, loopbackHostPort, retargetLocalName, typeHostOf } from '@openartifactsai/protocol/local-names';
 import { badModeVariable, nodeChildren } from './node-children.ts';
 import { readPreset, type CloudPreset } from './preset.ts';
 import { ReleaseGuard, releaseView, writeMarkerRelease } from './release-guard.ts';
@@ -2279,7 +2279,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     // Shell's frame, the page's own too (CSP host sources cannot spell an id with '_': any page origin on this port).
     const port = this.portOf(req);
     const policy = restrictedStatic(this.typeOf(record))
-      ? this.ownerRequests.has(req) ? `frame-src ${new URL(await this.ownerAccess.address(this.frameOrigin(id))).origin}` : `frame-src http://*.frame.localhost${port ? `:${port}` : ''}`
+      ? this.ownerRequests.has(req) ? `frame-src ${new URL(await this.ownerAccess.address(this.frameOrigin(id))).origin}` : `frame-src ${localFrameSource(port)}`
       : null;
     sendHtml(res, (template ?? FALLBACK_SHELL).replace(BOOT_PLACEHOLDER, () => scriptJson(boot)), policy);
   }

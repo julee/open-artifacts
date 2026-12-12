@@ -8,6 +8,7 @@ import { ensureDaemon, type EnsureDaemonOptions } from '@openartifactsai/harness
 import { LIBRARY_ROUTES, hostToShellOf, type ArtifactView, type DaemonState, type FolderView, type HostToShell, type TypeView } from '@openartifactsai/protocol';
 import { artifactList, deleteAnswer, FOLDER_ROUTES, folderList, folderRouteOf, importedView, openAnswer, pageView as shapeView, SETTINGS_ROUTES, settingsRouteOf, thumbnailStamp, type ChangelogAnswer, type PageArtifact } from '@openartifactsai/library-page/library';
 import { PATHS, SHELL_EVENT, type StartedArtifact, type UpdateCheck } from '../shared/routes.ts';
+import { localAliases } from '@openartifactsai/protocol/local-names';
 import type { DshRoute } from './dsh.ts';
 import type { HostOpens } from './host-open.ts';
 
@@ -177,7 +178,10 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
     // The page shows it in its session's Browser itself: the daemon's own host.open would open it a second time.
     const opened = await api<{ view_url?: string }>(LIBRARY_ROUTES.open, { body: { id, host: false } });
     const view = pageView(await api<ArtifactView>(LIBRARY_ROUTES.artifact, { query: { id } }));
-    return json(openAnswer(opened, view));
+    const answer = openAnswer(opened, view);
+    // Fork patch: asked from another device (DSH reached over a tailnet), the daemon's loopback address is out of
+    // reach there: the same page on the owner's first local alias, when they declared one.
+    return json(fromAnotherDevice(request) ? { ...answer, url: onLocalAlias(answer.url) } : answer);
   });
 
   route(PATHS.preview, ['POST'], async (request) => {
@@ -369,4 +373,44 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
     await shellCommand(view, command);
     return json({ ok: true });
   });
+}
+
+// ---- local aliases (fork patch) ------------------------------------------------------------------------------------
+
+/** A host name (no port) that means the computer DSH runs on to whoever uses it. */
+const isLoopbackName = (name: string): boolean => {
+  const n = name.toLowerCase().replace(/^\[|\]$/g, '');
+  return n === 'localhost' || n.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(n) || n === '::1';
+};
+
+/** Whether a request came from a page served at an address other than this computer's loopback. */
+export function fromAnotherDevice(request: Request): boolean {
+  const names: string[] = [];
+  for (const header of ['x-forwarded-host', 'host']) {
+    const value = request.headers.get(header);
+    if (value) names.push(value.split(',')[0]!.trim());
+  }
+  try {
+    names.push(new URL(request.url).host);
+  } catch {
+    // No address: the headers decide.
+  }
+  return names.some((host) => {
+    const name = host.startsWith('[') ? host.slice(1, host.indexOf(']')) : host.replace(/:\d+$/, '');
+    return !!name && !isLoopbackName(name);
+  });
+}
+
+/** A daemon address on this computer's loopback (`http://127.0.0.1:4800/a/x`) on the first local alias instead. */
+export function onLocalAlias(address: string): string {
+  const alias = localAliases()[0];
+  if (!alias) return address;
+  try {
+    const url = new URL(address);
+    if (url.protocol !== 'http:' || !isLoopbackName(url.hostname)) return address;
+    url.hostname = alias;
+    return url.href;
+  } catch {
+    return address;
+  }
 }
