@@ -1,0 +1,20 @@
+{
+  "name": "open-artifacts",
+  "interface": {
+    "displayName": "Open Artifacts"
+  },
+  "plugins": [
+    {
+      "name": "open-artifacts",
+      "source": {
+        "source": "local",
+        "path": "./codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Creativity"
+    }
+  ]
+}

@@ -1,0 +1,1772 @@
+"use strict";
+(() => {
+  // packages/server-sdk/src/frame/client/shell.ts
+  (() => {
+    "use strict";
+    const LEGACY_SHELL_PARAM = "open_artifact_shell";
+    const LEGACY_ENVELOPE_KEY = "openArtifact";
+    const adoptLegacyEnvelope = (data) => {
+      if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+      const record = data;
+      if (record.openArtifacts !== void 0 || typeof record[LEGACY_ENVELOPE_KEY] !== "string") return data;
+      return { ...record, openArtifacts: record[LEGACY_ENVELOPE_KEY] };
+    };
+    const withLegacyEnvelope = (message) => ({ ...message, [LEGACY_ENVELOPE_KEY]: message.openArtifacts });
+    const $ = (id) => document.getElementById(id);
+    const params = new URLSearchParams(location.search);
+    const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d{1,5}$/;
+    const askedOuter = params.get("open_artifacts_shell") || params.get(LEGACY_SHELL_PARAM) || "";
+    const ALIAS_ORIGIN = /^http:\/\/([a-z0-9.-]+)(:\d{1,5})?$/.exec(askedOuter);
+    const onAlias = !!ALIAS_ORIGIN && (location.hostname.endsWith(`.type.${ALIAS_ORIGIN[1]}`) || location.hostname.endsWith(`.frame.${ALIAS_ORIGIN[1]}`)) && (ALIAS_ORIGIN[2] ?? "") === (location.port ? `:${location.port}` : "");
+    let outerOrigin = LOCAL_ORIGIN.test(askedOuter) || onAlias ? askedOuter : null;
+    let outer = outerOrigin && window.parent !== window ? window.parent : null;
+    const outerPending = !outer && !!askedOuter && window.parent !== window;
+    const outerEarly = [];
+    const client = randomId(16);
+    const api = (name) => new URL(`api/frame/${name}`, location.href).href;
+    const CHROME_PROTOCOL = 1;
+    const STALE_MESSAGE = "not run: the artifact was updated";
+    const UNDECLARED_MESSAGE = "the version this view runs does not declare it";
+    const DEFAULT_CAP_BUDGETS = { mcp: { callTool: 13e4 }, sample: { sample: 33e4 }, endpoints: { fetch: 13e4 }, assets: { upload: 27e4 } };
+    const ACKED = /* @__PURE__ */ new Set(["assets.upload", "comments.sendToAgent", "room.sendToAgentSession", "artifact.publish"]);
+    const SNAPSHOT_READY_S = 8;
+    const SNAPSHOT_HOLD_MS = 5e3;
+    const RELOAD_CAPTURE_MS = 250;
+    const HOT_SNAPSHOT_MS = 1500;
+    const HOT_VERDICT_MS = 2e3;
+    const BLOCKED_NOTICE_MS = 5e3;
+    const COMMENT_SHORTCUT = { id: "toggle_comment_mode", key: "KeyC", alt: true, skipInEditable: true };
+    let session = null;
+    let frame = null;
+    let leaving = null;
+    let pageWin = null;
+    let contentOrigin = "";
+    let ver = "";
+    let gen = 1;
+    let ready = false;
+    let readyTimer = null;
+    let revealHeld = false;
+    let revealed = false;
+    let connected = false;
+    let peers = [];
+    const subs = /* @__PURE__ */ new Map();
+    const rerun = /* @__PURE__ */ new Set();
+    let rerunTimer = null;
+    const pageTab = (() => {
+      const key = "open-artifacts:tab";
+      try {
+        const have = sessionStorage.getItem(key);
+        if (have && /^[0-9a-z]{1,32}$/.test(have)) return have;
+        const made = randomId(10).toLowerCase();
+        sessionStorage.setItem(key, made);
+        return made;
+      } catch {
+        return randomId(10).toLowerCase();
+      }
+    })();
+    function randomId(n) {
+      const a = new Uint8Array(n);
+      crypto.getRandomValues(a);
+      return Array.from(a, (b) => "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[b % 62]).join("");
+    }
+    async function post(name, body) {
+      const r = await fetch(api(name), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin" });
+      const out = await r.json().catch(() => ({ error: { code: "upstream_error", message: `HTTP ${r.status}` } }));
+      if (!r.ok && !out.error) out.error = { code: "upstream_error", message: `HTTP ${r.status}` };
+      return out;
+    }
+    async function cap(capName, method, arg, own = false) {
+      const out = await post("cap", { cap: capName, method, args: [arg], client, brokerGen: gen, ...own ? { shell: true } : {} });
+      if (out.error) throw out.error;
+      return out.result;
+    }
+    let backoff = 500;
+    function openStream() {
+      const u = new URL(api(`events?c=${client}`));
+      u.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      let ws;
+      try {
+        ws = new WebSocket(u.href, "baoyu-sse");
+      } catch {
+        setTimeout(openStream, backoff);
+        return;
+      }
+      ws.onmessage = (ev) => {
+        let m;
+        try {
+          m = JSON.parse(String(ev.data));
+        } catch {
+          return;
+        }
+        onEvent(m);
+      };
+      ws.onopen = () => {
+        backoff = 500;
+      };
+      ws.onclose = () => {
+        if (connected) {
+          connected = false;
+          toPage({ __frame_room_ev: true, kind: "connection", connected: false });
+        }
+        setTimeout(openStream, backoff);
+        backoff = Math.min(backoff * 2, 1e4);
+      };
+    }
+    let permissionRead;
+    async function refreshPermissions(forExport = false) {
+      if (!session || session.snapshot) return false;
+      let read = fetch(api("session"), { credentials: "same-origin", cache: "no-store" }).then((response) => response.ok ? response.json() : null).catch(() => null);
+      permissionRead = read;
+      let next = await read;
+      while (read !== permissionRead) {
+        if (!forExport) return false;
+        read = permissionRead;
+        next = await read;
+      }
+      if (!next || next.id !== session.id || next.me.id !== session.me.id) {
+        if (forExport) toast("Could not confirm export permission. Try again.");
+        return false;
+      }
+      session.agent = next.agent;
+      session.canExport = next.canExport;
+      session.comments = next.comments;
+      if (!next.comments.available) {
+        views?.close();
+        setList(false);
+        comments.threads = [];
+      }
+      views?.setThreads(comments.threads);
+      sendReport();
+      if (forExport && !session.canExport) toast("The owner has turned off exports for viewers.");
+      return session.canExport;
+    }
+    function refreshSharing() {
+      void refreshPermissions().then(() => refreshThreads());
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") refreshSharing();
+    });
+    function onEvent(m) {
+      if (m.t === "hello") {
+        connected = true;
+        peers = m.peers || [];
+        sendRoomState();
+        for (const id of subs.keys()) rerun.add(id);
+        scheduleRerun();
+        refreshSharing();
+        if (typeof m.brokerGen === "number" && m.brokerGen !== gen) void rewired({ t: "rewired", brokerGen: m.brokerGen, caps: session?.grants ?? [], reason: "type" });
+        else if (m.ver && ver && m.ver !== ver && m.ver !== deferredVer) updatePage(m.ver, null);
+      } else if (m.t === "db") {
+        const paths = Array.isArray(m.paths) ? m.paths : [];
+        for (const [id, s] of subs) if (!paths.length || paths.some((p) => touches(s, p))) rerun.add(id);
+        scheduleRerun();
+      } else if (m.t === "room") {
+        toPage({ __frame_room_ev: true, kind: "msg", topic: m.topic, data: m.data, from: m.from, by: m.by });
+      } else if (m.t === "peers") {
+        peers = m.peers || [];
+        toPage({ __frame_room_ev: true, kind: "peers", peers });
+      } else if (m.t === "files") {
+        if (m.from === client) {
+          ver = m.ver;
+          return;
+        }
+        updatePage(m.ver, m.paths);
+      } else if (m.t === "permissions") {
+        refreshSharing();
+      } else if (m.t === "comments") {
+        void refreshThreads();
+      } else if (m.t === "rewired") {
+        void rewired(m);
+      }
+    }
+    async function rewired(m) {
+      gen = m.brokerGen;
+      dropSamples();
+      toPage({ __frame_cap_rewired: true, caps: m.caps.map((c) => c === "artifact" ? "self" : c).concat(m.caps.includes("artifact") ? ["artifact"] : []), brokerGen: gen });
+      try {
+        const r = await fetch(api("session"), { credentials: "same-origin" });
+        if (r.ok) session = await r.json();
+      } catch {
+      }
+      if (m.reason === "type") reloadPage(session?.ver ?? ver);
+    }
+    function touches(sub, docPath) {
+      if (sub.kind === "doc") return sub.path === docPath;
+      return docPath.split("/").slice(0, -1).join("/") === sub.path;
+    }
+    function scheduleRerun() {
+      if (rerunTimer) return;
+      rerunTimer = setTimeout(() => {
+        rerunTimer = null;
+        const ids = [...rerun];
+        rerun.clear();
+        for (const id of ids) void runSub(id);
+      }, 30);
+    }
+    async function runSub(id) {
+      const s = subs.get(id);
+      if (!s) return;
+      const n = ++s.gen;
+      try {
+        const msg = { __frame_db_ev: true, sub: id };
+        if (s.kind === "doc") {
+          const r = await cap("db", "get", { path: s.path });
+          msg.exists = !!r.exists;
+          if (r.exists) msg.data = r.data;
+        } else {
+          const r = await cap("db", "query", { path: s.path, spec: s.spec || {} });
+          msg.docs = r.docs;
+        }
+        if (subs.get(id) === s && n === s.gen) toPage(msg);
+      } catch (error) {
+        if (subs.get(id) === s) toPage({ __frame_db_ev: true, sub: id, error });
+      }
+    }
+    function sendRoomState() {
+      toPage({ __frame_room_ev: true, kind: "connection", connected });
+      toPage({ __frame_room_ev: true, kind: "peers", peers });
+    }
+    function toPage(msg) {
+      if (!pageWin || !contentOrigin) return;
+      try {
+        pageWin.postMessage(msg, contentOrigin);
+      } catch {
+      }
+    }
+    const pageUrl = (v) => `${contentOrigin}/_f/${encodeURIComponent(v)}/${location.hash}`;
+    function pageFrame(v) {
+      const f = document.createElement("iframe");
+      f.title = session?.title || "Artifact";
+      f.allow = "clipboard-read *; clipboard-write *; fullscreen *; autoplay *; translator *; language-detector *";
+      f.referrerPolicy = "origin";
+      if (session?.sandbox) f.setAttribute("sandbox", session.sandbox);
+      f.name = JSON.stringify({ tab: pageTab });
+      f.src = pageUrl(v);
+      f.addEventListener("load", () => {
+        if (f !== frame) return;
+        takeOver();
+        dropSamples();
+        pageWin = f.contentWindow;
+        chrome.answered = 0;
+        chrome.sent = 0;
+        if (activity.known) toPage({ __frame_agent_activity: true, working: activity.working });
+        toOuter({ openArtifacts: "translate_status", status: { state: "idle", lang: null, usable: false }, fresh: true });
+      });
+      return f;
+    }
+    function mountPage() {
+      frame = pageFrame(ver);
+      $("stage").append(frame);
+      armReadyTimer();
+    }
+    let reloads = 0;
+    const captures = /* @__PURE__ */ new Map();
+    let hotWants = { snapshot: false, accept: false };
+    let updates = 0;
+    const verdicts = /* @__PURE__ */ new Map();
+    let deferredVer = null;
+    function updatePage(nextVer, changed) {
+      if (!frame) return;
+      if (!hotWants.accept || !ready || !pageWin) return reloadPage(nextVer);
+      const id = ++updates;
+      let answered = false;
+      const settle = (m) => {
+        if (answered) return;
+        answered = true;
+        clearTimeout(timer);
+        verdicts.delete(id);
+        if (id !== updates) return;
+        if (m?.verdict === "applied") {
+          ver = nextVer;
+          deferredVer = null;
+        } else if (m?.verdict === "deferred") {
+          deferredVer = nextVer;
+        } else {
+          reloadPage(nextVer, m?.required === "hard-reload");
+        }
+      };
+      verdicts.set(id, settle);
+      const timer = setTimeout(() => settle(null), HOT_VERDICT_MS);
+      toPage({ __frame_hot_update: true, id, from: { ver }, to: { ver: nextVer }, changed, timeoutMs: HOT_VERDICT_MS - 250 });
+    }
+    function reloadPage(nextVer, fresh = false) {
+      if (!frame) return;
+      ver = nextVer;
+      deferredVer = null;
+      const n = ++reloads;
+      if (fresh || !ready || !pageWin) return loadPageAgain(n);
+      let went = false;
+      const go = () => {
+        if (went) return;
+        went = true;
+        captures.delete(n);
+        loadPageAgain(n);
+      };
+      const waiting = new Set(hotWants.snapshot ? ["state", "snapshot"] : ["state"]);
+      captures.set(n, (part) => {
+        waiting.delete(part);
+        if (!waiting.size) go();
+      });
+      toPage({ __frame_hot_capture: true, gen: n, timeoutMs: HOT_SNAPSHOT_MS - 250 });
+      setTimeout(go, hotWants.snapshot ? HOT_SNAPSHOT_MS : RELOAD_CAPTURE_MS);
+    }
+    function loadPageAgain(n) {
+      if (!frame || n !== reloads) return;
+      const nextVer = ver;
+      ready = false;
+      revealed = false;
+      revealHeld = false;
+      hotWants = { snapshot: false, accept: false };
+      updates++;
+      shows(null);
+      subs.clear();
+      closeCard();
+      comments.custom = false;
+      comments.customPins = false;
+      comments.movable = false;
+      comments.pageButton = false;
+      setPlaced({});
+      views?.setPageButton(false);
+      views?.setMovable(false);
+      chrome.snapshot = null;
+      lastSnapshotText = "";
+      endPrint(false, "failed");
+      chrome.pendingExport = null;
+      const last = frame;
+      frame = pageFrame(nextVer);
+      pageWin = null;
+      if (leaving) last.remove();
+      else leaving = last;
+      leaving.before(frame);
+      armReadyTimer();
+      sendReport();
+    }
+    function takeOver() {
+      if (!leaving || !frame) return;
+      const focused = document.activeElement === leaving;
+      leaving.remove();
+      leaving = null;
+      if (focused) frame.focus();
+    }
+    function armReadyTimer() {
+      if (readyTimer) clearTimeout(readyTimer);
+      const s = Math.min(session?.snapshot ? SNAPSHOT_READY_S : Infinity, Math.max(5, Number(session?.readyTimeoutS) || 60));
+      readyTimer = setTimeout(() => {
+        if (!ready) showProblem("This page did not start", `It did not say it was ready within ${s} seconds.`);
+      }, s * 1e3);
+    }
+    function shows(state) {
+      if (state) document.documentElement.dataset.openArtifactsShell = state;
+      else delete document.documentElement.dataset.openArtifactsShell;
+    }
+    function reveal() {
+      if (revealed) return;
+      revealed = true;
+      shows("revealed");
+      toPage({ __frame_revealed: true });
+      toPage({ __frame_size_poke: true });
+    }
+    const theme = () => matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    const hostVisible = () => document.visibilityState !== "hidden";
+    function initMessage() {
+      const s = session;
+      const capabilities = {};
+      for (const c of s.grants) capabilities[c] = { config: s.configs[c] ?? {} };
+      return {
+        __frame_init: {
+          contract: s.contract,
+          changes: [],
+          flags: s.flags,
+          capabilities,
+          usable: [...s.grants, ...Object.keys(s.stubs)],
+          theme: theme(),
+          hostVisible: hostVisible(),
+          hostOverlays: [],
+          hostSides: {},
+          // Alt+C for comment mode, also while the page has focus.
+          hostKeys: s.comments?.available ? [COMMENT_SHORTCUT] : [],
+          hot: { gen: 0, phase: "final", from: null },
+          capBudgets: DEFAULT_CAP_BUDGETS,
+          capWants: true,
+          brokerGen: gen,
+          client
+        }
+      };
+    }
+    function viewportMessage() {
+      return {
+        __frame_viewport: true,
+        composer: { available: false, visible: false, unread: 0 },
+        safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+        bottomInset: 0,
+        topInset: 0
+      };
+    }
+    window.addEventListener("message", (ev) => {
+      const m = ev.data;
+      if (!m || typeof m !== "object") return;
+      if (frame && ev.source === frame.contentWindow && ev.origin === contentOrigin) {
+        pageWin = ev.source;
+        takeOver();
+        void fromPage(m);
+        return;
+      }
+      if (outer && ev.source === outer && ev.origin === outerOrigin) fromOuter(adoptLegacyEnvelope(m));
+      else if (outerPending && !session && ev.source === window.parent && ev.origin === askedOuter && outerEarly.length < 50) outerEarly.push(adoptLegacyEnvelope(m));
+    });
+    async function fromPage(m) {
+      if (m.__frame_connect === true) {
+        toPage(initMessage());
+        toPage(viewportMessage());
+        toPage({ __frame_host_visible: { visible: hostVisible() } });
+        sendRoomState();
+        sendCommentsState();
+        if (comments.on) toPage({ __open_artifacts_comments: true, op: "mode", on: true });
+        void refreshThreads();
+        return;
+      }
+      if (m.__frame_cap === true && typeof m.id === "string") return answerCap(m);
+      if (m.__frame_cap_want === true) return answerWant(m);
+      if (m.__frame_hot_state === true) {
+        if (typeof m.gen === "number") captures.get(m.gen)?.("state");
+        return;
+      }
+      if (m.__frame_hot_snapshot === true) {
+        if (typeof m.gen === "number") captures.get(m.gen)?.("snapshot");
+        return;
+      }
+      if (m.__frame_hot_demand === true) {
+        hotWants = { snapshot: m.snapshot === true, accept: m.accept === true };
+        return;
+      }
+      if (m.__frame_hot_verdict === true) {
+        if (typeof m.id === "number") verdicts.get(m.id)?.(m);
+        return;
+      }
+      if (m.__frame_hot_restart === true) {
+        reloadPage(deferredVer ?? ver, m.required === "hard-reload");
+        return;
+      }
+      if (m.__frame_ready === true) {
+        if (!ready) {
+          ready = true;
+          if (readyTimer) clearTimeout(readyTimer);
+          hideProblem();
+        }
+        if (!revealHeld) reveal();
+        openAskedThread();
+        return;
+      }
+      if (m.__frame_reveal_hold === true) {
+        revealHeld = true;
+        setTimeout(() => {
+          revealHeld = false;
+          if (ready) reveal();
+        }, session?.snapshot ? SNAPSHOT_HOLD_MS : 15e3);
+        return;
+      }
+      if (m.__frame_reveal_ready === true) {
+        revealHeld = false;
+        if (ready) reveal();
+        return;
+      }
+      if (m.__frame_flags_ask === true) return toPage({ __frame_flags: true, values: session?.flags ?? {} });
+      if (m.__frame_health === true) {
+        if (m.level === "error" || m.fatal) console.warn("[frame health]", m);
+        return;
+      }
+      if (m.__frame_chrome_hello === true) return chromeHello();
+      if (m.__frame_chrome_report === true) return chromeReport(m.snapshot);
+      if (m.__frame_chrome_decline === true) return printing?.request === m.request ? endPrint(false, "declined") : exportEnded(m.request, "declined");
+      if (m.__frame_print_ready === true) return printReady(m);
+      if (isObj(m.__fr)) return reviewHeard(m.__fr);
+      if (isObj(m.__ft_status)) return toOuter({ openArtifacts: "translate_status", status: m.__ft_status });
+      if (isObj(m.__ft_xl)) {
+        const { id, texts } = m.__ft_xl;
+        if (typeof id === "number" && Array.isArray(texts)) toOuter({ openArtifacts: "translate_text", id, texts });
+        return;
+      }
+      if (m.__open_artifacts_export_done === true) return exportEnded(m.request, "done");
+      if (m.__frame_title_from_content === true && typeof m.title === "string") {
+        const out = await post("title", { title: m.title, ifUnnamed: m.ifUnnamed !== false }).catch(() => null);
+        if (out && out.applied) document.title = out.title;
+        return;
+      }
+      if (m.__frame_agent_activity_ask === true) {
+        if (activity.asks++ < 8) {
+          activity.asked = true;
+          void pollActivity();
+        }
+        return;
+      }
+      if (m.__frame_comments_request === true) return commentsRequest(m);
+      if (m.__open_artifacts_comments_placed === true) {
+        if (session?.grants.includes("comments")) onPlaced(m.map);
+        return;
+      }
+      if (m.__frame_escape === true) return onEscape();
+      if (m.__frame_bare_keys_want === true) return toPage({ __frame_bare_keys: !views?.open() && !comments.listOpen });
+      if (m.__frame_anchor === true || m.type === "current_anchor") return onAnchor(m.fragment);
+      if (m.__open_artifacts_console === true) {
+        (m.level === "warn" ? console.warn : console.error)("[page]", String(m.text || ""));
+        return;
+      }
+      if (m.__open_artifacts_comments_sent === true) {
+        const done = sendTickets.get(m.ticket);
+        if (m.pending === true) return done?.(m);
+        sendTickets.delete(m.ticket);
+        done?.(m);
+        return;
+      }
+      if (m.__open_artifacts_comments_moved === true) return void onMoved(m);
+      if (m.__frame_nav === true && typeof m.url === "string") return openFromPage(m);
+      if (m.__frame_blocked === true) return tellBlocked(m.kind);
+      if (m.__frame_host_key === true) return hostKey(m.id);
+      if (typeof m.__frame_page_ring === "boolean") {
+        frame?.toggleAttribute("data-page-ring", m.__frame_page_ring);
+        return;
+      }
+    }
+    const BLOCKED_TEXT = {
+      link: "This link can’t be opened here.",
+      form: "This form can’t be sent from here.",
+      file: "This file can’t be opened here."
+    };
+    let lastBlockedNotice = 0;
+    function tellBlocked(kind) {
+      const text = typeof kind === "string" ? BLOCKED_TEXT[kind] : void 0;
+      const now = Date.now();
+      if (!text || now - lastBlockedNotice < BLOCKED_NOTICE_MS) return;
+      lastBlockedNotice = now;
+      toast(text);
+    }
+    let lastHostKey = 0;
+    function hostKey(id) {
+      if (id !== COMMENT_SHORTCUT.id || !frame || document.activeElement !== frame || !document.hasFocus() || document.fullscreenElement) return;
+      const now = performance.now();
+      if (now - lastHostKey < 50) return;
+      lastHostKey = now;
+      toggleCommentsByKey(true);
+    }
+    function toggleCommentsByKey(fromPage2) {
+      if (!session?.comments?.available) return;
+      const on = !comments.on;
+      setMode(on);
+      if (on && fromPage2) toPage({ __frame_leave_field: true });
+    }
+    function isCommentShortcut(ev) {
+      if (!ev.altKey || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.isComposing || ev.keyCode === 229) return false;
+      const letter = /^[ -~]$/.test(ev.key) ? ev.key.toUpperCase() : ev.keyCode >= 65 && ev.keyCode <= 90 ? String.fromCharCode(ev.keyCode) : ev.code.slice(3);
+      if (letter !== "C") return false;
+      const at = ev.target instanceof Element ? ev.target : null;
+      return !at?.closest("input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[role=combobox]");
+    }
+    let lastOpened = 0;
+    function openFromPage(m) {
+      const activation = navigator.userActivation;
+      if (comments.on || activation?.isActive === false) return;
+      let url;
+      try {
+        url = new URL(m.url);
+      } catch {
+        return;
+      }
+      const inApp = /^(mailto|tel|sms):$/.test(url.protocol);
+      if (!inApp && url.protocol !== "http:" && url.protocol !== "https:") return;
+      if (typeof m.rawHref === "string" && m.rawHref[0] === "#" && url.origin === contentOrigin) {
+        if (m.newTab === true) followLink(`${location.origin}${location.pathname}${location.search}${url.hash}`, true);
+        return;
+      }
+      if (session?.outsideLinks === false) return tellBlocked("link");
+      const now = performance.now();
+      if (now - lastOpened < 50) return;
+      lastOpened = now;
+      url.username = "";
+      url.password = "";
+      followLink(url.href, !inApp);
+    }
+    function followLink(href, newTab) {
+      const a = document.createElement("a");
+      a.href = href;
+      if (newTab) a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.click();
+    }
+    async function answerCap(m) {
+      const reply = (body) => toPage({ __frame_cap_r: true, id: m.id, ...body });
+      const capName = m.cap === "self" ? "artifact" : String(m.cap);
+      const a = Array.isArray(m.args) && m.args[0] && typeof m.args[0] === "object" ? m.args[0] : {};
+      if (m.brokerGen !== void 0 && m.brokerGen !== gen) {
+        if (capName === "user") return reply({ result: null });
+        return reply({ error: { code: ["db", "downloads", "files", "paste", "reads"].includes(capName) ? "unavailable" : "upstream_error", message: STALE_MESSAGE } });
+      }
+      if (capName === "analytics") return reply({ result: null });
+      if (session && !session.grants.includes(capName) && !(capName in session.stubs)) {
+        return reply({ error: { code: "not_granted", message: `${capName}: ${UNDECLARED_MESSAGE}` } });
+      }
+      if (capName === "sample" && session?.grants.includes("sample")) return answerSample(m, reply);
+      if (capName === "mcp" && session?.grants.includes("mcp")) return answerMcp(m, reply);
+      const key = `${capName}.${m.method}`;
+      if (ACKED.has(key)) toPage({ __frame_cap_ack: true, id: m.id });
+      try {
+        if (key === "db.subscribe") {
+          if (typeof a.sub !== "string") throw { code: "invalid_argument", message: "subscribe needs an id." };
+          subs.set(a.sub, { kind: a.kind === "doc" ? "doc" : "query", path: String(a.path), spec: a.spec || null, gen: 0 });
+          reply({ result: {} });
+          return void runSub(a.sub);
+        }
+        if (key === "db.unsubscribe") {
+          subs.delete(a.sub);
+          return reply({ result: {} });
+        }
+        if (key === "assets.upload") {
+          if (!(a.blob instanceof Blob)) throw { code: "invalid_request", message: "upload() takes a Blob." };
+          const type = String(a.type || a.blob.type || "");
+          const r = await fetch(api(`upload?type=${encodeURIComponent(type)}&gen=${gen}`), { method: "POST", body: a.blob, headers: { "Content-Type": "application/octet-stream" } });
+          const out = await r.json().catch(() => ({ error: { code: "upstream_error", message: `HTTP ${r.status}` } }));
+          if (out.error) throw out.error;
+          return reply({ result: out.result });
+        }
+        if (capName === "comments" && ["compose", "open", "placed", "custom", "mode"].includes(m.method)) return reply({ result: commentsUi(m.method, a) });
+        if (key === "comments.sendToAgent") return reply({ result: await sendToAgent(a) });
+        if (key === "room.sendToAgentSession" && a.deliver === "stage") {
+          if (!await cap("room", "canSendToAgentSession", {})) throw { code: "not_permitted", message: "No agent session is available." };
+          const text = typeof a.data === "string" ? a.data : JSON.stringify(a.data);
+          await navigator.clipboard?.writeText(text).catch(() => {
+          });
+          toast("Copied for the agent session.");
+          return reply({ result: { to: "clipboard" } });
+        }
+        const result = await cap(capName, m.method, a);
+        if (capName === "comments" && ["create", "reply", "resolve", "delete", "move"].includes(m.method)) void refreshThreads();
+        reply({ result });
+      } catch (error) {
+        const e = error ?? {};
+        if (key === "downloads.check") {
+          const message = e.code === "not_writer" ? e.message : "Could not confirm export permission. Try again.";
+          toast(message);
+          if (chrome.pendingExport) exportEnded(chrome.pendingExport.request, "failed");
+          return reply({ error: { code: e.code || "unavailable", message } });
+        }
+        reply({ error: { ...e, code: e.code || "upstream_error", message: e.message || String(error) } });
+      }
+    }
+    const samples = /* @__PURE__ */ new Map();
+    const asking = /* @__PURE__ */ new Map();
+    function showAsk() {
+      let link = document.getElementById("sampleAsk");
+      const url = [...asking.values()].pop();
+      if (!url || session?.snapshot) {
+        link?.remove();
+        return;
+      }
+      if (!link) {
+        link = document.createElement("a");
+        link.id = "sampleAsk";
+        link.className = "sample-ask";
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "Allow in Open Artifacts";
+        link.title = "This page asks to use a model. Open Artifacts asks you first.";
+        link.addEventListener("click", () => {
+          for (const key of [...asking.keys()]) if (!samples.has(key)) asking.delete(key);
+          setTimeout(showAsk);
+        });
+        document.body.append(link);
+      }
+      link.href = url;
+    }
+    const sampleError = (code, message) => ({ code, message });
+    let declinedHere = false;
+    let permissionUrl = "";
+    const permissionAsks = /* @__PURE__ */ new Map();
+    async function samplePermission() {
+      try {
+        const r = await fetch(api(`sample/state?client=${client}`), { credentials: "same-origin" });
+        const out = await r.json().catch(() => null);
+        if (out && typeof out.url === "string" && /^https?:\/\//i.test(out.url)) permissionUrl = out.url;
+        const state = out?.state;
+        if (state === "granted" || state === "denied") return state;
+      } catch {
+      }
+      return declinedHere ? "denied" : "prompt";
+    }
+    function askAt(key, url) {
+      if (!url) return;
+      asking.set(key, url);
+      showAsk();
+    }
+    function askOuter(id, op) {
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => done(null), 6e5);
+        const done = (state) => {
+          clearTimeout(timer);
+          permissionAsks.delete(id);
+          if (state === "denied" && op === "request") declinedHere = true;
+          resolve(state);
+        };
+        permissionAsks.set(id, done);
+        toOuter({ openArtifacts: "sample_permission", id, op });
+      });
+    }
+    async function answerSample(m, reply) {
+      const args = Array.isArray(m.args) ? m.args : [];
+      const id = String(m.id ?? "");
+      if (session?.sampleBy === "shell") return answerSampleViaShell(m, id, args, reply);
+      switch (m.method) {
+        case "sample":
+          return runSample(id, args);
+        case "toolResults": {
+          reply({ result: null });
+          const call = samples.get(String(args[0] ?? ""));
+          if (!call || !call.sample) return;
+          const out = await post("sample/tool", { sample: call.sample, round: call.round, results: Array.isArray(args[1]) ? args[1] : [] }).catch((e) => ({ error: sampleError("upstream_error", String(e?.message ?? e)) }));
+          if (out?.error) call.end({ error: out.error });
+          return;
+        }
+        case "cancelCall":
+          samples.get(String(args[0] ?? ""))?.end({ error: sampleError("cancelled", "The call was cancelled.") });
+          return reply({ result: null });
+        case "imagesRefused":
+          return reply({ result: null });
+        case "state":
+          return reply({ result: await samplePermission() });
+        case "request": {
+          const now = await samplePermission();
+          if (now !== "prompt") return reply({ result: now });
+          if (!outer) {
+            askAt(`request:${id}`, permissionUrl);
+            return reply({ result: "prompt" });
+          }
+          toPage({ __frame_cap_ack: true, id });
+          return reply({ result: await askOuter(id, "request") });
+        }
+        case "manage":
+          if (!outer) {
+            if (!permissionUrl) await samplePermission();
+            askAt(`manage:${id}`, permissionUrl);
+            return reply({ result: null });
+          }
+          await askOuter(id, "manage");
+          return reply({ result: null });
+        case "limits": {
+          try {
+            const r = await fetch(api(`sample/limits?client=${client}`), { credentials: "same-origin" });
+            const out = await r.json().catch(() => ({ error: sampleError("upstream_error", `HTTP ${r.status}`) }));
+            return reply(out?.error ? { error: out.error } : r.ok ? { result: out } : { error: sampleError("upstream_error", `HTTP ${r.status}`) });
+          } catch (e) {
+            return reply({ error: sampleError("upstream_error", String(e?.message ?? e)) });
+          }
+        }
+        default:
+          return reply({ error: sampleError("capability_removed", `sample.${String(m.method)} is not served here.`) });
+      }
+    }
+    async function runSample(id, args) {
+      if (samples.has(id)) return;
+      const controller = new AbortController();
+      let over = false;
+      const call = {
+        controller,
+        sample: null,
+        round: 0,
+        end: (body) => {
+          if (over) return;
+          over = true;
+          samples.delete(id);
+          if (asking.delete(id)) showAsk();
+          controller.abort();
+          if (body) toPage({ __frame_cap_r: true, id, ...body });
+        }
+      };
+      samples.set(id, call);
+      const unask = () => {
+        if (asking.delete(id)) showAsk();
+      };
+      const line = (text) => {
+        let ev;
+        try {
+          ev = JSON.parse(text);
+        } catch {
+          return false;
+        }
+        if (!ev || typeof ev !== "object") return false;
+        const { t, ...rest } = ev;
+        if (t === "start" && typeof ev.sample === "string") call.sample = ev.sample;
+        else if (t === "wait") toPage({ __frame_cap_ack: true, id });
+        else if (t === "ask" && typeof ev.url === "string" && /^https?:\/\//i.test(ev.url)) {
+          toPage({ __frame_cap_ack: true, id });
+          asking.set(id, ev.url);
+          showAsk();
+        } else if (t === "delta" && typeof ev.text === "string") {
+          unask();
+          toPage({ __frame_cap_p: true, id, p: { type: "text", text: ev.text } });
+        } else if (t === "tool" && Array.isArray(ev.calls)) {
+          unask();
+          if (typeof ev.sample === "string") call.sample = ev.sample;
+          call.round = Number(ev.round) || call.round + 1;
+          toPage({ __frame_cap_p: true, id, p: { type: "tool_use", calls: ev.calls } });
+        } else if (t === "done") {
+          call.end({ result: rest });
+          return true;
+        } else if (t === "error") {
+          if (ev.code === "not_granted") declinedHere = true;
+          call.end({ error: { ...rest, code: typeof ev.code === "string" ? ev.code : "upstream_error", message: typeof ev.message === "string" ? ev.message : "The model call failed." } });
+          return true;
+        }
+        return false;
+      };
+      try {
+        const [input, modelTier, options] = args;
+        const r = await fetch(api("sample"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ input, modelTier, options: options ?? {}, client, brokerGen: gen }),
+          credentials: "same-origin",
+          signal: controller.signal
+        });
+        if (!r.ok || !r.body) {
+          const out = await r.json().catch(() => null);
+          return call.end({ error: out?.error ?? sampleError("upstream_error", `HTTP ${r.status}`) });
+        }
+        const reader = r.body.getReader();
+        const decoder = new TextDecoder();
+        let buffered = "";
+        for (; ; ) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffered += decoder.decode(value, { stream: true });
+          let at;
+          while ((at = buffered.indexOf("\n")) >= 0) {
+            const text = buffered.slice(0, at).trim();
+            buffered = buffered.slice(at + 1);
+            if (text && line(text)) return;
+          }
+        }
+        buffered += decoder.decode();
+        if (buffered.trim() && line(buffered.trim())) return;
+        call.end({ error: sampleError("upstream_error", "The model call ended without an answer.") });
+      } catch (e) {
+        if (!over) call.end({ error: sampleError("upstream_error", `The model call failed: ${String(e?.message ?? e)}`) });
+      }
+    }
+    const shellAnswers = /* @__PURE__ */ new Map();
+    let shellSeq = 0;
+    const sampleImagesDeclared = () => {
+      const declared = session?.capabilities?.sample;
+      return !!declared && typeof declared === "object" && declared.images === true;
+    };
+    function toShell(method, args, onEvent2) {
+      const key = `s${++shellSeq}`;
+      shellAnswers.set(key, (ev) => {
+        if (onEvent2(ev)) shellAnswers.delete(key);
+      });
+      toOuter({ openArtifacts: "sample_call", id: key, method, args, images: sampleImagesDeclared() });
+      return key;
+    }
+    function askShell(method, args) {
+      return new Promise((resolve) => {
+        let key = "";
+        const timer = setTimeout(() => {
+          shellAnswers.delete(key);
+          resolve({ error: sampleError("upstream_error", "Open Artifacts did not answer.") });
+        }, 6e4);
+        key = toShell(method, args, (ev) => {
+          clearTimeout(timer);
+          if (ev?.t === "error") resolve({ error: { code: typeof ev.code === "string" ? ev.code : "upstream_error", message: typeof ev.message === "string" ? ev.message : "The call failed." } });
+          else resolve({ result: ev?.value ?? null });
+          return true;
+        });
+      });
+    }
+    async function answerSampleViaShell(m, id, args, reply) {
+      if (!outer) {
+        if (m.method === "state" || m.method === "request") return reply({ result: "prompt" });
+        if (m.method === "manage" || m.method === "imagesRefused" || m.method === "toolResults" || m.method === "cancelCall") return reply({ result: null });
+        return reply({ error: sampleError("capability_disabled", "sample needs this page opened in Open Artifacts on this site, where your own API key answers it.") });
+      }
+      switch (m.method) {
+        case "sample":
+          return runSampleViaShell(id, args);
+        case "toolResults": {
+          reply({ result: null });
+          const call = samples.get(String(args[0] ?? ""));
+          if (!call || !call.sample) return;
+          const out = await askShell("toolResults", [call.sample, Array.isArray(args[1]) ? args[1] : []]);
+          if (out.error) call.end({ error: out.error });
+          return;
+        }
+        case "cancelCall":
+          samples.get(String(args[0] ?? ""))?.end({ error: sampleError("cancelled", "The call was cancelled.") });
+          return reply({ result: null });
+        case "imagesRefused":
+          return reply({ result: null });
+        case "state": {
+          const out = await askShell("state", []);
+          const state = out.result === "granted" || out.result === "denied" ? out.result : declinedHere ? "denied" : "prompt";
+          return reply({ result: state });
+        }
+        case "request": {
+          const now = await askShell("state", []);
+          if (now.result === "granted" || now.result === "denied") return reply({ result: now.result });
+          toPage({ __frame_cap_ack: true, id });
+          return reply({ result: await askOuter(id, "request") });
+        }
+        case "manage":
+          await askOuter(id, "manage");
+          return reply({ result: null });
+        case "limits":
+          return reply(await askShell("limits", []));
+        default:
+          return reply({ error: sampleError("capability_removed", `sample.${String(m.method)} is not served here.`) });
+      }
+    }
+    function runSampleViaShell(id, args) {
+      if (samples.has(id)) return;
+      let over = false;
+      let key = "";
+      const call = {
+        controller: new AbortController(),
+        sample: null,
+        round: 0,
+        end: (body) => {
+          if (over) return;
+          over = true;
+          samples.delete(id);
+          shellAnswers.delete(key);
+          if (!body || body.error?.code === "cancelled") toOuter({ openArtifacts: "sample_call", id: `${key}.x`, method: "cancel", args: [key] });
+          if (body) toPage({ __frame_cap_r: true, id, ...body });
+        }
+      };
+      samples.set(id, call);
+      const [input, modelTier, options] = args;
+      key = toShell("sample", [input, modelTier, options ?? {}], (ev) => {
+        if (!ev || typeof ev !== "object" || over) return over;
+        const { t, ...rest } = ev;
+        if (t === "wait" || t === "ask") toPage({ __frame_cap_ack: true, id });
+        else if (t === "delta" && typeof ev.text === "string") toPage({ __frame_cap_p: true, id, p: { type: "text", text: ev.text } });
+        else if (t === "tool" && Array.isArray(ev.calls)) {
+          call.round = Number(ev.round) || call.round + 1;
+          toPage({ __frame_cap_p: true, id, p: { type: "tool_use", calls: ev.calls } });
+        } else if (t === "done") {
+          over = true;
+          samples.delete(id);
+          toPage({ __frame_cap_r: true, id, result: rest });
+          return true;
+        } else if (t === "error") {
+          if (ev.code === "not_granted") declinedHere = true;
+          over = true;
+          samples.delete(id);
+          toPage({ __frame_cap_r: true, id, error: { ...rest, code: typeof ev.code === "string" ? ev.code : "upstream_error", message: typeof ev.message === "string" ? ev.message : "The model call failed." } });
+          return true;
+        }
+        return false;
+      });
+      call.sample = key;
+    }
+    function dropSamples() {
+      for (const call of [...samples.values()]) call.end(null);
+      mcpShell?.drop();
+    }
+    let mcpShell = null;
+    let mcpShellLoading = null;
+    const mcpShellHost = {
+      client,
+      gen: () => gen,
+      api: (name) => api(name),
+      toPage: (msg) => toPage(msg),
+      ask: (key, url) => {
+        if (url) asking.set(key, url);
+        else if (!asking.delete(key)) return;
+        showAsk();
+      }
+    };
+    function loadMcpShell() {
+      if (mcpShell) return Promise.resolve(mcpShell);
+      if (mcpShellLoading) return mcpShellLoading;
+      mcpShellLoading = new Promise((resolve) => {
+        const slot = "__openArtifactsMcpShell";
+        let over = false;
+        const done = () => {
+          if (over) return;
+          over = true;
+          clearTimeout(timer);
+          Reflect.deleteProperty(window, slot);
+          if (!mcpShell) mcpShellLoading = null;
+          resolve(mcpShell);
+        };
+        const timer = setTimeout(done, 15e3);
+        Object.defineProperty(window, slot, {
+          configurable: true,
+          value: (factory) => {
+            if (!mcpShell) mcpShell = factory(mcpShellHost);
+            done();
+          }
+        });
+        const script = document.createElement("script");
+        script.src = new URL("mcp-shell.js", location.href).href;
+        script.async = true;
+        script.addEventListener("load", done);
+        script.addEventListener("error", done);
+        document.head.appendChild(script);
+      });
+      return mcpShellLoading;
+    }
+    async function answerMcp(m, reply) {
+      const mod = await loadMcpShell();
+      if (!mod) return reply({ error: { code: "upstream_error", message: "The connector side of this view did not load." } });
+      mod.answer(m, reply);
+    }
+    function answerWant(m) {
+      const name = typeof m.cap === "string" && /^[a-z][a-z0-9]{0,23}$/.test(m.cap) ? m.cap : null;
+      if (!name || typeof m.ver !== "string" || m.ver.length < 1 || m.ver.length > 128) return;
+      const c = name === "self" ? "artifact" : name;
+      const granted = !!session && c !== "network" && session.grants.includes(c);
+      toPage({ __frame_cap_grant: true, cap: m.cap, ver: m.ver, ...granted ? { grant: { config: session.configs[c] ?? {} } } : {}, brokerGen: gen });
+    }
+    const chrome = {
+      snapshot: null,
+      /** Hellos answered and none/pokes sent for this load. */
+      answered: 0,
+      sent: 0,
+      lastExportAt: 0,
+      /** The export the page is running; `outer` when the outer Shell asked for it (it hears the outcome). */
+      pendingExport: null,
+      lastActionAt: 0,
+      /** What the outer Shell draws (`draws` of its last `chrome_hello`). */
+      outerDraws: /* @__PURE__ */ new Set()
+    };
+    function hostDrawsSave() {
+      return !!outer && chrome.outerDraws.has("saved");
+    }
+    function toPageCmd(cmd) {
+      toPage({ __frame_chrome_cmd: true, ...cmd, ...hostDrawsSave() ? {} : { rows: false } });
+    }
+    function chromeHello() {
+      if (chrome.answered >= 8) return;
+      chrome.answered++;
+      sendChromeAnswer();
+    }
+    function sendChromeAnswer() {
+      if (chrome.sent >= 8) return;
+      chrome.sent++;
+      if (hostDrawsSave()) toPage({ __frame_chrome_poke: true, words: ["readonly"] });
+      else toPage({ __frame_chrome_none: true });
+    }
+    const SAVED = ["saved", "saving", "unsaved", "reconnecting", "readonly"];
+    const WHY = ["older_version", "agent_working", "draft_open", "comments_on", "needs_chat", "unsaved", "other"];
+    const ACTION_ID = /^[a-z][a-z0-9_-]{0,31}$/;
+    const FORMAT = /^[a-z0-9]{1,8}$/;
+    const isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+    const optBool = (v) => v === void 0 || typeof v === "boolean";
+    const clampN = (v) => Math.max(0, Math.min(9999, v));
+    function validateSnapshot(raw) {
+      if (!isObj(raw) || raw.v !== 1) return null;
+      const out = { v: 1 };
+      if (raw.saved !== void 0) {
+        if (!SAVED.includes(raw.saved)) return null;
+        out.saved = raw.saved;
+      }
+      if (raw.unresolved !== void 0) {
+        if (typeof raw.unresolved !== "number" || !Number.isFinite(raw.unresolved)) return null;
+        out.unresolved = clampN(Math.floor(raw.unresolved));
+      }
+      if (raw.leaveLosesWork !== void 0) {
+        if (raw.leaveLosesWork !== true) return null;
+        out.leaveLosesWork = true;
+      }
+      if (raw.actions !== void 0) {
+        if (!Array.isArray(raw.actions) || raw.actions.length > 18) return null;
+        const seen = /* @__PURE__ */ new Set();
+        out.actions = [];
+        for (const a of raw.actions) {
+          if (!isObj(a) || typeof a.id !== "string" || !ACTION_ID.test(a.id) || !optBool(a.disabled)) return null;
+          if (a.why !== void 0 && !WHY.includes(a.why)) return null;
+          if (seen.has(a.id)) continue;
+          seen.add(a.id);
+          out.actions.push({ id: a.id, ...a.disabled ? { disabled: true } : {}, ...a.why ? { why: a.why } : {} });
+        }
+      }
+      const formats = /* @__PURE__ */ new Set();
+      if (raw.exports !== void 0) {
+        if (!Array.isArray(raw.exports) || raw.exports.length > 8) return null;
+        out.exports = [];
+        for (const x of raw.exports) {
+          if (!isObj(x) || typeof x.format !== "string" || !FORMAT.test(x.format) || formats.has(x.format)) return null;
+          if (!optBool(x.disabled) || !optBool(x.interactive) || !optBool(x.bundle)) return null;
+          let variants;
+          if (x.variants !== void 0) {
+            if (!Array.isArray(x.variants) || x.variants.length > 8) return null;
+            variants = [];
+            for (const v of x.variants) {
+              if (!isObj(v) || typeof v.id !== "string" || !ACTION_ID.test(v.id) || !optBool(v.disabled)) return null;
+              variants.push({ id: v.id, ...v.disabled ? { disabled: true } : {} });
+            }
+          }
+          formats.add(x.format);
+          out.exports.push({ format: x.format, ...x.disabled ? { disabled: true } : {}, ...x.interactive ? { interactive: true } : {}, ...x.bundle ? { bundle: true } : {}, ...variants ? { variants } : {} });
+        }
+      }
+      if (raw.handoffs !== void 0) {
+        if (!Array.isArray(raw.handoffs)) return null;
+        out.handoffs = [];
+        for (const h of raw.handoffs) {
+          if (!isObj(h) || typeof h.format !== "string" || !FORMAT.test(h.format) || formats.has(h.format) || !optBool(h.disabled)) return null;
+          formats.add(h.format);
+          out.handoffs.push({ format: h.format, ...h.disabled ? { disabled: true } : {} });
+        }
+        if (formats.size > 8) return null;
+      }
+      if (raw.destinations !== void 0) {
+        if (!Array.isArray(raw.destinations) || raw.destinations.length > 8) return null;
+        out.destinations = [];
+        for (const d of raw.destinations) {
+          if (!isObj(d) || typeof d.id !== "string" || !optBool(d.disabled)) return null;
+          if (d.name !== void 0 && (typeof d.name !== "string" || [...d.name].length > 48 || /[\u0000-\u001f\u007f]/.test(d.name))) return null;
+          out.destinations.push({ id: d.id, ...d.name !== void 0 ? { name: d.name } : {}, ...d.disabled ? { disabled: true } : {} });
+        }
+      }
+      if (raw.shareNotice !== void 0) {
+        const n = raw.shareNotice;
+        if (!isObj(n) || typeof n.text !== "string" || n.text.length > 2e3 || n.tone !== "warning") return null;
+        out.shareNotice = { text: n.text, tone: "warning" };
+      }
+      if (raw.hasContent !== void 0) {
+        if (typeof raw.hasContent !== "boolean") return null;
+        out.hasContent = raw.hasContent;
+      }
+      if (raw.ownChat !== void 0) {
+        if (raw.ownChat !== true) return null;
+        out.ownChat = true;
+      }
+      if (raw.ground !== void 0) {
+        if (typeof raw.ground !== "string" || !/^#[0-9a-f]{6}$/i.test(raw.ground)) return null;
+        out.ground = raw.ground;
+      }
+      for (const k of ["footInset", "footSlotX", "footSlotY", "footSlotW"]) {
+        if (raw[k] === void 0) continue;
+        if (typeof raw[k] !== "number" || !Number.isFinite(raw[k])) return null;
+        out[k] = clampN(raw[k]);
+      }
+      return out;
+    }
+    let lastSnapshotText = "";
+    function chromeReport(raw) {
+      if (raw === null && chrome.snapshot) {
+        chrome.snapshot = null;
+        lastSnapshotText = "";
+        sendReport();
+        return;
+      }
+      const snap = validateSnapshot(raw);
+      if (!snap) return;
+      const text = JSON.stringify(snap);
+      const first = chrome.snapshot === null;
+      chrome.snapshot = snap;
+      if (first && hostDrawsSave()) sendChromeAnswer();
+      if (text === lastSnapshotText) return;
+      lastSnapshotText = text;
+      sendReport();
+    }
+    function exportItems() {
+      const out = [];
+      for (const x of chrome.snapshot?.exports ?? []) {
+        if (x.disabled) continue;
+        const label = x.format.toUpperCase();
+        const live = (x.variants ?? []).filter((v) => !v.disabled);
+        if (live.length) for (const v of live) out.push({ item: { label: `${label} (${v.id})` }, format: x.format, variant: v.id, ...x.interactive ? { interactive: true } : {} });
+        else out.push({ item: { label, ...x.interactive ? { description: "Opens the page’s export options" } : {} }, format: x.format, ...x.interactive ? { interactive: true } : {} });
+      }
+      return out;
+    }
+    const REQUEST = /^[A-Za-z0-9_-]{16,64}$/;
+    function startExport(format, variant, request, fromOuter2) {
+      if (format === SHELL_PRINT && variant === void 0 && shellPrints()) return startPrint(request, fromOuter2);
+      const x = chrome.snapshot?.exports?.find((e) => e.format === format);
+      if (!x || x.disabled) return "unsupported";
+      if (variant !== void 0 && !(x.variants ?? []).some((v) => v.id === variant && !v.disabled)) return "unsupported";
+      const now = Date.now();
+      if (now - chrome.lastExportAt < 250) return "busy";
+      if (chrome.pendingExport && now - chrome.pendingExport.at < 5e3) return "busy";
+      chrome.lastExportAt = now;
+      chrome.pendingExport = { request, at: now, outer: fromOuter2 };
+      toPageCmd({ cmd: "export", format, request, interactive: true, ...variant ? { variant } : {}, sender: "viewer" });
+      return "started";
+    }
+    async function runExport(label) {
+      if (!await refreshPermissions(true)) return;
+      const hit = exportItems().find((x) => x.item.label === label);
+      if (hit) startExport(hit.format, hit.variant, randomId(24), false);
+    }
+    async function runExportFormat(c) {
+      const request = typeof c.request === "string" ? c.request : "";
+      if (!REQUEST.test(request)) return;
+      if (!await refreshPermissions(true)) return toOuter({ openArtifacts: "chrome_export", request, state: "failed" });
+      const variant = typeof c.variant === "string" ? c.variant : void 0;
+      const state = typeof c.format === "string" ? startExport(c.format, variant, request, true) : "unsupported";
+      toOuter({ openArtifacts: "chrome_export", request, state });
+    }
+    function exportEnded(request, state) {
+      const pending = chrome.pendingExport;
+      if (!pending || pending.request !== request) return;
+      chrome.pendingExport = null;
+      if (pending.outer) toOuter({ openArtifacts: "chrome_export", request: pending.request, state });
+    }
+    const SHELL_PRINT = "print";
+    const PRINT_READY_MS = 6e4;
+    const PRINT_MAX_HEIGHT = 5e5;
+    const shellPrints = () => !!frame && !chrome.snapshot?.exports?.length;
+    let printing = null;
+    function startPrint(request, fromOuter2) {
+      const now = Date.now();
+      if (now - chrome.lastExportAt < 250) return "busy";
+      if (printing?.sheet) endPrint(false, "done");
+      if (printing || chrome.pendingExport && now - chrome.pendingExport.at < 5e3) return "busy";
+      chrome.lastExportAt = now;
+      chrome.pendingExport = { request, at: now, outer: fromOuter2 };
+      printing = { request, timer: setTimeout(() => endPrint(false, "failed"), PRINT_READY_MS), sheet: null };
+      toPageCmd({ cmd: "export", format: SHELL_PRINT, request, sender: "viewer" });
+      return "started";
+    }
+    const printNumber = (v) => typeof v === "number" && Number.isFinite(v) ? v : 0;
+    async function printReady(m) {
+      const job = printing;
+      if (!job || job.sheet || m.request !== job.request || !frame) return;
+      const allowed = await refreshPermissions(true);
+      if (job !== printing || !frame) return;
+      if (!allowed) return endPrint(false, "failed");
+      if (job.timer) clearTimeout(job.timer);
+      job.timer = null;
+      const height = Math.min(Math.ceil(printNumber(m.h)), PRINT_MAX_HEIGHT);
+      const sheet = Math.min(Math.max(printNumber(m.page), height / 500), height);
+      const width = Math.ceil(frame.getBoundingClientRect().width);
+      if (!(width > 0) || !(sheet > 0)) return endPrint(false, "failed");
+      frame.dataset.printing = "";
+      const style = document.createElement("style");
+      style.textContent = `@page{size:${width + 64}px ${Math.ceil(sheet) + 64}px;margin:32px}@media print{html,body{height:auto;overflow:visible;background:none}body>:not(#stage){display:none!important}#stage{position:static}#stage iframe:not([data-printing]){display:none}#stage iframe[data-printing]{position:static;display:block;outline:none;height:${height - 1}px!important}}`;
+      document.head.append(style);
+      job.sheet = style;
+      addEventListener("afterprint", () => endPrint(true, "done"), { once: true });
+      window.print();
+    }
+    function endPrint(printed, state) {
+      const job = printing;
+      if (!job) return;
+      printing = null;
+      if (job.timer) clearTimeout(job.timer);
+      job.sheet?.remove();
+      if (frame) delete frame.dataset.printing;
+      toPage({ __frame_print_done: true, printed });
+      exportEnded(job.request, state);
+    }
+    const REVIEW_ANSWER_MS = 5e3;
+    let reviewSeq = 0;
+    const reviewWaiting = /* @__PURE__ */ new Map();
+    function askPage(op, fields = {}) {
+      const n = ++reviewSeq;
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          reviewWaiting.delete(n);
+          resolve(void 0);
+        }, REVIEW_ANSWER_MS);
+        reviewWaiting.set(n, (value) => {
+          clearTimeout(timer);
+          reviewWaiting.delete(n);
+          resolve(value);
+        });
+        toPage({ __fr_cmd: { ...fields, op, n } });
+      });
+    }
+    function reviewHeard(m) {
+      if (m.op === "answer" && typeof m.n === "number") reviewWaiting.get(m.n)?.(m.value);
+    }
+    async function lookAtPage() {
+      const [view, problems] = await Promise.all([askPage("view"), askPage("problems")]);
+      if (!isObj(view)) return null;
+      return {
+        outline: typeof view.outline === "string" ? view.outline : "",
+        problems: Array.isArray(problems) ? problems.filter((p) => typeof p === "string").slice(0, 40) : []
+      };
+    }
+    Object.defineProperty(window, "__openArtifactsLook", { value: () => session?.snapshot ? lookAtPage() : Promise.resolve(null) });
+    function runAction(id) {
+      if (typeof id !== "string") return;
+      const action = chrome.snapshot?.actions?.find((a) => a.id === id);
+      if (!action || action.disabled) return;
+      const now = Date.now();
+      if (now - chrome.lastActionAt < 250) return;
+      chrome.lastActionAt = now;
+      toPageCmd({ cmd: "action", id });
+    }
+    const WHY_OUT = { needs_chat: "needs_agent" };
+    const whyOut = (why) => why ? WHY_OUT[why] ?? why : void 0;
+    function snapshotChrome(snap) {
+      if (!snap) return {};
+      const actions = snap.actions?.map((a) => {
+        const why = whyOut(a.why);
+        return { id: a.id, ...a.disabled ? { disabled: true } : {}, ...why ? { why } : {} };
+      });
+      const formats = snap.exports?.map((x) => ({
+        format: x.format,
+        ...x.disabled ? { disabled: true } : {},
+        ...x.interactive ? { interactive: true } : {},
+        ...x.variants?.length ? { variants: x.variants.map((v) => ({ id: v.id, ...v.disabled ? { disabled: true } : {} })) } : {}
+      }));
+      return {
+        ...snap.saved ? { saved: snap.saved } : {},
+        ...snap.leaveLosesWork ? { leaveLosesWork: true } : {},
+        ...actions ? { actions } : {},
+        ...formats ? { formats } : {},
+        ...snap.shareNotice ? { shareNotice: snap.shareNotice } : {},
+        ...typeof snap.hasContent === "boolean" ? { hasContent: snap.hasContent } : {}
+      };
+    }
+    const activity = { asked: false, asks: 0, working: false, known: false, read: 0, timer: null };
+    function toOuter(msg) {
+      if (!outer || !outerOrigin) return;
+      try {
+        outer.postMessage(withLegacyEnvelope(msg), outerOrigin);
+      } catch {
+      }
+    }
+    function sendReport() {
+      const snap = chrome.snapshot;
+      const count = session?.comments?.available ? comments.count : snap?.unresolved ?? 0;
+      const report = {
+        comments: { available: !!session?.comments?.available, on: comments.on, open: comments.listOpen, count, pageButton: comments.pageButton },
+        agent: { available: !!session?.agent?.available, listening: false, busy: activity.working },
+        history: false,
+        share: false,
+        shareOn: false,
+        // Older Shells list these by label (`exports` / `export`); newer ones use `formats`.
+        exports: exportItems().length > 0,
+        ...snapshotChrome(snap)
+      };
+      if (shellPrints()) report.formats = [{ format: SHELL_PRINT }];
+      if (!session?.canExport) {
+        report.exports = false;
+        report.formats = [];
+      }
+      toOuter({ openArtifacts: "chrome_report", protocol: CHROME_PROTOCOL, report });
+    }
+    function fromOuter(m) {
+      if (m.openArtifacts === "chrome_hello") {
+        const draws = new Set(Array.isArray(m.draws) ? m.draws.filter((d) => typeof d === "string") : []);
+        const before = hostDrawsSave();
+        chrome.outerDraws = draws;
+        if (hostDrawsSave() !== before && chrome.snapshot) {
+          chrome.sent = Math.min(chrome.sent, 7);
+          sendChromeAnswer();
+        }
+        return sendReport();
+      }
+      if (m.openArtifacts === "files_changed") return toOuter({ openArtifacts: "files_changed_ok" });
+      if (m.openArtifacts === "sample_permission_r") {
+        const state = m.state === "granted" || m.state === "prompt" || m.state === "denied" ? m.state : null;
+        return permissionAsks.get(String(m.id))?.(state);
+      }
+      if (m.openArtifacts === "sample_ev") return shellAnswers.get(String(m.id))?.(m.ev);
+      if (m.openArtifacts === "translate") return toPage({ __ft_cmd: { action: m.action, target: m.target, engineHost: m.engineHost === true } });
+      if (m.openArtifacts === "translate_text_r") return toPage({ __ft_xlr: { id: m.id, texts: m.texts, error: m.error } });
+      if (m.openArtifacts !== "chrome_cmd") return;
+      const c = m;
+      if (c.cmd === "comments_mode") setMode(c.on ?? !comments.on);
+      else if (c.cmd === "comments_list") setList(c.open ?? !comments.listOpen);
+      else if (c.cmd === "exports") toOuter({ openArtifacts: "chrome_exports", id: c.id, items: exportItems().map((x) => x.item) });
+      else if (c.cmd === "export") void runExport(c.label);
+      else if (c.cmd === "export_format") void runExportFormat(c);
+      else if (c.cmd === "action") runAction(c.id);
+      else if (c.cmd === "goto_anchor") gotoAnchor(c.hash);
+    }
+    async function pollActivity() {
+      const read = ++activity.read;
+      if (activity.timer) clearTimeout(activity.timer);
+      activity.timer = null;
+      const out = await post("activity", {}).catch(() => null);
+      if (read !== activity.read) return;
+      const working = !!out?.working;
+      if (!activity.known || working !== activity.working || activity.asked) {
+        activity.asked = false;
+        activity.known = true;
+        activity.working = working;
+        toPage({ __frame_agent_activity: true, working });
+        sendReport();
+      }
+      if (session?.agent?.available) activity.timer = setTimeout(pollActivity, 1e4);
+    }
+    const RESERVED_FRAGMENT = /^(sidebar|settings|customize|upgrade|downloads)$/;
+    const validFragment = (f) => typeof f === "string" && /^[A-Za-z0-9._~-]{1,128}$/.test(f) && !f.startsWith("comment-") && !RESERVED_FRAGMENT.test(f) ? f : "";
+    let anchorTimer = null;
+    function onAnchor(fragment) {
+      const frag = validFragment(fragment);
+      if (anchorTimer) clearTimeout(anchorTimer);
+      anchorTimer = setTimeout(() => {
+        const current = location.hash.slice(1);
+        if (frag === current || !frag && current && !validFragment(current)) return;
+        history.replaceState(history.state, "", `${location.pathname}${location.search}${frag ? `#${frag}` : ""}`);
+        toOuter({ openArtifacts: "page_anchor", hash: frag ? `#${frag}` : "" });
+      }, 250);
+    }
+    function gotoAnchor(hash) {
+      const frag = validFragment(hash.slice(1));
+      if (!frag || frag === location.hash.slice(1)) return;
+      history.replaceState(history.state, "", `${location.pathname}${location.search}#${frag}`);
+      toPage({ __frame_anchor_goto: { fragment: frag } });
+    }
+    function onEscape() {
+      if (views?.open()) closeCard();
+      else if (comments.listOpen) setList(false);
+      else if (comments.on) setMode(false);
+    }
+    const LINK_RETRY_MS = 300;
+    const LINK_TRIES = 30;
+    const MAX_PLACED = 256;
+    const comments = {
+      on: false,
+      listOpen: false,
+      count: 0,
+      threads: [],
+      /** The threads were listed at least once. */
+      listed: false,
+      /** The page registered custom anchors (`customAnchors`). */
+      custom: false,
+      /** …and wants its pins drawn outside comment mode too (`pinsOutsideMode`). */
+      customPins: false,
+      /** …and can move a thread to where a pin is dropped (`move`). */
+      movable: false,
+      /** The page draws its own comments button (`__frame_comments_request {drawn}`). */
+      pageButton: false,
+      placed: {}
+    };
+    const sendTickets = /* @__PURE__ */ new Map();
+    let views;
+    function ui() {
+      if (views !== void 0) return views;
+      const bundle = window.__openArtifactsFrameComments;
+      if (!bundle) return null;
+      views = bundle.mount(
+        $("comments-ui"),
+        {
+          cap: (method, arg) => cap("comments", method, arg, true),
+          sendToAgent: (a) => sendToAgent(a, true),
+          refresh: refreshThreads,
+          agent: () => ({ available: !!session?.agent?.available, name: agentName(), ...session?.agent?.wakesIdle === false ? { wakesIdle: false } : {} }),
+          activeChanged: () => pushThreads(),
+          listChanged: (open) => setList(open),
+          modeChanged: (on) => setMode(on),
+          composingChanged: (open) => toPage({ __open_artifacts_comments: true, op: "composing", state: open }),
+          reveal: (id) => {
+            pushThreads();
+            toPage({ __open_artifacts_comments: true, op: "reveal", id });
+          },
+          move: (id, at) => movePin(id, at),
+          toast
+        },
+        { launcher: !outer }
+      );
+      views.setThreads(comments.threads);
+      views.setPlaced(comments.placed);
+      views.setMode(comments.on);
+      views.setPageButton(comments.pageButton);
+      views.setMovable(comments.movable);
+      return views;
+    }
+    function needUi() {
+      const out = ui();
+      if (!out) toast("Comments need the frame client built: node scripts/build.mjs --only frame");
+      return out;
+    }
+    function setCount(n) {
+      if (n === comments.count) return;
+      comments.count = n;
+      sendCommentsState();
+      sendReport();
+    }
+    function sendCommentsState() {
+      const available = !!session?.comments?.available;
+      toPage({ __frame_comments: true, offered: available, available, showsList: available, on: comments.on, listOpen: comments.listOpen, count: comments.count });
+    }
+    function setMode(on) {
+      if (!session?.comments?.available) return;
+      on = !!on;
+      if (on === comments.on) return;
+      comments.on = on;
+      if (!on) {
+        closeCard();
+        if (!comments.customPins) setPlaced({});
+      }
+      ui()?.setMode(on);
+      toPage({ __open_artifacts_comments: true, op: "mode", on });
+      sendCommentsState();
+      sendReport();
+    }
+    function setList(open) {
+      if (comments.listOpen === !!open) return;
+      const views2 = open ? needUi() : ui();
+      if (open && !views2) return;
+      comments.listOpen = !!open;
+      views2?.setList(comments.listOpen);
+      sendCommentsState();
+      sendReport();
+    }
+    function commentsRequest(m) {
+      if (typeof m.drawn === "boolean" && m.drawn !== comments.pageButton) {
+        comments.pageButton = m.drawn;
+        ui()?.setPageButton(m.drawn);
+        sendReport();
+      }
+      if (typeof m.show === "boolean") setList(m.show);
+    }
+    function setPlaced(map) {
+      comments.placed = map;
+      views?.setPlaced(map);
+    }
+    function onPlaced(raw) {
+      if (!comments.on && !comments.customPins) return;
+      const out = {};
+      if (raw && typeof raw === "object") {
+        let n = 0;
+        for (const [k, v] of Object.entries(raw)) {
+          if (n++ >= MAX_PLACED) break;
+          out[k] = v && typeof v === "object" && Number.isFinite(v.x) && Number.isFinite(v.y) ? { x: v.x, y: v.y } : null;
+        }
+      }
+      setPlaced(out);
+      if (Object.keys(out).length) ui();
+    }
+    let threadRead = 0;
+    let receiptTimer;
+    async function refreshThreads() {
+      const read = ++threadRead;
+      clearTimeout(receiptTimer);
+      if (!session?.comments?.available) return;
+      try {
+        const r = await cap("comments", "list", { all: true }, true);
+        if (read !== threadRead) return;
+        comments.threads = r.threads || [];
+        comments.listed = true;
+      } catch {
+        return;
+      }
+      if (document.visibilityState !== "hidden" && comments.threads.some((t) => t.agent?.status === "pending" || t.deliveryStatus === "unknown")) {
+        receiptTimer = setTimeout(refreshThreads, 1e4);
+      }
+      setCount(comments.threads.reduce((n, t) => t.resolved ? n : n + (t.messages?.length || 0), 0));
+      if (comments.threads.length) ui()?.setThreads(comments.threads);
+      else views?.setThreads(comments.threads);
+      pushThreads();
+    }
+    function pushThreads() {
+      const active = views?.active() ?? null;
+      toPage({ __open_artifacts_comments: true, op: "threads", threads: comments.threads.map((t) => ({ id: t.id, anchor: t.anchor, resolved: t.resolved, active: t.id === active })) });
+    }
+    function commentsUi(method, a) {
+      if (method === "custom") {
+        comments.custom = !!a.on;
+        comments.customPins = !!a.on && !!a.pins;
+        comments.movable = !!a.on && !!a.move;
+        views?.setMovable(comments.movable);
+        if (!a.on) setPlaced({});
+        if (a.on && comments.on) toPage({ __open_artifacts_comments: true, op: "mode", on: true });
+        if (a.on) pushThreads();
+        return {};
+      }
+      if (method === "mode") {
+        setMode(!!a.on);
+        return {};
+      }
+      if (method === "placed") {
+        onPlaced(a.map);
+        return {};
+      }
+      if (method === "compose") {
+        if (comments.custom && a.click && !comments.on) setMode(true);
+        const views2 = needUi();
+        if (!views2) return { opened: false };
+        const typed = views2.draftText();
+        if (typed !== null && typed.trim() && !a.area) return { opened: false };
+        if (a.click && !a.area && views2.open()) {
+          views2.close();
+          return { opened: false };
+        }
+        views2.compose(a.anchor, a.at, typeof a.label === "string" ? a.label : void 0, typeof a.detail === "string" ? a.detail : void 0);
+        return { opened: true };
+      }
+      if (method === "open") {
+        return { opened: !!needUi()?.openThread(String(a.id ?? ""), a.at || comments.placed[a.id]) };
+      }
+      return {};
+    }
+    function closeCard() {
+      views?.close();
+    }
+    window.addEventListener("blur", () => {
+      setTimeout(() => {
+        if (!comments.on && frame && document.activeElement === frame) views?.outsidePress();
+      });
+    });
+    let moveSeq = 0;
+    const moves = /* @__PURE__ */ new Map();
+    function movePin(id, at) {
+      if (!comments.movable) return;
+      const n = ++moveSeq;
+      moves.set(n, id);
+      setTimeout(() => moves.delete(n), 5e3);
+      toPage({ __open_artifacts_comments: true, op: "move", n, id, x: at.x, y: at.y });
+    }
+    async function onMoved(m) {
+      const id = moves.get(m.n);
+      moves.delete(m.n);
+      if (!id || m.refused || m.anchor === void 0) return;
+      try {
+        await cap("comments", "move", { threadId: id, anchor: m.anchor, ...typeof m.label === "string" ? { label: m.label } : {}, ...typeof m.detail === "string" ? { detail: m.detail } : {} }, true);
+      } catch (error) {
+        toast(error?.message || "Could not move the comment.");
+      }
+      void refreshThreads();
+    }
+    function boundedCommentText(value, maxBytes) {
+      if (typeof value !== "string" || value.length > maxBytes || !value.trim()) return void 0;
+      return new TextEncoder().encode(value).length <= maxBytes ? value : void 0;
+    }
+    const agentName = () => session?.agent?.name || "the agent";
+    async function sendToAgent(a, own = false) {
+      if (await cap("comments", "canSendToAgent", {}, own) !== "available") {
+        throw { code: "forbidden", message: "Sending to the agent is unavailable. You can still post a comment." };
+      }
+      const ticket = randomId(10);
+      const asked = new Promise((resolve) => {
+        let timer = setTimeout(() => {
+          if (sendTickets.delete(ticket)) resolve({ handled: false });
+        }, 1500);
+        sendTickets.set(ticket, (m) => {
+          if (m?.pending === true) {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              if (sendTickets.delete(ticket)) resolve({ handled: false });
+            }, 12e4);
+            return;
+          }
+          clearTimeout(timer);
+          resolve(m);
+        });
+      });
+      toPage({ __open_artifacts_comments: true, op: "send", ticket, payload: a });
+      const r = await asked;
+      const reply = boundedCommentText(r?.reply, 500);
+      if (r?.handled === true) return { status: "handled", ...reply && { reply } };
+      const operation = typeof a.operation === "string" ? a.operation : randomId(24);
+      let out;
+      try {
+        out = await cap("comments", "sendToAgent", { ...a, operation }, own);
+      } catch (error) {
+        if (!own || error?.code === "forbidden") throw error;
+        const saved = await cap("comments", "submission", { operation }, true).catch(() => null);
+        if (!saved) throw error;
+        out = saved;
+      }
+      void refreshThreads();
+      return reply ? { ...out, reply } : out;
+    }
+    let askedThreadDone = false;
+    function openAskedThread() {
+      const id = params.get("comment");
+      if (!id || askedThreadDone) return;
+      askedThreadDone = true;
+      const url = new URL(location.href);
+      url.searchParams.delete("comment");
+      history.replaceState(history.state, "", url.href);
+      const start = (waits) => {
+        if (!comments.listed) {
+          if (waits > 0) setTimeout(() => start(waits - 1), LINK_RETRY_MS);
+          return;
+        }
+        const t = comments.threads.find((x) => x.id === id || x.id.startsWith(id));
+        if (!t) return;
+        const attempt = (n) => {
+          needUi()?.show(t.id);
+          if (comments.placed[t.id] || n <= 1) return;
+          setTimeout(() => attempt(n - 1), LINK_RETRY_MS);
+        };
+        attempt(LINK_TRIES);
+      };
+      start(LINK_TRIES);
+    }
+    function showProblem(title, text) {
+      $("problemTitle").textContent = title;
+      $("problemText").textContent = text;
+      $("problemAgent").hidden = !session?.agent?.available;
+      $("problemNote").textContent = "";
+      $("problem").hidden = false;
+      shows("problem");
+    }
+    const hideProblem = () => {
+      $("problem").hidden = true;
+      if (document.documentElement.dataset.openArtifactsShell === "problem") shows(null);
+    };
+    let toastTimer = null;
+    function toast(text) {
+      if (session?.snapshot) return;
+      const t = $("toast");
+      t.textContent = text;
+      t.hidden = false;
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.hidden = true, 3500);
+    }
+    $("problemReload").onclick = () => {
+      hideProblem();
+      reloadPage(ver);
+    };
+    $("problemAgent").onclick = async () => {
+      const b = $("problemAgent");
+      b.disabled = true;
+      const out = await post("agent", { text: `The ${session?.key} page of this artifact did not start within ${session?.readyTimeoutS} seconds. Please look at why.` }).catch((e) => ({ error: e }));
+      b.disabled = false;
+      $("problemNote").textContent = out?.error ? `Could not reach the agent: ${out.error.message || out.error}` : "The agent has been asked.";
+    };
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") onEscape();
+      else if (session?.comments?.available && !document.fullscreenElement && isCommentShortcut(ev)) {
+        ev.preventDefault();
+        if (!ev.repeat) toggleCommentsByKey(false);
+      }
+    });
+    document.addEventListener("visibilitychange", () => toPage({ __frame_host_visible: { visible: hostVisible() } }));
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => toPage({ __frame_theme: { theme: theme() } }));
+    window.addEventListener("resize", () => toPage(viewportMessage()));
+    window.addEventListener("pageshow", () => {
+      chrome.sent = Math.min(chrome.sent, 7);
+      if (chrome.snapshot) sendChromeAnswer();
+    });
+    window.addEventListener("popstate", () => {
+      const frag = validFragment(location.hash.slice(1));
+      if (frag) toPage({ __frame_anchor_goto: { fragment: frag } });
+    });
+    void (async () => {
+      try {
+        const r = await fetch(api("session"), { credentials: "same-origin" });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        session = await r.json();
+      } catch (error) {
+        showProblem("This artifact cannot open", `The type server did not answer (${error?.message || error}).`);
+        return;
+      }
+      if (outerPending && session.outerOrigins?.includes(askedOuter)) {
+        outerOrigin = askedOuter;
+        outer = window.parent;
+      }
+      const early = outer ? outerEarly.splice(0) : [];
+      outerEarly.length = 0;
+      contentOrigin = session.contentOrigin;
+      ver = session.ver;
+      gen = session.brokerGen;
+      document.title = session.title || "Artifact";
+      comments.count = session.comments?.count || 0;
+      openStream();
+      mountPage();
+      if (!outer && session.comments?.available) ui();
+      sendReport();
+      for (const m of early) fromOuter(m);
+    })();
+  })();
+})();

@@ -1,0 +1,37 @@
+{
+  "name": "open-artifacts",
+  "displayName": "Open Artifacts",
+  "version": "0.27.0",
+  "description": "Make slide decks, design canvases, whiteboards, spreadsheets, data dashboards, docs, animated films, design systems and free HTML pages you view, edit, comment on and export in one local page; comments come back to the agent.",
+  "logo": "assets/icon.png",
+  "author": {
+    "name": "openartifactsai",
+    "url": "https://github.com/openartifactsai"
+  },
+  "homepage": "https://github.com/openartifactsai/open-artifacts",
+  "repository": "https://github.com/openartifactsai/open-artifacts-agy",
+  "license": "Apache-2.0",
+  "keywords": [
+    "artifacts",
+    "slides",
+    "design",
+    "whiteboard",
+    "page",
+    "sheets",
+    "spreadsheet",
+    "data",
+    "dashboard",
+    "docs",
+    "document",
+    "motion",
+    "animation",
+    "video"
+  ],
+  "suggestedPrompts": [
+    "/open-artifacts slides a 6-slide pitch for this project",
+    "/open-artifacts design three landing page options",
+    "/open-artifacts whiteboard map this repo's architecture",
+    "/open-artifacts data a dashboard of this CSV",
+    "/open-artifacts motion a 20-second launch animation for this project"
+  ]
+}

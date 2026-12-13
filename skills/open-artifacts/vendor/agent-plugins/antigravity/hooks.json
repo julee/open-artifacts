@@ -1,0 +1,25 @@
+{
+  "open-artifacts-comments": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./skills/open-artifacts/scripts/open-artifacts.mjs hook SessionStart --harness antigravity",
+        "timeout": 30
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./skills/open-artifacts/scripts/open-artifacts.mjs hook PreInvocation --harness antigravity",
+        "timeout": 30
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./skills/open-artifacts/scripts/open-artifacts.mjs hook Stop --harness antigravity",
+        "timeout": 30
+      }
+    ]
+  }
+}

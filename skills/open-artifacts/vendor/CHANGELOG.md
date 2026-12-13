@@ -1,0 +1,1330 @@
+# Changelog
+
+Every release of Open Artifacts: the `@openartifactsai/*` libraries, `@openartifactsai/cli`, `dsh-open-artifacts`,
+`pi-open-artifacts`, `omp-open-artifacts` and the agent plugins. Up to 0.22.0 the project was called Open Artifact and
+they were `@open-artifact/*`, `@open-artifact/cli`, `dsh-open-artifact`, `pi-open-artifact` and `omp-open-artifact`;
+the entries before 0.23.0 keep those names. Since 0.9.0 they all share one version; before that `dsh-open-artifact` had its own (noted per release).
+
+Each entry is written from the commits since the previous tag (`node scripts/changelog.mjs` lists them); see
+[Releasing](README.md#releasing).
+
+## [0.27.0] - 2026-12-12
+
+Edit diagrams in slides and docs, draw on individual whiteboard layers, trace spreadsheet formulas, and work with Open Artifacts in OpenCode 2.
+
+### Added
+
+- [OpenCode 2](plugins/opencode/README.md) gets native artifact tools, `/open-artifacts` and comments that wake the session. Pages can ask OpenCode's model for text and open in OpenCode Desktop's side browser. Install `opencode-open-artifacts` from **Agent plugins** in Open Artifacts Desktop or with `open-artifacts agents install opencode`.
+- **Slides** lets you label shapes, attach connectors that follow them and paste spreadsheet cells into tables. Find and replace across the deck, including speaker notes, and use **Check layout** to spot overlaps, low contrast and text off the slide. PowerPoint exports keep shape labels editable and can embed eligible fonts.
+- **Docs** adds charts you can trace back to their rows, diagrams with editable labels, footnotes, toggle lists, videos and plain text export. Suggest formatting, paragraph breaks and table edits, review proposed drawings before they render, and undo an acceptance or rejection. With your permission, a model can review selected text.
+- **Whiteboard** adds pages with their own views, links to pages and groups, and find and replace across the board. Draw, recolor or erase on one layer. Crayon, marker and watercolor strokes respond to pen pressure and tilt. Paste formatted tables or FigJam notes and vote on table cells.
+- **Design** groups artboards into sections, finds and replaces text across pages and lets you preview **Tweaks** on one element. Add tables, remove picture backgrounds and zoom or pan while a prototype runs (#148).
+- **Design System** searches passages in the brand book. Edit rich text and links, change tokens across themes, organize assets in groups and recover drafts after a file changes.
+- **Sheets** agents can build pivot tables, trace a cell's inputs and dependents, copy cells with their formatting and create dropdowns that accept several choices. Save filter views from the filter bar and follow a walkthrough to the cells it describes.
+- **Data** lets you link to a chart, follow a collaborator across tabs and ask about a point or a range of cells. With **Your access**, the owner's computer runs approved connector queries for viewers within the filter rules. Review who can see the results before sharing.
+- **Motion** adds Watch mode, links to moments and playback speed controls. On hosts with version history, preview an earlier save and restore a film or one file while keeping the current cut in history (#152).
+- **Pages** can keep state across live edits with `openArtifacts.hot`, link to a view by `#name`, supply light and dark thumbnails and appear in library searches by description.
+
+### Changed
+
+- The library returns you to the folder you opened. Move or trash an artifact from its title menu. Link imports and ZIP uploads remember the folder where you started (#150).
+- **Share** separates addresses from invitations, shows access inherited from folders and asks you to choose comment or edit access explicitly. Copying an address no longer starts LAN sharing (#151).
+- **Ask** keeps your draft and choice of session and model when you hide the pane. On the owner's computer, the page can show the active Antigravity, Codex or Claude Code session's title, model and reasoning effort.
+- Motion puts playback above the picture and scene names below it on wide screens. In Open Artifacts Desktop, `⌘\` hides the sidebar along with Motion's side panel. Storyboard view, recording, keyframes, layer editing, alternate cuts and single-scene exports are [off by default](docs/types/motion.md#default-player). Saved edits still play. MOV export uses disk space for frames when available.
+- [One forwarded port](docs/settings.md#from-another-computer-through-one-port) now reaches the local library, all built-in editors and Pages. The new editor addresses reset browser preferences once. Artifact files stay in place. Set `OPEN_ARTIFACTS_EDITOR_ADDRESSES=ports` to keep the old addresses (#146).
+
+### Fixed
+
+- Artifact names survive reopening, editing and syncing (#149). Pages reload after edits in Safari (#146), and HTML imports from claude.ai pass checksum verification after the injected runtime is removed.
+- Open editors pick up changed permissions, including restrictions on built-in printing and exports. Page guests can look up only the owner and themselves. A failed send keeps the Page comment available to retry (#151, #152).
+- Sheets serializes writes to the edit log and restores cells when undoing a restore that removed a sheet.
+- DeepSeek Harness can update the plugin on Windows and pauses live artifact streams during desktop updates (#145, #154). **Upgrading from 0.26.3 or earlier on Windows?** Turn off `autoStart`, stop the old daemon and its type servers, update the plugin, then turn `autoStart` back on. See the [one-time upgrade steps](plugins/dsh/README.md#how-it-starts-the-daemon).
+- The npm build can generate TypeScript declarations for the drawing and lighting APIs in `@openartifactsai/motion-stage`.
+
+### Integrators
+
+- The new `opencode` profile uses the Harness API with live and inbox feedback. Only [profiles on disk](docs/spec/profile.md) may set `sessionInfo`. The owner's local view can receive `sessionTitle`, `model` and `effort` in `ArtifactView.owner`.
+- In `harness-kit`, [`embedArtifact`](docs/integrating/embedding.md) adds `home`, `onOpenBrowser`, `sidebar`, `onSidebar` and `setSidebar`. Preserve the full `onPlace` fragment for `goto(hash)` and clear it on an empty hash. Opening an outer iframe at a dashboard card requests a read-only view. For editing, load the base URL first and then call `goto`.
+- The kit runs a [bundled runtime](docs/integrating/runtime.md) from a versioned copy so the package manager can replace the plugin while the daemon runs.
+- [Sheets agent calls](artifact-types/sheets/reference/core.md) now use `setNamedRange` and `deleteNamedRange` for names, `setProtection` for protection, and `saveAsDefaults`, `removeDefaults`, `resetToDefaults` and `setLimits` for model inputs.
+
+## [0.26.3] - 2026-12-09
+
+Export Motion films faster, see where whiteboard exports are saved, and edit or delete comments from their menus.
+
+### Changed
+
+- Motion renders audio alongside video frames and skips reading the effects canvas when it is blank. In two 1080p30 benchmarks, export time fell from 189 to 57 seconds and from 133 to 33 seconds.
+- Whiteboard shows when an export is in progress and displays the full file path when the host saves it (#142).
+
+### Fixed
+
+- **Edit** and **Delete thread** respond to clicks in comment menus across the editors (#141).
+- Artifact pages show hook-based sessions such as WorkBuddy as working or idle while they are active. On Windows, agent hooks no longer print an error from Git Bash's process command (#144).
+
+### Integrators
+
+- Artifact presence now uses hook activity for sessions without an adapter. For harnesses with hooks and no nudge, it reports the session as idle between turns until the owner timeout. See [Wake](docs/integrating/wake.md).
+
+## [0.26.2] - 2026-12-09
+
+Install Open Artifacts in Kimi Work and MiniMax Code, copy decks, design systems and pages shared on claude.ai, import a Motion film's source ZIP, and keep the Claude Code comments monitor out of sessions that never use the skill.
+
+### Added
+
+- Kimi Work (macOS) and MiniMax Code plugins. `open-artifacts agents install kimi` registers the plugin in Kimi Work's Personal plugins, where you install or update it with one click; `open-artifacts agents install minimax` copies it into MiniMax Code's plugins folder. Open Artifacts Desktop's **Agent plugins** page installs and updates both, and `open-artifacts-plugins.zip` carries them for installing by hand. See [Install and upgrade](plugins/README.md#install-and-upgrade).
+- Import from link copies a slide deck, a design system or a page shared on claude.ai, as a slides, design-system or page artifact. A doc, spreadsheet, whiteboard or dashboard shared there is refused with how to bring it over instead. See [Sharing](docs/sharing.md).
+- A Motion film's source ZIP (this type's own **Share → Export → Code**, or Motion's export on claude.ai) imports as a Motion film, with `open-artifacts import <file.zip>` or from your agent. See [Import a film's source ZIP](docs/types/motion.md#import-a-films-source-zip).
+
+### Changed
+
+- The Claude Code plugin's comments monitor starts the first time a session uses the `/open-artifacts` skill, instead of in every interactive session (#140). Claude Code counts a running monitor as background work, so `/goal` kept deferring and Orca automations kept waiting in sessions that never used Open Artifacts. A session without the monitor still gets comments while Claude works and with your next message; in a session that used the skill, stop the monitor from Claude Code's task list. See [Send to agent](plugins/claude-code/README.md#send-to-agent).
+
+### Integrators
+
+- New shipped harness profiles `kimi` and `minimax`, and a hook dialect `kimi`: `Stop` answers with `hookSpecificOutput.permissionDecision: "deny"`, and a `Stop` whose input says `stop_hook_active: true` only registers the session. See [Built-in profiles](docs/spec/profile.md).
+- The stdio bridge takes `--no-workspace` (or `OPEN_ARTIFACTS_NO_WORKSPACE=1`) for an app that starts one MCP server for every session: it names no workspace, and each call goes to the session the hooks registered. See [Level 1: MCP](docs/integrating.md#level-1-mcp).
+
+## [0.26.1] - 2026-12-08
+
+Install Open Artifacts in WorkBuddy and Doubao Work, update older plugins together from Desktop, and sign in to Cloudflare-hosted sites.
+
+### Added
+
+- WorkBuddy and Doubao Work plugins. The CLI and Desktop can install and update them. Doubao Work uses the Doubao Dev CLI (`dbx`) and also offers a ZIP for manual installation. See [Install and upgrade](plugins/README.md#install-and-upgrade).
+- Desktop's **Agent plugins** page can update older plugins in one queue with **Update all**. A failure in one update leaves the other updates running.
+
+### Changed
+
+- The Share panel opens with all site cards collapsed. Open a card to see its status and confirm sharing when signed in.
+- Artifact type instructions keep common steps up front and point agents to reference files for specialized work.
+- Installing, updating, or uninstalling the Orca plugin opens a closed Orca in the background first, instead of stopping until you open it. See [Install and upgrade](plugins/README.md#install-and-upgrade).
+
+### Fixed
+
+- OIDC, GitHub, and Cloudflare Access sign-in work on Cloudflare-hosted sites. Rejected Cloudflare Access assertions are logged with their reason.
+- Trackpad pinch zoom works in Safari on whiteboards and responds more closely to finger movement in Chrome on design canvases. Touch pinches in Safari on iPad zoom design and slide canvases once per gesture.
+- Artifacts shared only inside folders report a link to their place in the folder. Sharing also works when the service's newest viewer is older than the installed runtime. Re-sharing a restored link whose files were removed uploads them again to the same link.
+- Runtime downloads accept compressed registry responses, including from npmmirror.
+
+### Integrators
+
+- `HarnessProfile.entry` accepts `cli` for a skill whose launcher runs `open-artifacts`. The shipped `doubao` profile uses this entry, and `workbuddy` uses MCP and Claude Code-style hooks. Both use inbox feedback. See [Built-in profiles](docs/spec/profile.md).
+- Local and hosted MCP clients can read an artifact type's supplemental files with `Artifact {action: "read", type_url, path: "reference/<file>"}`. See the [agent guide](docs/agent-guide.md).
+
+## [0.26.0] - 2026-12-08
+
+Feedback from a page can reach an MCP client as events (Beta), and the move to the new home holds up when two programs start at once.
+
+### Added
+
+- Feedback as MCP events (Beta): what a person sends to the agent from an artifact's page ("Send to agent" on a comment, an edit request, the Ask pane) can reach an MCP client as an `artifact.feedback` event as soon as it is sent, instead of in the result of the agent's next tool call. It uses the MCP Events extension (`io.modelcontextprotocol/events`) on MCP revision `2026-07-28`; clients that never use that revision see no change. See [MCP events](docs/integrating/mcp-events.md).
+- The daemon's `/mcp` answers revision `2026-07-28` for a client that asks for it, with `events/poll` and `events/stream` (push). Feedback goes to the session the artifact belongs to, and a client that comes back with its cursor gets the events it missed, each with the same `eventId`.
+- `open-artifacts mcp --events` (or `OPEN_ARTIFACTS_EVENTS=1`) turns events on for the stdio bridge. It relays `events/stream` as notifications and opens the stream again with the last cursor when the daemon restarts.
+- Self-hosted sites (Node and Cloudflare): `OA_MCP_EVENTS` turns events on. It is off unless set; `1` offers poll and push, and webhooks (signed with Standard Webhooks) only when `webhook` is named. A connection gets feedback on the artifacts it read or wrote. The Docker Compose set-up passes `OA_MCP_EVENTS` through from `.env`.
+
+### Fixed
+
+- Security: the private-address check judges an IPv6 literal by its bytes, so an IPv4-mapped address written in hexadecimal no longer passes as public. The client metadata fetch of a self-hosted site uses the same check. Webhook requests on Node connect only to an address that was checked, so a name that later resolves to a private address cannot be reached.
+- Moving the home from `~/.agents/open-artifact` to `~/.agents/open-artifacts`: when another program is moving it at the same time (on Windows in particular), startup retries briefly and picks up the new path instead of falling back to the old one, and recognizes the same home when the rename lands in between. When the old home is a symbolic link (macOS and Linux), the link is kept and a link to the same library is made at the new path.
+
+### Integrators
+
+- The MCP Events extension on revision `2026-07-28` (`server/discover`, `events/list`, `events/poll`, `events/stream`, `events/subscribe`, `events/unsubscribe`, webhooks) is a new way to take feedback, next to tool results, hooks, `wait`, `wake.deliver` and Links. An app that already has a Harness API adapter needs none of it. See [MCP events](docs/integrating/mcp-events.md).
+- `wake/state` can report `via: "events"` (`WakeVia`): an MCP client of the owner session had an `events/stream` open and took the wake at once.
+- The stdio bridge takes `--events` (`OPEN_ARTIFACTS_EVENTS=1`). Without it, it answers `server/discover` and `events/*` with `-32601`, so a client that speaks both revisions falls back to `initialize`. On revision `2026-07-28` there is no `Mcp-Session-Id`, so the bridge cannot relay MCP sampling for that client.
+- `harness-kit`'s home migration retries a contended move and keeps a legacy symbolic link pointing to its library; nothing an app calls changed.
+
+## [0.25.4] - 2026-12-07
+
+Tell a paired Orca server from the Orca app, and name each PowerPoint export once.
+
+### Fixed
+
+- Orca plugin: the sidebar panel no longer lists this computer's artifacts for a workspace on a paired Orca server, even when a local workspace has the same name and branch; it says the workspace runs on another computer. The panel also reloads when another workspace comes to the front.
+- On an Orca server that has a screen of its own (a desktop reached over remote desktop or VNC), agents in Orca's terminals get their pages as tabs in the paired desktop's Orca instead of the server's own browser, and `orca.wakeIdleAgents` `auto` wakes them when they are idle. The daemon asks `orca status` which Orca it is. `OPEN_ARTIFACTS_BROWSER` and `orca.wakeIdleAgents` `on`/`off` still decide when set.
+- When another agent starts in an Orca terminal, the wake line meant for the agent that ran there before is no longer typed into it. That session's messages stay in its inbox for its next turn.
+- Share → Export lists each PowerPoint kind once (Current fonts, Basic fonts, Slides as pictures), each with its own description. The Download menu keeps the full names.
+
+### Changed
+
+- The Codex plugin's README says which Codex CLI versions run the hooks of this plugin format (0.176 and later; 0.174 and earlier skip them, and comments reach an idle thread through `codex queue`).
+
+### Integrators
+
+- An export format's variant in `ChromeFormat.variants` can carry a `description` (at most 160 characters), shown on that variant's row in place of the format's. A variant's `label` is shown after the format's name, so it should leave that name out.
+
+## [0.25.3] - 2026-12-07
+
+Read agent replies in the Ask pane and pick up the conversation after reloading the artifact.
+
+### Added
+
+- The Ask pane shows replies from the agent alongside your requests and keeps the conversation when you reload the page. It also shows whether the agent is available to take a new request.
+
+### Fixed
+
+- Each sent request and its reply appears once in the Ask pane, including after a reload.
+
+### Integrators
+
+- Ask-pane `ArtifactRequest` records can include `text`, `reply`, and `repliedAt`. Agents can reply through `ArtifactComments` with the `ask_…` request ID as `thread_id`, or through a `Stop` hook that forwards the final response. See [the agent guide](docs/agent-guide.md).
+
+## [0.25.2] - 2026-12-06
+
+Open artifacts and wake agents on remote Orca servers, and see runtime updates as soon as the library finds them.
+
+### Added
+
+- Agents running on a remote Orca server open artifact pages in tabs on the paired Orca desktop. The Orca panel identifies remote workspaces and links to setup instructions. See [the Orca guide](plugins/orca/README.md#remote-orca-servers-ssh-and-wsl).
+- When an artifact sends a message to an idle agent on a remote Orca server, the daemon can wake the agent in its terminal. The `orca.wakeIdleAgents` and `orca.wakeLine` settings control when it does so and what it types. See [Settings](docs/settings.md#your-file).
+
+### Changed
+
+- Desktop uses orange for **Update** and **Migrate** on the Agent plugins page, matching the badges beside those actions.
+
+### Fixed
+
+- **Settings → About → Check for updates** refreshes the library's update offer immediately. The library also checks when its last check is more than a day old and refreshes its status when the tab comes back into view.
+
+## [0.25.1] - 2026-12-06
+
+Install and update the plugin in every agent app from one place, and run Open Artifacts Desktop on Windows.
+
+### Added
+
+- `open-artifacts agents` finds the agent apps on this computer, shows which Open Artifacts plugin version each has, and installs, updates, repairs, or removes the plugin in Claude Code, Codex, Copilot CLI, Grok Build, Cursor, Antigravity, and DeepSeek Harness. For Hermes, Devin, Pi, OMP, Orca, and ZCode it prepares the plugin and gives the steps. `agents skill` installs the skill for any other agent, globally or in a project. See [Install and upgrade](plugins/README.md#install-and-upgrade).
+- Desktop has an **Agent plugins** page in the sidebar that does the same with one click per app. Each row shows its state, progress, and result, and the page offers updates when a new version arrives. See [Settings](docs/settings.md).
+- Open Artifacts Desktop for Windows (x64): an installer that adds Start menu and desktop shortcuts, and a portable ZIP. Both come from each Desktop release and are not code signed yet, so SmartScreen asks before the first start. On Windows the menus have access keys and the usual shortcuts, and About is in the **Help** menu.
+- `artifact`, `data`, and `comments` on the command line take their JSON from `--file <path>` or `-` (stdin), for shells that drop the quotes of an argument (Windows PowerShell 5.1, cmd). See [the agent guide](docs/agent-guide.md#b-cli-fallback-any-agent-without-mcp-tools).
+
+### Changed
+
+- Each agent plugin is published to a repository of its own on release, and the install guides install from those repositories.
+- Library folders' cards and rows are the same size as an artifact's.
+
+### Fixed
+
+- A share that the share service took down and later restored is live again at its old link. Sharing it again sends a new revision of that share instead of making a new link.
+- Links on Desktop's library page that open a new window (a folder share's **Open**, a site's sign-in and account pages, release notes) open in the system browser.
+- On Windows, a Desktop tab opened while the window was minimized or covered no longer stays blank. The agents command finds npm's `.cmd` commands and reads environment variables in any case.
+
+### Integrators
+
+- On Windows, `stopDaemon` in `harness-kit` (and so a daemon restart or replacement) waits until the old daemon's port is free, so the new daemon listens on the same port.
+
+## [0.25.0] - 2026-12-05
+
+Organize artifacts in library folders, share a whole folder with one link, and edit documents with a redesigned toolbar and history panel.
+
+### Added
+
+- Create nested library folders, move artifacts by dragging or using **Move to**, and start new artifacts inside a folder. Desktop can pin folders to the sidebar. A folder can follow a project and suggest or file its new artifacts. See [The library page and its folders](docs/library.md).
+- Share a library folder to a site that supports folders. Give it a description and a home page, send snapshots or publish to a live site, and share one link to the folder's contents. The confirmation shows what will be sent and who can open it. The library shows progress and unsent changes, and lets you leave individual artifacts out of the share.
+- **Settings → Sharing** lists this network, the official site, and sites you add. Choose a default site, sign in, and filter shared artifacts by site. The Share panel groups each site's snapshot and live options in one card and can switch between them where the site supports both. The CLI adds `site`, `share --site`, and `folder` commands. See [Sharing](docs/sharing.md).
+
+### Changed
+
+- Docs puts editing controls and **Ask Agent** in a bottom toolbar and keeps tabs, mode, and zoom above the page. The title menu holds document actions, and the Shell shows who has the doc open. The **Comments** button opens the comment list. **History** groups versions by author and day, and **Files** shows images used in the doc.
+- Self-hosted sites use the same library and settings page as the local runtime. A shared live folder can open its home page with the folder tree alongside it, and site owners can require sign-in for links or limit which kinds of people can be added to a share.
+- **Import from link** is in the library's **New** menu and Desktop's tab bar **+** menu. Desktop also offers **New** at the top level of the library.
+
+### Fixed
+
+- Snapshot auto-updates send title changes even when the artifact's files stay the same. **Edit details** waits for a document to save its title and keeps the typed name available if saving fails.
+- Shared folders send membership changes after an upload already in progress, so an artifact moved to the trash is removed from the shared folder.
+- Library and settings dialogs keep keyboard focus and give it back when closed. Search and editing controls leave Enter and Escape to the input method while it is composing text.
+- HTML pages restore scroll and focus on reload when the URL fragment contains a literal percent sign. Pages from untrusted sources have restricted external link handling.
+
+### Removed
+
+- The HTML page toolbar's **Translate** action is temporarily hidden.
+
+### Integrators
+
+- Daemon clients can use `sites.*`, `shares.*`, and `folders.*`, listen for folder progress events, and pass `library_folder` when creating an artifact. Sharing settings now live under `sharing.*`, with legacy keys still read. See the [Harness API](docs/spec/harness-api.md).
+- Sites can advertise capabilities at `/.well-known/open-artifacts`. Linked computers use the new `share` approval scope to manage their owner's shares and publish folders. Older device approvals can reconnect to gain that scope. See [Site discovery](docs/spec/site-discovery.md) and the [link guide](docs/connecting-agents.md).
+- Pages can acknowledge a Shell `rename` request with `chrome_rename` and set `comments.listOnly` to make the Shell button toggle the list directly. See the [embed protocol](docs/spec/embed.md).
+
+## [0.24.0] - 2026-12-05
+
+Import shared artifacts from a link, edit their cover images, and translate or print HTML pages.
+
+### Added
+
+- Import an Open Artifacts share that allows copying, or a public Claude design canvas, from the library's **Import from link** dialog, `open-artifacts import`, or the `Artifact` tool. Paste or drop a link onto the library to fill the dialog. If the Claude copy is missing an upload, the import lists what it left out. Claude document links show how to export and import the document's tabs.
+- **Edit details** in the Share panel lets you rename an artifact and choose its thumbnail. Upload or paste a PNG or JPEG, capture the current view, or restore the original thumbnail. The chosen image appears in the library and share previews.
+- HTML pages can offer **Translate** in the toolbar when the browser supports translation into the viewer's language. **Export > PDF** prints pages that declare no export of their own.
+
+### Changed
+
+- The daemon, Desktop, DeepSeek Harness, and Antigravity use the same library and settings page. The **Artifacts** and **Settings** tabs sit below the title. The daemon's **New** menu lists the artifact types it can create.
+- The library shows release notes for the installed runtime and available updates.
+- The HTML page snapshot action can report the page's outline and flag script errors, horizontal overflow, or clipped text. Comments sent to the agent contain the person's words.
+
+### Fixed
+
+- Reloading an HTML page after a file change restores scroll positions, focus, and text selection, and replays typing that happened during the reload. The frame also reports links, forms, and files it cannot open, and supports **Alt+C** for comment mode while the page has focus.
+- Long comment author names wrap. If resolving or reopening a thread fails, the notice identifies which action failed.
+
+### Integrators
+
+- `Artifact` with `action: "import"` and the daemon's `artifacts.import` route accept share links and public Claude design canvases. The library page exposes `PageApi.importLink` for hosts that support importing.
+- Standalone Shell hosts can use `setDetailsHost` to provide rename, thumbnail storage, and current-view capture. Pages that own their title can receive the `rename` chrome command. The daemon exposes `artifacts.thumbnail.pick` and `artifacts.thumbnail.view` for library-backed Shells.
+- The Shell and HTML page frame exchange translation requests and status over the embed protocol. `WakeThread.pageContext` and the HTML page review hook's `handoffNote` have been removed.
+
+## [0.23.0] - 2026-12-04
+
+Open Artifact is now Open Artifacts: new npm names, command, plugins, repository and website, and everything made or installed before keeps working.
+
+### Changed
+
+- The project is renamed Open Artifacts. The npm packages are `@openartifactsai/cli`, the `@openartifactsai/*` libraries, `dsh-open-artifacts`, `pi-open-artifacts` and `omp-open-artifacts`; the command is `open-artifacts`; the skill and every agent plugin are named `open-artifacts`; the variables are `OPEN_ARTIFACTS_*`. The repository is [openartifactsai/open-artifacts](https://github.com/openartifactsai/open-artifacts) (the old address redirects), the website is [open-artifacts.ai](https://open-artifacts.ai), and Desktop is Open Artifacts. Shared pages stay on openartifacts.net.
+- Plugins installed as `open-artifact` keep working, and their runtime updates itself as before: to 0.23.0 under the old name (`@open-artifact/cli`, the same code), then from `@openartifactsai/cli`. Switch to the `open-artifacts` plugin once, as each app's guide says under "Switching from the `open-artifact` plugin"; the command line moves with `npm uninstall -g @open-artifact/cli && npm install -g @openartifactsai/cli`. The old npm names are deprecated, each naming its new package.
+- The default `share.endpoint` is `https://open-artifacts.ai`. A share made before keeps its endpoint, and a sign-in kept for `https://openartifact.net` or `https://app.openartifact.net` is used for the new address.
+
+### Fixed
+
+- Names from before the rename still work: the home `~/.agents/open-artifact` moves to `~/.agents/open-artifacts` the first time a 0.23 program starts (a link is left at the old place); `~/OpenArtifact` stays the Open Artifacts folder while `~/OpenArtifacts` is missing; `OPEN_ARTIFACT_*` variables, a project's `.agents/open-artifact/settings.json`, the machine policy file, `open-artifact://` links, `artifact-type.json`'s `openArtifact` fields, `window.openArtifact` in pages, and files and clipboards written before are read as before. See [Names from before 0.23](docs/settings.md#names-from-before-023).
+- A 0.22 daemon still running when a plugin updates is found and replaced, instead of a second daemon starting beside it.
+- Desktop 0.19 updates in place to Open Artifacts and keeps its settings, sign-ins, installed artifact apps and `open-artifact://` links.
+- On Windows, a headless Chrome started from a process run as administrator (which starts itself again without the elevation) is reached and closed: snapshots, a doc's PDF export and Motion stills no longer fail with "Chrome did not start" or leave a browser running.
+- The Share panel stays under its button when the Share tab is taller than the window, and its content scrolls.
+- Requests an artifact sends in the same millisecond keep the order they were sent in.
+
+### Integrators
+
+- The new names: `@openartifactsai/harness-kit` and `@openartifactsai/protocol`; the HTTP paths `/api/open-artifacts.*` and `/__open-artifacts/*`; the headers `X-Open-Artifacts-*`; the Harness API subprotocol `open-artifacts-harness`; the wake `source.kind` `open-artifacts.event`; the postMessage envelope key `openArtifacts`; `open-artifacts://` links and `ui://open-artifacts/` MCP resources; `artifact-type.json`'s `openArtifacts` and `engines.openArtifacts`.
+- The old names are still received everywhere. Toward a peer that may be older (a type server, a self-hosted remote, the daemon), the new path is asked first and the old one after a 404; postMessage carries both envelope keys; an adapter connected by `open-artifact-harness` gets `open-artifact.event` wakes and `open-artifact://` links. `@openartifactsai/protocol/legacy-wire` lists them. Nothing you use is removed in this release.
+
+## [0.22.0] - 2026-12-04
+
+Share an artifact to the web as a read-only link, and start new sessions in Paseo and Orca agents.
+
+### Added
+
+- Share an artifact to the web: "Anyone with the link" in the Shell's Share panel, or `open-artifact account login` and `open-artifact share <id>` from the command line. A share is a read-only snapshot at a link on openartifact.net that anyone can open, view and copy (copying can be turned off). You can update it by hand or automatically (at most once a minute), stop it, and list your shares; the library marks shared artifacts. Agents cannot share: only the person can.
+- A page shared by link shows the Shell's snapshot view: a home icon, the title, whose menu says when it was updated and holds the page's own actions, and "Read-only".
+- An artifact no session owns can start a new session in an agent that Paseo or Orca hosts, with the models and efforts that app lists. Antigravity offers its own model list.
+- The library page shows the installed version beside its title and opens the release notes from it; Desktop's library page shows the version and release notes too.
+- A site's library has a search box and a Filter menu (type, last edited, shared, pinned).
+- `OA_PAGE_CDN_ORIGINS` lets a site's page artifacts load scripts, styles and fonts from the https origins it lists, without opening the network to every origin.
+
+### Fixed
+
+- A site's `return_to` after sign-in and sign-out can no longer lead to another host through dot segments in the path.
+
+### Integrators
+
+- `ShellBoot.snapshot` (`ShellSnapshot`: a home link and when the snapshot was updated) turns the Shell's bar into the snapshot view for a page that mounts the Shell over a read-only snapshot. The page sets the title menu's rows (links, actions, separators) and an optional main action with `setSnapshotActions`. See [Embedding](docs/integrating/embedding.md#a-read-only-snapshot-for-anyone-with-a-link).
+- A harness profile's `start` can name `modelsFrom`, a loopback URL where the running app lists its models; the shipped Antigravity profile uses it.
+- The protocol has the share service's types (its API, the daemon's `webshare.*` routes and views, the share settings and error codes). The default `share.endpoint` is `https://openartifact.net`.
+
+## [0.21.2] - 2026-12-03
+
+Hand artifacts to another agent session and open Design at the intended zoom.
+
+### Added
+
+- The Shell can hand an artifact to a live or recent agent session, or start a new one in a supported app. Choose a model and reasoning effort when the app offers them. Pending requests and comments follow the artifact to its new owner.
+
+### Changed
+
+- Newly written artifacts can open automatically, and the Shell remembers Ask pane preferences.
+
+### Fixed
+
+- A multi-page Design opens fitted to its launch page. Prototype and artboard links keep the linked artboard in view.
+- The Orca plugin reports agent status changes that occur while a session connects.
+
+### Integrators
+
+- Harness adapters can advertise `caps.sessions.start` and `caps.sessions.models` and answer `session.start` and `session.models`. Harness Kit exposes callbacks for both. Trusted profiles can also define a `start` command. DSH supports starting sessions through its adapter, and the shipped Antigravity profile uses a start command.
+- The local harness listing can include recent sessions and available session starters. `artifacts.assign` and `artifacts.start` accept `move: true` to transfer ownership and pending messages.
+
+## [0.21.1] - 2026-12-03
+
+Follow individual agent requests through completion, play Design prototypes one screen at a time, and use Open Artifact from Grok Build or local Devin sessions.
+
+### Added
+
+- Design's Prototype view opens one screen at a time. Follow links between screens, fill the canvas with the current screen, or return to the previous canvas position.
+- The Grok Build CLI and local Devin agents (CLI and Desktop) can open artifacts and receive comments through their plugins.
+
+### Changed
+
+- Design's tools now sit at the bottom of the canvas. Artboard titles offer playback on the canvas or in full screen, export of individual artboards, and export of selected artboards together as a PDF.
+
+### Fixed
+
+- Whiteboard and the Shell's Ask pane track each request by ID, so another request finishing cannot mark yours done. Requests and comments waiting for an agent follow the artifact when it changes owners. Hosted pages receive status updates when the owner's agent takes or finishes a request.
+- The type server's command-line entry point is executable again.
+
+### Integrators
+
+- `artifacts.ask` and `agent.send` return a request ID. Clients can subscribe to `request/state` and read per-request states from artifact presence after reconnecting. Hosts can negotiate `features.requests` to receive updates over `link.requests`.
+- The new `grok` and `devin` harness profiles support their respective hook formats. The Devin integration uses `DEVIN_PROJECT_DIR` to locate the workspace.
+
+## [0.21.0] - 2026-12-03
+
+Edit Motion films on a timeline, follow an agent around a canvas, and open artifacts directly from Orca terminals.
+
+### Added
+
+- Motion adds a filmstrip timeline for trimming and arranging scenes, scene transitions, multitrack audio, titles, media overlays, and captions with SRT and VTT import and export. A film can keep several versions and aspect ratios. The new `upgrade` command can preview a migration and preserves a version of the original film.
+- The Orca plugin opens artifacts in browser tabs, lists them in the workspace panel, and delivers page messages to the agent that owns the artifact. Orca and Antigravity plugins are available from dedicated repositories. Agents that load skills can install the prebuilt skill and daemon with `npx skills add openartifactsai/open-artifacts-skills -g`.
+- In Design, an agent can bring an artboard, page, area, or passage of text into view for people following along. Whiteboard can follow new work, point to additions outside the viewport, and zoom to a box. Text sizes on the board can be set in pixels.
+- Docs adds captioned figures, font and paragraph controls, table borders and alignment, and links to headings. Tables have handles to resize columns together or add a row or column. History shows the suggestions present at a selected revision.
+- Sheets adds formula columns to connected tables, time-entry shortcuts, access to named versions beyond the loaded history, and playback controls for its walkthrough.
+
+### Changed
+
+- Locally served designs accept individual assets up to 200 MB and projects up to 1 GB. Design and Whiteboard can shrink large videos on import. Full-length Design exports expand scrollable content and wait for images.
+- Motion can export MOV files beyond the previous 50 MB limit. Video export can fall back to 720p when the browser cannot encode 1080p.
+- An empty dashboard lists imported files and their status. Build sends the chosen format and files together and shows whether the request reached an agent.
+
+### Fixed
+
+- Docs preserves writes from command-line scripts while the document is open. The editor picks them up, and exports include them.
+- Slides followers see the slide the presenter is showing. Starting a presentation ends following, and slides can take over the whole screen in Desktop.
+- Embedded MCP App views fill their available height. After an artifact switch, the toolbar, comment delivery, and browser link follow the artifact on screen.
+- The library keeps the latest trash listing when a move or undo overlaps a refresh. Desktop development and test runs place new artifacts in their own workspace, and take-over prompts explain when an agent is connected to a different home.
+
+### Integrators
+
+- Hosts that start an idle agent themselves can answer `wake.deliver` with `held`. The daemon keeps the message in the inbox and skips the profile nudge. Harness Kit falls back to `failed` on daemons without `wake.held`. The MCP command accepts `--session-env <VAR>` to read a terminal's session ID.
+- Runtime contract 1.7.0 adds `shows` to agent status for Design navigation requests. Contract 1.8.0 adds `assets.maxBytes` so editors can read the host's upload limit.
+
+## [0.20.0] - 2026-12-02
+
+Present slides in a separate window, annotate dashboard versions, and keep Design comments attached as layouts change.
+
+### Added
+
+- Slides can present full screen, in the current window, or in a separate window. The separate window shows the deck while the editor shows the controls, slide count, timer, and optional speaker notes.
+- Dashboard editors can add, edit, or clear a note on a version in History. A noted version is preserved as a snapshot and retained ahead of unnoted versions. `open-artifact history` includes the notes in its text and JSON output.
+- Slides supports keyboard navigation in comment mode and actions on slide thumbnails. Editor menus respond to their displayed shortcuts while open, and screen readers announce the shortcuts by name.
+
+### Changed
+
+- Slides brings Add slide and View to the slide rail and groups Present, properties, and zoom above the stage. Motion updates its stage layout, toolbar, and volume control.
+- Design area comments include a summary of the elements and text inside the selected region to give the agent context for a reply.
+
+### Fixed
+
+- Design keeps comment pins and highlights on their selected list rows and regions as layouts reflow. Overview thumbnails refresh when their imported components change, including through nested imports.
+- Docs preserves unsaved edits when the daemon restarts and offers a reload to replay them. Dropdown creation reports failures and offers a retry, and checked follow-up replies reach the agent even without a typed mention.
+- Slides identifies slides that changed before unsaved edits are restored and offers to keep the newer version. If an agent repair request cannot be sent, the editor shows it in a copyable field.
+- Dashboard calculations can omit inputs when they read no data. Design System and Slides retry transient file-read failures during loading, and editors show clearer feedback for failed operations and invalid field values.
+- Windows can start the Hermes bridge through npm command shims and close its child processes cleanly. Comment writes recover from temporary file locks, folder events avoid unnecessary refreshes, and requested download names are handled consistently across platforms.
+
+### Integrators
+
+- The comments tool accepts full thread IDs and unique prefixes of at least three characters for reads, replies, resolves, and reopens. Comment mutations reject missing or ambiguous threads before dispatch. `@open-artifact/protocol` exports the shared thread lookup.
+- Runtime capability contract 1.6.0 adds `history.note` for dashboard version notes.
+
+## [0.19.3] - 2026-12-01
+
+Fix Windows command lines and imports, restore Sheets editing operations, and make archives, connections and model calls more reliable.
+
+### Fixed
+
+- Windows command lines exit without crashing while connections close. Updating or removing an open artifact type waits for its server to stop before changing its folder; PDF imports into Docs use the correct character-map path. The website and Desktop development launchers can start npm on Windows, and saved plugin paths use forward slashes.
+- Sheets' toolbar inserts checkboxes, dropdowns and dates again, and accepting an agent's number format works. Pasting cells from another program preserves supported rich text and web links; rows inserted into a filtered table receive the filter's single values so they remain visible. Imported figures without a percent sign keep their numeric value in percent columns.
+- ZIP and Word imports handle damaged or truncated local headers as refusals, enforce size limits for stored entries, and distinguish an archive's end record from signatures inside its comment. Archives with trailing newlines or padding remain readable.
+- WebSocket connections enforce the size limit across fragmented messages, reject invalid continuation and control frames, and stop reading after closing. Connector calls recover from concurrent session expiry, report interrupted event streams, preserve the longest timeout for an infinite deadline, and avoid signalling a stopped stdio process.
+- Model calls recheck hourly limits after waiting in a queue; a new call after an identical cancelled call gets its own answer. Finished calls clear their timers, and command-line model cleanup never signals a process id after its command has exited. Stream readers preserve split CRLF endings and UTF-8 characters and cancel unread responses when a call ends early.
+- Pages can retry a failed room identity request, and broker calls remove timers and abort listeners when they settle. Page connectors load correctly from the unbundled frame client. Malformed escape sequences in artifact URLs are refused, and expired embedded views stop receiving events.
+- Hosted sign-in rejects malformed token audiences and time claims. Cloudflare Access key requests time out after ten seconds and handle failed responses. Deeply nested data is refused without overflowing the stack, and relative dates and date chips retain the requested language and valid locale or time zone.
+
+### Integrators
+
+- The Harness protocol remains version 1 with unchanged message shapes. Harness and connector clients share pending-call cleanup and stream decoding; the kit's test WebSocket server follows the daemon's frame validation. `@open-artifact/protocol` adds `stream` and `pending` entry points, and the server SDK exposes child-process shutdown helpers and optional per-file ZIP checks.
+
+## [0.19.2] - 2026-12-01
+
+Download exports on the device using the browser, protect shared connections, and zoom canvases with the mouse wheel.
+
+### Added
+
+- Design, Whiteboard and Slides' Canvas view offer a Scroll to zoom choice, shared across the three in this browser. When enabled, a plain wheel zooms at the pointer; right-button, middle-button and Space drags pan. The choice is off by default, and content with its own scroll area keeps scrolling.
+
+### Changed
+
+- A wheel notch in Slides' Canvas view changes zoom by at most 1.25 times, matching Whiteboard's gentler zoom steps.
+
+### Fixed
+
+- Exports download in the browser when the owner's browser is on another device, the daemon has no screen, or the Shell is reached through a non-loopback address. This keeps exported files accessible when using a forwarded port, proxy or container. Agent app views keep their existing save behavior; `OPEN_ARTIFACT_DOWNLOADS=browser` or `folder` explicitly selects the destination.
+- Anonymous viewers cannot overwrite another viewer's shared presence, and a viewer cannot replace another viewer's event stream by reusing its client id. A page can still replace its own stream when reconnecting.
+- Docker builds and staged deployments include the frame-host client assets needed by page artifacts. Hosting guides and the Docker environment example use the correct OIDC callback path, `/auth/oidc:<id>/callback`.
+
+### Integrators
+
+- Optional `ShellBoot.computer` describes the serving computer and an explicit export destination so the owner's Shell can select browser downloads when needed. Embedded app views retain folder saves and `saved_file` notifications unless the destination is explicitly overridden. The Harness protocol version remains 1.
+
+## [0.19.1] - 2026-11-30
+
+Show the shared library in Antigravity and restore artifact thumbnails on the daemon home page.
+
+### Changed
+
+- Antigravity's sidebar and side pane show the same library page as the DSH plugin and Open Artifact Desktop, with type tiles, artifact cards, thumbnails, search, filters and runtime updates. Cards open artifacts in the same view with a Library button to return; type tiles create and open an untitled artifact.
+
+### Fixed
+
+- The daemon home page displays saved artifact thumbnails using their Library API URLs and refreshes them when their content changes.
+
+## [0.19.0] - 2026-11-30
+
+Let pages and Sheets use AI models, call connectors with permission, and show when an agent is working on each artifact.
+
+### Added
+
+- Pages can ask a model for text, optionally with image input, using `use("sample")`, and built-in editors gain the same capability, including Sheets' model-backed features. Sources include personal API keys for OpenAI-, Anthropic- and Gemini-compatible endpoints, an agent app's model through its adapter or MCP sampling, and the installed Claude Code, Copilot, Cursor or Codex command line. Hosted pages can use the viewer's own key directly from the browser.
+- Settings → Models manages sources, model choices, effort and call limits. A page's consent dialog offers permission for that artifact, its type or all artifacts; its AI models panel shows usage, recent calls and controls to change or revoke permission. The Shell marks model use and explains calls allowed by an existing grant.
+- Pages can call declared connector tools with `use("mcp")`, including connectors lent by an agent app as `host:<name>`. Each connector needs permission, and a call to a tool not marked read-only asks for confirmation with its full arguments.
+- Antigravity can open the Open Artifact library from its left sidebar or side-pane menu. The home library checks the runtime version and offers an update banner.
+- Hosted artifact domains can put a fixed suffix after `{id}` in their first label, such as `https://{id}-oa.example.com`, so a Cloudflare route can serve artifacts without taking over other services on the zone.
+
+### Changed
+
+- The Shell, library and editors show an agent at work only on artifacts involved in its current turn: an artifact tool names it, the agent reports opening or writing it, or the session takes its request or comment. A turn about something else leaves the session's other artifacts idle. Pages begin polling agent status only after asking the agent.
+- Artifact file listings return up to 400 files per page with `total_files` and `next_cursor`; `cursor` and `limit` read subsequent pages. Preview instructions prefer the agent app's built-in browser, and harness rules arrive in agent instructions.
+- Slides have rounded corners and theme-aware stage shadows. Motion's action bar is streamlined. The website demos include flowing Whiteboard arrows and a Docs table of contents, and its install picker includes OMP and Hermes Agent.
+- `npm run desktop -- --shared-home` opens the person's real library with the existing daemon. Incomplete runtime bundles now fail their build with a missing-file report; pull requests and pushes to main are built, typechecked and unit-tested on Node 24.
+
+### Fixed
+
+- Link messages continue after an artifact is permanently deleted, including messages whose numbers fall behind the stream's cursor. Remote MCP apps and Links can retry a refresh token for one minute without losing their sign-in. OAuth loopback redirect addresses can use a different port while retaining their registered host, path and query.
+- Artifact publishing rejects quoted and control-character paths and malformed file-list entries before writing, preventing missing content from being mistaken for a deletion. Link sync and page reads retain support for existing quoted filenames. File reads handle atomic saves, and a page's next read sees the hash of the file it just published.
+- Duplicating artifacts works under Windows user folders with non-ASCII names. Docs captures comment text when Comment is pressed and refuses a comment whose text was deleted. Data's file editor locks immediately on Save, including while a loader is running.
+- Every connector call waiting behind one confirmation resumes once it is answered. Model usage lists calls by the time they were made, the AI models panel scrolls within its window, and command-line model calls stop helper processes left by their children. Input-method listener cleanup works on Node 22 and 24.
+
+### Integrators
+
+- Optional Harness features `sample.create` and `mcp.proxy` let adapters answer model rounds and lend MCP servers. Adapter capabilities declare support; model rounds support `sample.delta` and `sample.cancel`, and connector calls support `mcp.listTools`, `mcp.callTool` and `mcp.cancel`. The stdio bridge forwards them, and `harness-kit` provides the corresponding handlers.
+- Shipped Claude Code, Copilot, Cursor and Codex profiles declare `generate` commands and model-selection options. Commands come only from shipped or user-owned profile files. The runtime capability contract is 1.5.0; Shell embed events add `model_use` and `model_notice`, and doctor reports each app's model source.
+- Library `owner.working` and Type API agent presence identify work on that artifact in the current turn. Report a session's running state and the artifacts it opens or writes so pages can follow the work. The Harness protocol version remains 1.
+
+## [0.18.0] - 2026-11-27
+
+Draw and rearrange designs across artboards, navigate and animate whiteboards, and work with connected tables and richer documents.
+
+### Added
+
+- Design can select artboards, notes and elements together; move, copy, cut, paste, align, lock and arrange them in one undo step; and copy and paste properties across kinds. Drag notes and frameless pieces into artboards, move elements back onto the canvas or between artboards, and paste layers into a selected artboard. Grouping and ungrouping keep elements in place.
+- Design's drawing tools insert text, shapes, lines, arrows, pencil strokes and frames directly into artboards, with snapping and point editing for SVG paths. Picture notes can be cropped, video notes can be added, and note strips offer text, fill, stroke and comment controls. Properties add grid layout, spans, size limits, per-side borders, gradient text and state styles.
+- Slides adds element locking and stacking shortcuts, an inline Scale strip with a live preview and grips, links on selected words, and comments anchored to individual list items or table cells. Space, the middle button or a right-button drag pans the stage, and Alt shows distances to nearby elements.
+- Docs adds a table of contents block, links to selected words, word and character counts, comment filters, unread marks and thread assignment. Word and PDF exports ask which tabs to include, and the table of contents is kept in print, HTML, Word and Markdown exports.
+- Sheets adds named ranges, cell and sheet protection, hidden sheets, default values and limits, more chart types, and named versions with change summaries. Connected tables can ask the owning agent to load or refresh records, with confirmation of a new call, progress and failure reasons; agents gain connected-table edits, reads and the `refresh` command.
+- Whiteboard adds links to elements on the same board, a Back button after a jump and a Go to section menu. Flowing dashed arrows show direction, respect reduced motion and can be exported as an animated GIF or a silent MP4.
+- Data adds a shared autosaved draft, draft history and restoration, auto-publish controls, and connector sharing, execution identity and shared results. Connectors can read sheets. Sources show counts, failures and retry details; history rows offer Restore, and links show their destination in a card.
+- Comments across artifact types support people and agent mentions, editing, a composer in the All comments panel and a pin for an unfinished draft. Empty artifacts offer a What should it be? field that carries the person's brief into the agent handoff.
+- A Hermes Agent plugin provides Artifact, ArtifactData and ArtifactComments through the stdio Harness bridge, carries its own runtime in the release bundle and reconnects sessions without losing undelivered messages.
+
+### Changed
+
+- Design exports an entire project in numbered ZIP files when needed, and one-file HTML embeds imported stylesheets and their assets, reporting anything it cannot include. Slides' Best quality web exports keep original pictures until the size limit requires reductions; PDF and web exports warn about slides still being written.
+- Selection and formatting bars fold controls that do not fit. Design's toolbar can move between the top and bottom from the artifact menu, with a Comment button at the bottom; Slides fits narrow windows and adds a Comment button and video controls. Motion's floating playback and action bars join at the bottom when space is limited.
+- Motion export starts in one click, reports a successful save in a toast and keeps a file available to save again when the host cannot save it.
+- The website's home page runs live demos for all nine types, each replaying an agent creating and revising a Juniper Coffee showcase artifact. `npm run desktop` builds and launches Desktop with renderer hot updates and automatic restarts for main-process and runtime changes.
+
+### Fixed
+
+- Slides refuses unsafe SVG markup, resource links and SMIL targets, and Docs normalizes and rejects unsafe link schemes. MCP and ChatGPT cards accept messages only from their parent, including hosts with an opaque sandbox origin.
+- Desktop closes views left by a failed open, checks subframe redirects, preserves overlay focus and disabled commands, applies the chosen theme at startup and validates external URLs through one path.
+- Design and Slides catch up on files changed during a disconnected event stream while retaining the camera, selection, drafts and unsaved edits. Slide page numbers follow additions, moves, deletions and undo; undo restores deleted slides and elements with their original tags and classes.
+- Design prototypes start from their initial state each time they play on the canvas. Zoom keeps live artboards stable and overlays at screen size; grouping, stacking, locks, paste and drag placement preserve the intended layout. Resize handles in Whiteboard and Docs and percentage-positioned elements in Design follow the pointer correctly.
+- Input-method Enter and Escape no longer submit fields, close panels or trigger editor shortcuts while confirming a candidate. Number fields validate bounds and ambiguous input, announce adjustments and commit before Save.
+- The Ask pane stops showing a request as waiting when its owner receives it, including through assignment, an inbox take or an open wait; another session taking a message does not mark the owner's request delivered. Docs keeps comment send context across offline retries.
+- Data recalculates expressions that read `dash.params()` when filters change and keeps sources when applying a page-only shared draft. Connected-table refreshes can be retried after one minute when an agent never answers, and Sheets explains Excel export losses in plain language.
+
+### Integrators
+
+- The shipped `hermes` harness profile supports L3 stdio integration. Hermes and the Python stdio example route only explicitly identified owner messages as user turns; messages they cannot hand on are returned with `inbox.return` or retained for the next tool result. Hermes sends a tool call only once when its bridge fails.
+- Shell messages add Whiteboard element navigation and link copying, and an optional unread-comments flag on chrome reports. Hosts can provide `room.participants()` / `GET _api/participants` for mentions. Owner inbox delivery emits `wake/state` with `via: "taken"`; returning undelivered messages uses `via: "inbox"` when messages remain waiting.
+- A failed refresh of declared hosts keeps the last successful declaration, and only the latest host hello applies. A host theme without an accent clears the previous host's accent from the Shell and Page runtime. The Harness protocol version remains 1.
+
+## [0.17.0] - 2026-11-26
+
+Edit video footage in Motion, draw with a pen or touch on Whiteboard, and make artifacts from OMP.
+
+### Added
+
+- Motion can add a video from a file picker or a drop, keep the chosen part and convert it to an H.264/AAC MP4 under the 20 MiB upload limit. Trim clips on the timeline, set their start and end, split at the playhead or remove the video from a scene; edits can be undone. Clips can play from an offset at 0.25–4× speed with their own sound and captions; the score ducks beneath speech, and MP4 and HTML exports keep the sound and captions. `kit.count` animates a number to the value in the markup.
+- Motion adds Read as text and Describe scenes aloud, Undo and Redo in the touch panel menu, grouped comment marks on the timeline, and explanations when a text's own styling disables a control.
+- Whiteboard adds editable SVG layers, pressure-sensitive pen strokes, stylus erasing, lasso selection and touch gestures, with improvements to text overflow, embedded content and keyboard access.
+- OMP support: `omp plugin install npm:omp-open-artifact` installs the Artifact, ArtifactData and ArtifactComments tools, the skill and `/open-artifact`. Page requests and comments reach the owning session, including after resume, and the adapter follows new, resumed and forked sessions.
+- The official website at [open-artifacts.ai](https://open-artifacts.ai) includes English and Simplified Chinese documentation, raw Markdown and `llms.txt` for agents, and a live browser playground running the real editors with a simulated agent.
+- Design System fonts can declare OpenType `features` and a `unicodeRange` in `tokens.json`; valid values become `@font-face` rules, and invalid values produce check errors without removing the font.
+
+### Changed
+
+- Desktop tabs can be reordered, scroll when they overflow and have their own menus. Top-level view connections use WebSockets, with an event-stream fallback, to avoid the browser's connection limit. The desktop and development Dock icons use the coloured brand mark.
+- Design System asset previews choose a light or dark backdrop when a mark needs contrast. Read-only token values wrap to show their full contents, and agents follow the questions in a design system's README before building.
+- DSH shows the person's own words for a page request and an expandable chip for the selection, while preserving the full request sent to the agent.
+
+### Fixed
+
+- Ask messages are sent in full. The Shell and editors refuse input over 8,000 UTF-8 bytes and keep the draft; Docs' Ask Agent uses the comment limit of 4,096 bytes, including its `@Agent ` prefix. Comments, replies and edits over 4,096 bytes are refused instead of silently shortened. Requests leave room for the selection appended to the person's words, and failed sends preserve drafts.
+- Saving with Command/Ctrl-S inside a Design System field commits the draft before saving and keeps focus, including on non-Latin keyboard layouts.
+- OMP accepts a wake without waiting for the entire agent turn to finish, preventing duplicate deliveries of long-running requests. Repeated turns replace the existing Open Artifact prompt block, and a source checkout keeps its tracked skill file.
+- `publish` refuses mistaken `file_path` or `asset` arguments and points the caller to `upload`; hosted uploads use base64 `files`.
+
+### Integrators
+
+- The optional `wake.request.parts` feature lets `wake.deliver` entries in `source.requests[]` carry `userText` (the person's words with line breaks) and `selectionSnapshot` (a bounded description of the selection at Send). The full agent text is unchanged, so adapters that ignore the fields keep working. Docs comments sent to the agent preserve the same parts through the Shell broker; `CommentsCapability.sendToAgent` and `POST _api/comments/send` accept them too.
+- A shipped OMP harness profile (`omp`, L3 over the Harness API) identifies sessions with `OMP_BASH_SESSION`. The Harness protocol version remains 1.
+
+## [0.16.3] - 2026-11-26
+
+Choose where new artifacts go, see each artifact's project, and stop leftover comment monitors.
+
+### Added
+
+- New artifacts go under the Open Artifact folder (`~/OpenArtifact/<project>/<slug>`) or in the workspace (`<workspace>/artifacts/<slug>`), as the `artifactsLocation` setting says. The call's own folder comes first, then the person's entry for the project, the project's `.agents/open-artifact/settings.json` (only `artifactsLocation` and `artifactsDir` are read), the person's setting, the harness profile, and then the Open Artifact folder. In a Git checkout the daemon writes `artifacts/.gitignore` when it makes that folder. A workspace-confined daemon reads none of these.
+- `open-artifact config` lists, gets, sets and unsets the plain settings in the person's file, a project's file (`--project`), or the person's entry for a project (`--local`). Only the person changes them.
+- `open-artifact doctor` says where a session keeps new artifacts for a folder (`--workspace`, otherwise where it runs) and who chose that, whether the Open Artifact folder can be written, which keys in the project's settings file are not used, and which `projects` entries point at folders that are gone. For Claude Code, Codex, Copilot CLI and Cursor it warns when the app keeps its agent to the working folder and names the setting to add. For Claude Code and Codex it reports ok when the app's own settings already allow the folder.
+- The daemon's home page and the library page (Desktop's home tab, the DSH plugin) show the project each artifact was made for, and filter by it: a row above the grid on the home page, a Project submenu and search on the library page. Desktop's sidebar shows the project when you point at a row.
+
+### Changed
+
+- Every shipped harness profile except Pi keeps new artifacts in the workspace, since those apps ask before writing outside the working folder or refuse to. Records keep their project (a linked worktree counts as its repository's project), and listings and reuse group by project.
+- The icon is a new line mark of two overlapping rounded squares, in the plugins' SVG and PNG icons, at the top of the ChatGPT, MCP app and MCP pages, and in the sidebars of the DeepSeek Harness, Desktop and the library page. Desktop's app icon is the mark in white on the brand blue.
+
+### Fixed
+
+- The Claude Code plugin's comment monitor (`open-artifact watch`) exits once the Claude Code process or the shell that started it is gone, or once its output can no longer be written. Before, a session that was closed without stopping the monitor (on Windows a child process outlives its parent) or that crashed left a Node.js process behind ([#32](https://github.com/openartifactsai/open-artifacts/issues/32)).
+
+### Integrators
+
+- `HarnessPolicy.artifacts` (`home` or `workspace`) says where a harness's sessions put new artifacts when neither the call nor the settings say; leaving it out means `home`. Every shipped profile except Pi now sets `workspace`.
+- `HostLibraryFilter.workspace` also matches artifacts made for a project that the folder is in or holds, and `ArtifactView.project` names that project. The Harness protocol version remains 1.
+
+## [0.16.2] - 2026-11-25
+
+Update signed Open Artifact Desktop releases from GitHub, and keep undelivered messages when agents reconnect.
+
+### Added
+
+- macOS Apple Silicon desktop releases check stable desktop versions on GitHub after launch and every six hours. A button beside Settings in the sidebar appears only when an update is available; clicking it opens the update window and starts a download with actual byte progress, cancellation and retry. Automatic downloads are optional and separate from runtime update policy.
+- Desktop downloads verify ZIP size and SHA-256, then pass the verified archive to the native macOS updater for code-signature verification and installation. Restart and Update waits for pending saves and asks about unsaved work; a staged update also installs on normal quit.
+- Desktop releases include a static update feed generated from the final signed and notarized ZIP. Publication validates its version, download URL, byte count and digest, preserves immutable assets and verifies public downloads.
+
+### Fixed
+
+- Comments, requests and notes that an agent could not take after reconnecting, a daemon restart, or the first DSH/Pi attach wait in its inbox again, so a later tool call, wait or attach can receive them instead of losing them with the host process.
+
+### Integrators
+
+- The optional `inbox.return` feature and method put undelivered messages back in the adapter's own session inbox, ahead of newer messages; an open wait receives them immediately. Each call accepts up to 500 messages, each up to 256 KB. The kit returns declined messages after automatic re-attachment; with an older daemon it adds retained messages to the next `call()` or wait. DSH and Pi also return messages their first attach could not hand on. The Harness protocol version remains 1.
+
+## [0.16.1] - 2026-11-25
+
+Keep an agent that runs in a sandbox to its session's workspace, even though the daemon runs with your full rights.
+
+The first signed macOS desktop release uses the separate `desktop-v0.16.1` tag.
+
+### Added
+
+- A daemon started with `OPEN_ARTIFACT_WORKSPACE_FOLDERS_ONLY=1` works only inside the calling session's workspace: making, reading and listing artifacts, ArtifactData's `file_path` and `out_file`, file paths in type actions (an upload's `file`, docs import and export), and artifact pages and archives. Anything outside answers `not_granted`. A symbolic link out of the workspace, or a workspace folder replaced by another, is refused too. Without the variable nothing changes.
+- A write refused because `if_match` no longer matches says `executionStatus: "not_executed"`, so an agent knows nothing was written.
+- macOS Apple Silicon desktop releases ship as Developer ID signed, hardened, Apple notarized and stapled ZIP and DMG downloads, with SHA-256 checksums. GitHub Actions validates signing credentials, tests the signed app and publishes immutable assets from `desktop-v<version>` tags. Local ad hoc packaging remains available.
+
+### Fixed
+
+- On macOS, a workspace under `/var` or `/tmp` is recognised when its path is spelled through the system's link to `/private`.
+
+### Integrators
+
+- `startDaemon({ workspaceFoldersOnly: true })` turns on the same confinement as the environment variable, for apps that run their agents in a sandbox. Each call is checked against the workspace the session gave (`caller.workspace`); a session without one cannot make or open artifacts there. A listing shows only artifacts inside that workspace, `scope: "all"` included. See "A sandboxed agent: workspace folders only" in the integrator guide's security page. Nothing in the Harness API messages, `harness-kit` or the Shell changed.
+
+## [0.16.0] - 2026-11-25
+
+Make artifacts from Pi, and install an artifact as an app of its own from Open Artifact Desktop.
+
+### Added
+
+- Pi support: `pi install npm:pi-open-artifact` gives Pi the Artifact, ArtifactData and ArtifactComments tools, the `open-artifact` skill and `/open-artifact <type> <what to make>`. Comments and requests from a page reach the Pi session that made the artifact: your own words as a message from you, a collaborator's comment or a background task's result as a separate note the model reads. Pages show whether Pi is working, and follow the files Pi's own write and edit tools change.
+- Open Artifact Desktop can install an artifact as an app of its own, from a card, a sidebar row, a tab's menu or the File menu. The app opens that one artifact in its own window and hands everything else to the desktop app. Installed apps can be uninstalled, repaired, and are refreshed when the desktop app changes.
+
+### Fixed
+
+- Desktop restarts a daemon running from an installed app before that app is moved or removed, and at start restarts only a daemon whose installed app is gone.
+
+### Integrators
+
+- A shipped harness profile for Pi (`pi`, L3 over the Harness API, session variable `PI_SESSION_ID`, markers `PI_CODING_AGENT` and `PI_SESSION_ID`). `plugins/pi` is a second full adapter on `@open-artifact/harness-kit`, alongside DeepSeek Harness, and reports its profile in `hello` so a daemon without the shipped file knows it too. Nothing in the Harness API, the kit or the Shell changed.
+
+## [0.15.0] - 2026-11-25
+
+Create free HTML pages and custom artifact types, publish them on sites, and work with artifacts in the new Open Artifact Desktop app.
+
+### Added
+
+- Page is a built-in artifact type for HTML experiences, with declared capabilities for data, files, comments, users, rooms and network access. Pages can update themselves and capture snapshots.
+- Create, check, package, install and update custom artifact types. Publish types to Node and Cloudflare sites, discover them on site type pages and install them with consent. Project and installed types run with restrictions appropriate to their trust.
+- Open Artifact Desktop provides a local library, artifact tabs, search, settings, downloads and service controls. Connect sites, open published artifacts, and choose to open agents' artifacts in the app.
+- Start built-in artifacts blank without an agent, add existing folders to the library and relocate moved artifacts. Messages for unowned artifacts wait for the session that takes ownership.
+
+### Changed
+
+- Data exports PDF directly with selectable text and links; Print remains available separately. Dashboards written with claude.ai's design tokens retain their appearance.
+- Copying a share link uses the same shareable address across the title menu, export panel and slide or sheet links, enabling network sharing when needed.
+
+### Fixed
+
+- Docs preserves edits made in a second tab and recovers pending edits from a closed page. Wide tables can scroll into the space beside the text.
+- Page views receive the current connection and peer state immediately, and pages that publish their own HTML can continue publishing without stale versions or duplicate runtime scripts.
+- Browser discovery finds Windows Chrome and Edge installations in configured system and per-user locations.
+
+### Integrators
+
+- Harness adapters can open a view without an agent session using `view.open`; Shell reports save state and can hide its artifact switcher for hosts with their own library. The harness kit adds view, daemon restart and stop controls, and embed save-state callbacks.
+- Wake messages for unowned artifacts are retained until ownership is assigned and delivered in order with their send times. Shell messages to a host also preserve their order.
+- Hosts can serve Page artifacts and published custom types; see the hosting and integration guides for capabilities, site configuration and trust restrictions.
+
+## [0.14.7] - 2026-11-25
+
+Data prints the dashboard again: Export → PDF and the browser's Print showed a blank sheet.
+
+### Fixed
+
+- In Data, Export → PDF and the browser's Print showed a blank page with only the data note under it (#24). The print rules that hide the editor around the dashboard also hid the dashboard's own content. The dashboard now prints at its full length, with the data note under it and nothing of the editor around it.
+
+### Integrators
+
+- The Harness API, Shell and wake messages, harness kit, stdio bridge and shipped profiles are unchanged.
+
+## [0.14.6] - 2026-11-23
+
+Design lists the errors of its artboards where you can see them and asks the agent to fix them, and the MCP App card says when the app keeps the artifact's page out of the conversation, as Codex does, and always leaves a way to open the page.
+
+### Added
+
+- Design shows "N errors" at the top right when artboards on the page have errors. It opens a list with each artboard's messages and "Ask agent to fix" for all of them, and closes itself once no artboard has errors.
+- Each artboard with errors has a notice underneath with the count, "Ask agent to fix" and ×. Closing it leaves a warning mark in the artboard's name strip that brings it back, and a closed notice comes back by itself when the artboard's errors change. The request names the files under `project/` and lists each message (deduplicated, at most 10 per artboard); when the agent can't be reached, it waits in the list with "Copy the request".
+
+### Fixed
+
+- In Codex, the `ShowArtifact` card showed only the browser's "This content is blocked" page, and Open in browser seemed to do nothing (#19). Codex shows only https pages inside MCP App cards, so it refuses the page the daemon serves on this computer. The card now says so at once, hides the browser's error page, and offers Open in browser and the page's address to copy.
+- When the page does not show for another reason (the app may first ask the person to allow it), the card says so after a few seconds, with Retry, Open in browser and the address.
+- When the app does not open the link (it answers with an error, offers no link opening, or does not answer within 3 seconds), the card points to the address to copy.
+
+### Changed
+
+- The card's view declares the network permission its frame needs in `_meta["openai/ui"].permissions` (`loopbackNetwork` for a daemon on this computer, `localNetwork` for one on the local network), which apps that keep MCP Apps on a public origin need before Chromium lets the frame through.
+
+### Integrators
+
+- The Harness API, Shell and wake messages, harness kit, stdio bridge and shipped profiles are unchanged. For MCP Apps hosts, [docs/integrating/tools.md](docs/integrating/tools.md) describes what the `ShowArtifact` view needs: its frame origin in `frame-src`, and the network permission it declares.
+
+## [0.14.5] - 2026-11-23
+
+Slides preserves polygon clips on panels and photos in the editor and exports, including editable PowerPoint shapes and picture crops.
+
+### Added
+
+- Slides accepts `clip-path: polygon(...)` in inline styles and shared `deck.css`, with px, percentage and mixed `calc()` coordinates. Shared stylesheet tokens can set fixed corner cuts that stay the same size as a frame is resized.
+- Plain clipped panels export to PowerPoint as editable custom shapes, and clipped photos as pictures with editable crops and polygon outlines. HTML, PDF and PNG retain the CSS clip; clipped containers with children, crossing outlines, or clips combined with borders, shadows, filters or rounded corners become pictures in PowerPoint and are listed in the export notes. Thanks to @rodriguezst for PR #18.
+
+### Fixed
+
+- Unsupported clip paths now explain what to use instead: `border-radius` for rounded or round frames, `polygon(...)` or an SVG for other outlines, and the border box as the polygon reference.
+
+### Integrators
+
+- The Harness API, Shell and wake messages, harness kit, stdio bridge and shipped profiles are unchanged.
+
+## [0.14.4] - 2026-11-23
+
+Artifacts load inside Electron apps whose windows use `file://`, agents can write long formulas to Sheets, and Motion films can play captioned cuts of a video's own sound.
+
+### Added
+
+- A Motion narration line can name a video asset and a `from` time to play a cut of the clip's own sound with captions. Cuts use the same loudness target, ducking, live player and export mix as recorded narration; the clip is decoded once for all its cuts. Video playback adjusts its speed slightly to keep the picture with its sound.
+- A Japanese README links from the English and Simplified Chinese READMEs.
+
+### Changed
+
+- Every MCP tool argument has a description, including its enum values where applicable, for apps that show agents descriptions without the schema's enum list.
+
+### Fixed
+
+- A ticketed Shell view works inside an app's iframe, including a window loaded from `file://`: it sends commands and events through the daemon without greeting or listening to its parent frame. Local built-in type pages no longer send a `frame-ancestors` directive that refuses a `file://` or custom-scheme ancestor.
+- Original types served by frame-host also load under a `file://` app. They check incoming frame requests instead of sending a `frame-ancestors` list that cannot name the app, and the daemon lists each local type server's per-artifact frame origins.
+- An agent's Sheets `writeCells` accepts formulas containing long Chinese or English text, including batches of more than 50 different long texts, without asking the agent to show them to the person first. The editor's own paste checks are unchanged. Fixes #17.
+- Quickstart with the intent `other` recommends no type and lists all types, instead of accidentally recommending Design System from words in its description.
+
+### Integrators
+
+- For a window loaded from `file://`, use `mode: 'view'`, load the ticketed `embedUrl` in your iframe, and give `embedArtifact` a transport rather than the iframe. The Shell uses the daemon channel even when framed; the host protocol remains 1.
+- `embed.origins` now includes a `kind: 'frame'` pattern (`http://*.frame.localhost:<port>`) for each local type server, with its `type`. Allow these patterns when enforcing the daemon's origin list so original types can load.
+- Tool argument descriptions now state their accepted enum values. The Harness API methods, harness kit, wake messages, stdio bridge and shipped profiles are unchanged.
+
+## [0.14.3] - 2026-11-23
+
+A whiteboard fits and zooms out fully in a narrow pane, live boards, dashboards and films stay in step when answers and changes cross or a connection drops, the daemon says when it stops, and an Electron app is shown how to stop its daemon on quit.
+
+### Changed
+
+- A whiteboard zooms from 5% to 800% in a view of any width. Views up to 900 px wide, and touch devices, had a minimum of 60%: there "Fit the board" stopped at 60% with part of the board out of view, "Zoom out" was disabled, and ctrl/⌘ + wheel did not zoom out.
+- `daemon.log` gets `daemon <version> stopped (<why>)` when the daemon stops by itself: `SIGTERM` (`open-artifact daemon stop`), `SIGINT`, `SIGHUP`, `idle` (in place of `idle: exiting`), or `leaving for runtime <version>`. A log without it ends with a daemon that was killed.
+- `@open-artifact/motion-export/build` exports `RASTER_FRAME_ENTRY` and `STANDALONE_AUDIO_ENTRY` without a file extension (`./raster/frame-entry`, `./standalone/audio-entry`); the helper adds its own (`.js` from npm, `.ts` in the repository). The declarations used to name `.ts` files the npm package does not ship. The builds themselves already worked from the installed package and are unchanged.
+
+### Fixed
+
+- A `SIGTERM`, `SIGINT` or `SIGHUP` that reaches `open-artifact daemon run` while it starts no longer ends the process with `daemon.json` and `daemon.lock` left behind. The handlers are in place before the daemon takes its lock, and a signal that comes early is acted on once the daemon has started.
+- Whiteboards, Data dashboards and Motion films no longer lose or undo changes when the answer to a page's save and someone else's change arrive out of order. A deleted element could come back, an older change could replace a newer one, and an agent's edit to a file merged into a page's save showed only after the next change. The type server now numbers its changes (`epoch` and `seq` on each `db` event, write answer and listing), and a page keeps, per document, only what is newer than what it has. (Replaces the approach of PR #15, which kept a deletion history per document; thanks to dunature for finding the races.)
+- A page whose event stream dropped (sleep, a network change, a restarted type server) shows what changed while it was away, without a reload. Every stream starts with a `db` event saying where the store stands; a page that heard less reads the documents again in the background, and editing stays open.
+- A whiteboard ink added on a computer whose clock is behind lands after the inks already saved, instead of sorting before them and being the first to go when the palette is full.
+- The end-to-end harness no longer stops Chrome's renderer on a page that starts a module worker. It asked its questions in workers too, and Chrome 157 fails a check of its own when `location` is read in a module worker whose script has not all arrived; that was the intermittent `renderer crashed: iframe …/whiteboard/…` of the Cloudflare suites (`cloudflare-link` on a first run). Workers are now watched for errors and never asked.
+
+### Integrators
+
+- An Electron app that forks the daemon in a utility process should ask it to stop before it quits: `child.kill()` (`SIGTERM` on macOS and Linux), then a bounded wait for `exit` (the daemon waits up to 6 s for its type servers; the example waits 8 s). Electron otherwise ends the process without a signal, and `daemon.json` and `daemon.lock` stay behind with the type servers cut off. `docs/integrating/runtime.md` says how, and `examples/harness-electron` does it (`stopDaemonUtilityProcess` in `src/daemon-spawn.mjs`, called from `before-quit`).
+- `@open-artifact/runtime`'s `db` capability gains an optional `listing(collection)` (`{documents, epoch?, seq?}`), and `write` may resolve with a receipt (`{epoch, seq, documents}`). `DbChangeEvent` gains optional `epoch`, `seq` and `resync`; an event stream now opens with `{changes: {}, resync: true, epoch, seq}`. A host or test double that sends none of these still works: pages fall back to the previous behavior. A `listing` refused as `invalid` or `not_granted` (a Shell from 0.14.2 left open while the daemon was upgraded brokers no `listing`) is asked again as `list`, and the page keeps to `list`.
+- The Harness API, the Shell and wake messages, `@open-artifact/harness-kit`, the stdio bridge and the shipped profiles are unchanged.
+
+## [0.14.2] - 2026-11-23
+
+Whiteboards restore their view before appearing, keep it across hosted-page reloads, and show pending saves without false failure warnings.
+
+### Changed
+
+- The Shell keeps its loading cover over a whiteboard while it restores its camera, loads fonts and pictures, and paints drawings. History and Comments keep their toolbar slots during reloads, and a brief save no longer flashes “Saving…”.
+- Editors report edits waiting for a debounced write as `saving`; `unsaved` is reserved for a failed save.
+
+### Fixed
+
+- A whiteboard on a cloud host keeps its camera across reloads even though its page token changes. Camera, recovery copies and remembered agent status use a stable artifact identity; recovery copies are also scoped to the viewer and role, and obsolete token-based copies are removed.
+- Refreshing while the old page finishes a save no longer uncovers the new page before it is ready. A page that stops reporting readiness cannot keep the Shell covered for more than ten seconds, and static-page links appear promptly again.
+- Whiteboards save their camera when leaving the page, keep drawings painted while they remain in view, and preserve the view's centre when restoring a zoom outside the compact range.
+- A whiteboard that fails to load without pending edits no longer reports unsaved work. A failure while starting its services reveals the page and stops the services already started.
+
+### Integrators
+
+- Chrome protocol 1 adds optional `ChromeReport.ready`: send `false` before the frame loads to keep the loading cover up, then `true` when the initial view is restored. Once shown, the document ignores later `false` reports; the cover is capped by `CHROME_READY_TIMEOUT_MS` (10 seconds). Pages that omit it keep the existing behaviour.
+- `@open-artifact/runtime` exports `shellArtifactId()` and exposes the same stable id as `ShellConnection.artifactId`, for page state that must survive cloud-host token changes. They return `null` outside the Shell or when no id was supplied.
+- `ChromeSaved` keeps the same values: report `saving` for pending writes, including the write debounce, and `unsaved` only for a save failure. The Shell waits 500 ms before showing “Saving…”. The Harness API, host messages, harness kit, stdio bridge and shipped profiles are unchanged.
+
+## [0.14.1] - 2026-11-22
+
+Open Artifact runs inside an Electron app whose `RunAsNode` fuse is off: the app starts the daemon itself, and type servers run in worker threads.
+
+### Added
+
+- An agent app can start the daemon process itself: `createHarness({ daemon: { spawn } })` (and `ensureDaemon({ spawn })`) hands it the runtime's entry, the arguments, the environment and the log file. The kit still chooses the runtime, waits for the daemon, checks its version and tries the next runtime, and its `daemon_failed` error says what the app's start threw. An Electron app with its `RunAsNode` fuse off forks the daemon with `utilityProcess.fork`.
+- When the daemon runs inside an Electron process (`process.type` is set, as in a utility process), it runs the type servers whose command is `node` in worker threads of its own process instead of child processes, since its executable must not be started as Node. Under plain Node, or Electron running as Node, it keeps child processes; it starts nothing to decide. `OPEN_ARTIFACT_NODE_CHILDREN=process|threads` decides instead. Starting, restarting on a type change, stopping when idle, crashes and logs behave as with processes.
+- `open-artifact doctor` says how type servers run ("Type server processes"), the daemon's `/__open-artifact/health` answers it as `nodeChildren`, and the daemon log says it once.
+- `examples/harness-electron` shows the utility-process start beside the default one (`OA_EXAMPLE_DAEMON=utility`).
+
+### Changed
+
+- `harness.installSkill` passes `opens: 'host'` when the app gave `createHarness` an `open` callback and did not pass `opens`, so the skill the kit renders itself (no daemon, or one without `skill.get`) says the app shows pages, as the daemon's rendering does.
+- When the daemon stops, it waits for type servers running in threads to end before it exits.
+- A type server's state file (`.artifact-server.json`) also records its thread when it runs in one, and is removed only by the server that wrote it.
+
+### Fixed
+
+- A daemon started by an Electron app with its `RunAsNode` fuse off no longer starts a copy of the app when it leaves for a newer runtime; it stops and the app's kit starts the newer one on its next connection.
+- `examples/harness-electron` no longer hangs at start: it awaited `app.whenReady()` at the top level of its main module, which Electron resolves only after that module has finished.
+- The type declarations in the published libraries (`@open-artifact/harness-kit`, `@open-artifact/protocol` and the rest) import `./x.js` instead of `./x.ts`, a file the package does not have. `scripts/build-npm.mjs` rewrites them and fails when one is left.
+- The Shell names the harness that owns an artifact by its profile `title` instead of its id: the Ask pane ("Messages go to the Cindy session…" rather than "the cindy session"), its offline note, the open-session button and menu item, and the owner badge on the home page. A harness whose profile has no title still shows its id as it is.
+- The integrator guide and the Harness API reference document the skill helpers' `opens` option (its values and its default) and what `caps.library` does: it is only recorded and shown, and can be left out by an app with no list of artifacts.
+
+### Integrators
+
+- New kit option `daemon.spawn` (types `DaemonSpawn`, `DaemonStart`, `DaemonExitSource`). Without it nothing changes. The Harness API, the protocol (still 1), the Shell messages, the stdio bridge and the shipped profiles did not change, so there is no new `hello` feature.
+- `env` given to `spawn` has no `ELECTRON_RUN_AS_NODE`; in a utility process `process.argv` already has the shape the daemon reads, so fork the entry as it is. Pass `OPEN_ARTIFACT_NODE_CHILDREN=threads` in that `env` to say so explicitly; an app with the fuse on that forks the daemon in a utility process and wants child processes passes `process`. A daemon in a utility process ends with the app. Details and limits in `docs/integrating/runtime.md`.
+- The `.d.ts` files of the npm packages now name `.js` files in their relative imports, so a project on `moduleResolution: node16`/`nodenext`, or a tool that reads the specifiers as written, finds them. Nothing else in the declarations changed.
+- An artifact's `owner` (in `GET /api/open-artifact.artifact` and the library list) has a new optional `harnessTitle`: the profile's `title`, left out when the profile has none. To have the Shell show your app's name, report it as the profile title: `createHarness({ profile: { title: 'My App' } })` (an existing option; no new `hello` feature).
+- Pass `opens` to `installSkill` (and `renderSkill`, `localSkill`, `keepSkillInstalled`) so the skill tells your agent how pages open in your app: `host`, `agent-browser`, `system` or `link`. Left out, `harness.installSkill` and the daemon pick `host` when you pass `open` (an `opens` you pass wins); the standalone `installSkill(client, …)`, `renderSkill` and `localSkill` use only what you pass.
+
+## [0.14.0] - 2026-11-22
+
+Build Open Artifact into your own agent product: an SDK for agent apps, pages shown inside the app, comments delivered to the right session, and a runtime that keeps itself current.
+
+### Added
+
+- `@open-artifact/harness-kit`, an SDK for agent apps. It finds or starts the daemon, reconnects, hands the app's agent the three tools, routes comments and requests sent from a page to the session that owns the artifact, and installs the skill under the app's own command name. It comes with a stand-in daemon for an app's own tests.
+- Artifact pages inside an agent app, in a frame or as a top-level view: the app gets the list of origins to allow, a handshake with the page's toolbar, the app's colour scheme, export destinations, thumbnails, and what the person is looking at as context for the next message.
+- An agent app can describe itself in a profile file (`open-artifact harness add | list | remove`) instead of needing code in the daemon: its agent's name, how its hooks answer, how an idle session is woken, and rules for what its agent may make.
+- Types served from another computer are marked wherever a type is described, with the domain their page and content are on. An app chooses whether to show such pages (`allow`, `ask`, `deny`), and creating an artifact of a type that cannot be reached says which address failed and why.
+- `open-artifact runtime status | update | pin | policy`. The runtime on a computer is the newest compatible one any app brought or the person installed; a check for a newer one runs at most once a day and downloads nothing until asked, unless the policy is `auto`. A download is checked against the registry's sha512 integrity; provenance attestations are recorded but not verified.
+- `open-artifact doctor` checks a computer's setup; with `--harness <name> --session <id>` it runs a conformance script against a running agent app, and it checks that types on other computers answer.
+- `open-artifact harness --stdio`, the same API over a process's stdin and stdout, for apps not written in JavaScript, with a Python example.
+- A single-file executable of the runtime can be built from source (`npm run build -- --only sea`) for computers without Node.js. It was built and tested on macOS arm64 only and is not attached to releases yet.
+- `open-artifact skill render | install` and `open-artifact --version`.
+- A guide to integrating an agent product, topic pages and reference specifications under `docs/integrating` and `docs/spec`, in English and Chinese, with runnable examples in `examples/harness-node`, `examples/harness-electron` and `examples/harness-stdio`.
+- User and agent guides and a guide for each artifact type, in English and Chinese, under `docs/`.
+
+### Changed
+
+- An artifact last written by a newer release of its type than the one installed opens read-only, with a line saying how to update; agents' writes to it are refused rather than risk dropping what the newer release stored.
+- When a session other than the one that made an artifact changes it, the artifact's comments go to that session from then on, and the earlier session is told.
+- A message sent from a page says when the app put it in the conversation for the person to send, instead of saying it was sent to the agent.
+- Agents include the artifact's link in their reply whether or not the page opened by itself.
+- The DeepSeek Harness and ZCode plugins run on the SDK. The DeepSeek Harness plugin starts the newest compatible runtime on the computer rather than always its own copy, shows who sent a comment, and delivers a collaborator's comment or a finished task as a notice rather than as the person's own message.
+- Deleting a document with `ArtifactData` counts as an edit of the artifact, not as removing it.
+
+### Fixed
+
+- A type served from another computer is no longer sent the artifact's folder path on this computer, and the daemon no longer follows that server's redirects or reads answers of unbounded size from it.
+- On Windows, waking an idle session no longer tries to run a `.cmd` file, which Node.js refuses; an `.exe` is looked for first.
+
+### Integrators
+
+- The Harness API is still protocol 1 and every change is an addition. `hello` answers a list of feature names; test for a feature before calling a method added in this release (`skill.get`, `commands.list`, `embed.origins`, `shell.command`, `view.context`, `runtime.status`, `runtime.update`).
+- A wake's `source` always carries `reason` and `from`. Treat only the owner's words as the person's message; `@open-artifact/protocol` types them as required, and `wakeSourceOf` fills them in for a wake from an older daemon.
+- JSON-RPC error numbers are the same on the WebSocket and the stdio bridge: `invalid_argument` is now -32602 on the WebSocket (it was -32000). Switch on `error.data.code`, which did not change.
+- The Shell takes `host_hello` only from an origin a connected adapter declared in `caps.open.origins`. While no adapter declares any, a page that frames the Shell is still taken as its host but gets no prompt or comment text, links or saved files. A page loaded from `file://` has no origin to declare: use a custom scheme or the top-level view.
+- What an adapter reports about its harness is data: `nudge`, `mcp`, `skillsDir` and `sessionWorkspace` are read only from a profile file on disk. Profiles now name their hook format (`hookDialect`) and wake command (`nudge`, a program and arguments run without a shell).
+- Tool definitions list each action's kind (`read`, `write`, `ui`, `remove`, `person`) and the actions that reach another computer for a remote type; over MCP both are under `_meta`, and `openWorldHint` is true once a remote type is installed.
+- `dsh-open-artifact` is built on `@open-artifact/harness-kit` and no longer ships `skills/open-artifact/SKILL.md` in the repository; the file is written at build time.
+- `dsh-open-artifact` ships `scripts/open-artifact.mjs` and `vendor/runtime.json`, so its folder is a runtime folder: the daemon records the runtime the plugin carries, and other apps on the computer can start it.
+- From this release on, `node scripts/changelog.mjs --check` requires this section whenever the protocol, the SDK, the shipped profiles or the stdio bridge changed.
+
+## [0.13.0] - 2026-11-22
+
+Publish artifacts to a site of your own: a cloud host for a server, a LAN machine or Cloudflare, with sign-in, sharing, plugins and a remote MCP endpoint.
+
+### Added
+
+- A cloud host serves artifacts on the web with sign-in (an owner key, OIDC, GitHub or Cloudflare Access), sharing with people or by link, and the owner, editor, commenter and viewer roles. Its home page lists your artifacts and those shared with you, with upload and a trash.
+- The host runs as one Node process on a server or a LAN machine (plain http is allowed on a LAN), with a Dockerfile and deployment files for Docker and AWS, or on Cloudflare as a Worker with Durable Objects and D1. A same-site mode serves artifact pages under the host's own domain when you have only one.
+- `open-artifact remote` connects a computer to a host: sign in with a device code, publish an artifact or a folder, and keep the local files and the published copy in sync both ways. A default site, automatic publishing and install-time presets from environment variables (`OPEN_ARTIFACT_REMOTE`, `OPEN_ARTIFACT_PUBLISH`) are supported.
+- Published Data dashboards show a snapshot of their live data, refreshed from the owner's computer (every six hours unless set otherwise).
+- Agents reach a host over a remote MCP endpoint (`/mcp`) with OAuth sign-in.
+- Host plugins (`@open-artifact/host-plugin`) add sign-in methods, role rules, guards, event handlers, routes and UI to a host from a plain module with typed configuration. Six examples are in `examples/host-plugins`.
+- Guides for hosting on a LAN, on a server and on Cloudflare, for connecting agents and for writing plugins, in English and Chinese, under `docs/`.
+- A ZCode plugin.
+
+### Changed
+
+- On a host, exports are made in the browser, and Docs exports PDF through the browser's print dialog.
+
+### Fixed
+
+- The Design System editor no longer loses an undo or redo made while a save is on its way.
+- Changes written to an artifact's folder in the first moments after it opens are no longer missed on macOS.
+
+## [0.12.5] - 2026-11-22
+
+Design snapshots and exports preserve artboard web fonts, and zooming keeps artboards ready to use.
+
+### Added
+
+- Design embeds the artboard's loaded web fonts in snapshots, image and PDF exports, and Copy as PNG.
+
+### Changed
+
+- Large CJK TrueType fonts are embedded as smaller subsets to speed up snapshots.
+- Design retains recently viewed artboard frames across zoom changes, avoiding reloads when zooming back in.
+
+### Fixed
+
+- Design snapshots and exports use the correct web fonts instead of fallback fonts, preventing shifted or clipped text.
+- Zoomed-out artboard snapshots stay sharp and wait for fonts before capture. A snapshot missing a font no longer replaces its live frame.
+
+## [0.12.4] - 2026-11-22
+
+Artifacts open faster, with more responsive comments and clearer controls in high-contrast mode.
+
+### Added
+
+- Artifact pages show a loading skeleton while their editor starts.
+
+### Changed
+
+- The Shell opens immediately while the artifact loads, and browsers cache editor assets across artifact visits.
+- Opening an editor's framed-page address directly returns you to its Shell, including when the editor needs to reopen.
+
+### Fixed
+
+- Resolving or reopening a comment updates it immediately and allows one status change at a time.
+- Long comments and drafts scroll inside their boxes so their controls stay within reach.
+- Comment fields and solid buttons remain clearly visible in high-contrast mode, with button fills covering their full area.
+
+## [0.12.3] - 2026-11-21
+
+Motion supports films up to 10 hours and shows rough cuts earlier.
+
+### Added
+
+- The Motion voiceover guide explains how to specify and check the pronunciation of ambiguous Chinese characters
+  while keeping captions unchanged.
+
+### Changed
+
+- Motion supports films up to 10 hours across editing, playback and audio.
+
+### Fixed
+
+- Motion shows the rough cut as soon as the first playable batch is ready, including while longer voiceovers
+  are still being recorded or uploaded.
+
+## [0.12.2] - 2026-11-21
+
+New artifacts open after the first write, with fixes for Antigravity sessions, whiteboard undo and editor controls.
+
+### Added
+
+- After printing a dashboard that has no print layout, you can ask the agent to add one from the print reminder.
+
+### Changed
+
+- A newly published artifact opens in the agent app as soon as its content is first written. Set
+  `open: "never"` to keep it closed.
+- Slides supports arrow-key navigation in the bottom toolbar and prevents accidental file drops from leaving the editor.
+
+### Fixed
+
+- Antigravity binds artifacts to the right conversation more reliably. The MCP bridge refreshes its token after a
+  daemon restart.
+- One Undo reverses an entire whiteboard drag, including pauses, and preserves remote edits made during the drag.
+- Docs hides the floating table scrollbar in print, uses the text direction of pending agent placeholders, and
+  enforces the link length limit after URL encoding.
+- Dashboard calculations reflect the oldest relevant input when showing when their data was updated.
+- On macOS, Control–Option–Command–L no longer triggers Copy link to slide.
+
+### Removed
+
+- Whiteboard elements created by the agent no longer show an “Agent” badge on hover or selection.
+
+## [0.12.1] - 2026-11-21
+
+Record narrated Motion films, review scenes as they arrive, and hear the film from the first play.
+
+### Added
+
+- Motion includes a text-to-speech tool that records individual or batch voiceover clips across providers and
+  reports clip durations and, on supported models, word timing for captions.
+- New Motion guides cover visual explainers, historical films, and animated overlays for existing footage.
+
+### Changed
+
+- The Motion workflow opens the film as soon as the first scenes are available and checks stills scene by scene
+  as the film takes shape.
+
+### Fixed
+
+- The Motion player now starts with sound when you first press Play.
+
+## [0.12.0] - 2026-11-20
+
+Create and export animated films with Motion, build interactive sheets, and share read-only slides and dashboards.
+
+### Added
+
+- **Motion** is a built-in artifact type in the CLI and agent plugins. Make animated films in HTML, CSS and
+  JavaScript, synthesize a score, add captioned narration, and refine a rough cut in the timeline. Leave comments
+  at a moment or on a spot in the frame.
+- Motion exports MP4, GIF, MOV with alpha, standalone HTML and source ZIP. The CLI's `stills` command captures
+  frames for review. The Motion libraries are available on npm as `motion-core`, `motion-stage`, `motion-audio`,
+  `motion-export` and `wasm-motion` under `@open-artifact`.
+- Sheets adds interactive tabs with controls linked to cells, pivot tables, saved filter and sort views, and
+  links and agent walkthroughs that highlight cell ranges. Tables support column moves, and the format menu
+  adds plain text, more currencies, fractions and clipped text.
+- Slides and Data support read-only embeds at `#view-inline`. Embedded decks have a slide pager, and a
+  `.only` link opens directly to one slide with its builds shown. Framing pages can receive the current
+  location and navigate to a slide, document section or sheet through the Shell.
+- Dashboards can save rows in artifact storage, including per-reader records. Forms can submit in place,
+  and the source list can retry failed loads and flag stale data.
+- From an empty Data artifact, choose a dashboard, visual analysis, scrollyteller or visual short, then import
+  CSV, TSV, JSON or Excel files for the agent to build from.
+
+### Changed
+
+- Docs starts agent requests from the @ menu or an empty document. The request appears in the text as a
+  chip with an agent comment, and the agent's answer replaces it. Find also matches the displayed text of
+  dates, dropdowns, people and tab links.
+- Slides supports flow margins, custom list markers and numbering, regular-weight phrases inside bold text,
+  and link cards. PowerPoint exports carry list markers and numbering, with closer spacing and picture framing.
+
+### Fixed
+
+- Motion's standalone HTML and source ZIP still export from an open tab after an editor rebuild. If GIF,
+  MOV or MP4 export needs a component that is no longer available, the editor offers to reload.
+- Docs preserves concurrent edits when editing links, keeps rejected comment drafts available to copy or retry,
+  docks a wide table's scrollbar, and wraps long identifiers in table exports.
+- Slides keeps focus and Undo working after number-field drags, ignores table commands on content that changed
+  while the menu was open, and offers a reload after a render error.
+- Sheets restores the preceding personal sort on Undo. Dashboards report missing data at the end of print and
+  PDF exports and protect uploaded images that a page still uses.
+
+## [0.11.0] - 2026-11-20
+
+Open live artifacts inside MCP conversations, with steadier whiteboards and more ways to style their content.
+
+### Added
+
+- In clients that support MCP Apps, `ShowArtifact` opens an interactive artifact in the conversation. The view can
+  go full screen, open in a browser, or send comments back to the agent.
+- Whiteboard drawings have seven styles in light and dark. Table cells support fills and heat maps by row or column.
+  The drawing styles, fills and heat maps carry through to PNG exports.
+- Whiteboard text can show a placeholder and starts editing with a click or tap. Link cards let you open, copy or
+  edit a link, and F6 moves focus between the toolbars, board and panels.
+- `npm run test-artifacts` opens a browser gallery of editable test artifacts, starting with a whiteboard that
+  demonstrates all element types, styles and options.
+
+### Changed
+
+- The whiteboard skill documents drawing styles, text placeholders, table formatting and how agents coordinate
+  edits on a shared board. Validation reports unknown drawing styles, how much to trim from oversized drawings,
+  and claims that still mark an area as being worked on.
+- Clicking a side dot on a whiteboard note or shape adds an adjacent item in available space. Read-only boards show
+  a badge, and exported PNGs use the board title as the filename.
+- Number fields snap to their step when dragged unless Alt is held. Color fields explain rejected values and
+  announce hue and opacity values for screen readers.
+
+### Fixed
+
+- Whiteboard text stays visible and steady during pans and resizes. Panning survives a dropped pointer capture,
+  and the board keeps fitting as its view changes size until you interact with it.
+- Growing whiteboard text makes room below it. Resizing rotated notes or text keeps the anchored corner in place,
+  and pasted text preserves bold, italics and links.
+- Concurrent moves and resizes of a whiteboard group merge field by field. Merged table cells preserve their
+  formatting, and drawings can include dashed arcs.
+- Extra clicks on menus or dismissing a popover no longer activate controls underneath. Popovers configured to
+  keep typed input stay open until dismissed, and stepping an empty number field starts from a valid value.
+- Whiteboard crop mode can be canceled with Undo, and embedded pages receive keystrokes once you enter them.
+- Type servers start without flashing a console window on Windows.
+
+### Removed
+
+- Whiteboards now use DOM rendering exclusively. The Whiteboard WebGL renderer and its
+  `open_artifact_engine=off` URL switch are gone.
+
+## [0.10.0] - 2026-11-20
+
+Follow other viewers from the Shell, link-aware Design and Design System editing, and copying that works in the
+Claude app's built-in browser.
+
+### Added
+
+- In Sheets, the Shell shows who else is viewing beside History; choose Follow to see what they see, and Stop to go
+  back.
+- Readable links to a place in a design: `#page-<id>`, `#artboard-<name>` (selects the artboard and brings it into
+  view) and `#play-<name>` (runs it on the canvas). Agents give these links when a reply mentions an artboard or page.
+- Hovering an element that sits in a link shows its address in Design, with Open for web and mail links; a selected
+  element's link shows on the selection bar.
+- In the Design System README, a link opens a card to open, copy, edit or remove it. ⌘Z (Ctrl+Z) undoes a change made
+  in the card and ⇧⌘Z (Ctrl+Shift+Z, Ctrl+Y) makes it again; a modifier click opens a link while editing.
+- A color typed into the Design System picker previews as you type; Escape puts the old color back.
+- Without the Shell, the focused artboard view has its Export menu again, with the same formats as Share → Export.
+
+### Changed
+
+- "Send all to agent" sends every open comment at once, so the agent gets them as one message instead of one turn
+  per comment.
+- Design canvases no longer limit the number of notes; `canvas.json` just has to stay under 1 MiB.
+- The Design skill places new, moved and resized artboards in clear space, moves neighbours out of the way when a
+  frame grows, and starts from a design system's README.
+- Design exports say why an upload could not be included and stop waiting sooner on font hosts that do not answer.
+- Long menus fit in a short window and scroll.
+
+### Fixed
+
+- Copy as PNG, SVG or HTML, copying layers, and Design System copy buttons work in browsers that keep the clipboard
+  from framed pages, such as the Claude app's built-in browser: the Shell writes the clipboard instead.
+- Design shortcuts follow the physical key, so they work on any keyboard layout; Enter and Escape no longer end
+  cropping or path drawing while you type in a field or compose with an input method.
+- Property fields: font search works, Enter keeps focus, ⌘Z undoes, and starting a scrub first saves a number typed
+  into another field.
+- An image or video upload still lands on the right element when the artboard changed while it uploaded, and a file
+  dropped where nothing takes it no longer replaces the editor.
+- A component preview in a design system can no longer take focus away from the field you are editing before you use
+  it.
+
+## [0.9.2] - 2026-11-18
+
+Install agent plugins from a prebuilt download and read release notes in DeepSeek Harness.
+
+### Added
+
+- GitHub Releases includes `open-artifact-plugins.zip` with Codex, Claude Code, Cursor, GitHub Copilot, Antigravity
+  and the ChatGPT web connector. Download and extract the ZIP to install or upgrade without cloning or building.
+- DeepSeek Harness shows release notes before you update and a What's New panel after updating. Select the installed
+  version in the Open Artifact page footer to see the full changelog.
+
+### Changed
+
+- The installation guides explain how to move existing source-based installs to the release bundle or, for
+  DeepSeek Harness, to the prebuilt npm package.
+
+## [0.9.1] - 2026-11-18
+
+Much smaller installs: the built-in types share one type server.
+
+### Changed
+
+- `@open-artifact/cli`, `dsh-open-artifact` and the agent plugins carry the type server once, in
+  `vendor/type-server/`, instead of a whole copy (every editor included) in each built-in type; each type's
+  `scripts/cli.mjs` runs the shared one. The npm packages go from 112 MB to 18 MB (330 MB to 50 MB unpacked), and a
+  plugin folder from about 330 MB to 49 MB.
+- Every release now has a CHANGELOG.md entry, which becomes its GitHub release notes; the publish workflow refuses a
+  tag without one.
+
+## [0.9.0] - 2026-11-18
+
+One version for every package, with Docs and Sheets in every plugin.
+
+### Added
+
+- **Sheets**, a new artifact type: a workbook engine in Rust built as WebAssembly (`@open-artifact/wasm-sheets`),
+  with `sheets-core` and `sheets-editor`.
+- Sheets charts: Insert chart adds area, horizontal bar and scatter, exported to Excel as native charts; a chart's
+  menu can change it to another kind that suits its cells, with no agent.
+- **Docs**, a new built-in artifact type: a living document in tabs with headings, lists, tables, pictures, dates,
+  mentions and dropdowns; suggested edits, comments and a version history per tab; imports Markdown, Word and PDF and
+  exports Markdown, Word, PDF and HTML (`docs-core`, `docs-editor`, the docs type server and runtime doc API).
+- Docs comments: the composer gets a "Send to agent" checkbox with an `@agent` tag.
+- Every plugin's manifest and the marketplaces name Docs; the DSH skill knows the Docs type and vendors it; the npm
+  CLI package lists Sheets.
+
+### Changed
+
+- The libraries, the CLI and `dsh-open-artifact` move to 0.9.0 together (`dsh-open-artifact` was 0.8.x, so the shared
+  version starts above it), and the agent plugins' manifests follow.
+- Docs tables fit the page: short cells stay on one line, columns hold while the caret is in a table, and a table cut
+  off on the right is marked.
+- Broader editing, comment and offline-recovery work across Docs, Sheets, Slides, Design, Design System and Whiteboard,
+  with more editor tests.
+- `publish-npm.mjs --claim` publishes a new package's staged version before trusting the workflow, since npm trusts
+  only a package it has and refuses placeholder versions. `docs-core`, `sheets-core` and `wasm-sheets` get their first
+  npm releases from the workflow.
+
+### Fixed
+
+- With six or more pages open on the daemon (easy in DeepSeek Harness), every other request queued forever and the
+  Share panel stayed on "Loading...". The pages of an origin now share one library event stream (one holder elected
+  with a Web Lock, messages passed on a BroadcastChannel); library reads time out after 15 s, and the Share panel's
+  poll no longer piles up.
+
+## [0.2.2] - 2026-11-17
+
+`dsh-open-artifact` 0.8.2.
+
+### Added
+
+- Design System is a built-in type: every harness offers Design, Design System, Slides, Whiteboard and Data, and the
+  skills and plugin descriptions name design systems.
+
+### Changed
+
+- A harness whose daemon is newer than the one running stops the old one and starts its own (connected harnesses
+  reconnect), so upgrading a plugin brings its types and tools without stopping the daemon by hand.
+
+## [0.2.1] - 2026-11-17
+
+`dsh-open-artifact` 0.8.1.
+
+### Fixed
+
+- Design and Slides PNG, JPEG and PDF exports drew every `<img>` and CSS background picture blank; they now embed
+  them again.
+- Exported `<img>` pictures keep their `object-fit` and `object-position`, so cropped and stretched pictures are no
+  longer letterboxed.
+
+## [0.2.0] - 2026-11-17
+
+`dsh-open-artifact` 0.8.0. The first release published from GitHub Actions.
+
+### Added
+
+- **Data**, a new artifact type: dashboards and reports from uploaded files, live queries on the owner's MCP
+  connectors, and calculations, as plain HTML, CSS and d3 (`data-core`, `data-editor`, and the
+  `open-artifact-data-rules` crate built as `@open-artifact/wasm-data-rules`). Every harness plugin ships it.
+- `live-store`, the live document engine, taken out of `whiteboard-core` so Whiteboard and Data share it.
+- An Antigravity plugin, with idle conversations woken for page comments through `agentapi send-message`.
+- A Copilot CLI marketplace in `dist/plugins`, so Copilot installs its own plugin instead of the Claude Code one.
+- Per-agent plugin install steps in the READMEs.
+- npm publishing: `scripts/build-npm.mjs` stages the packages, `scripts/publish-npm.mjs` publishes them dependencies
+  first, and the Publish to npm workflow runs on a `v*` tag by trusted publishing (OIDC). `--claim` sets the workflow
+  as the trusted publisher of a package npm doesn't have yet.
+- The focused view's Fill / Fit choice is kept across artboards and visits.
+
+### Changed
+
+- Idle Codex threads are woken for page comments (`codex queue`), and pages open in the agent app's own browser
+  instead of a second copy in the computer's browser.
+- Cursor gets page requests after each tool call (`postToolUse`), since it runs no session hooks on `--resume`.
+- Copilot gets page messages in the prompt, which a resumed session keeps.
+- The page says when an idle agent will not be woken (Cursor, Copilot, ChatGPT): comment cards and "Ask agent" toasts
+  say the agent gets it on its next turn.
+- One comment icon everywhere, and the whiteboard's foot toolbar reorganized with an "Ask <agent>" pill.
+- The skill docs for Design, Design System, Slides and Whiteboard brought back to their original text, mapped to
+  Open Artifact.
+
+### Fixed
+
+- Codex artifacts landed in the plugin's cache folder; they now go in the thread's folder.
+- Cursor's auto-review blocked the agent's comment replies; the tools are marked local-only.
+- The skill launcher no longer takes another agent's session id when an app is started from inside a Claude Code or
+  Codex session.
+
+## [0.1.0] - 2026-11-17
+
+`dsh-open-artifact` 0.7.0. The initial version of Open Artifact (formerly baoyu-design), not tagged.
+
+### Added
+
+- Agent-agnostic artifact types (Slides, Design, Design System, Whiteboard) with their editors, the local daemon and
+  Shell, and the `/open-artifact` skill.
+- Plugins for Claude Code, Codex, Cursor, Copilot, ChatGPT and DeepSeek Harness.
+- English and Chinese READMEs, under Apache-2.0.
+
+[0.27.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.26.3...v0.27.0
+[0.26.3]: https://github.com/openartifactsai/open-artifacts/compare/v0.26.2...v0.26.3
+[0.26.2]: https://github.com/openartifactsai/open-artifacts/compare/v0.26.1...v0.26.2
+[0.26.1]: https://github.com/openartifactsai/open-artifacts/compare/v0.26.0...v0.26.1
+[0.26.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.25.4...v0.26.0
+[0.25.4]: https://github.com/openartifactsai/open-artifacts/compare/v0.25.3...v0.25.4
+[0.25.3]: https://github.com/openartifactsai/open-artifacts/compare/v0.25.2...v0.25.3
+[0.25.2]: https://github.com/openartifactsai/open-artifacts/compare/v0.25.1...v0.25.2
+[0.25.1]: https://github.com/openartifactsai/open-artifacts/compare/v0.25.0...v0.25.1
+[0.25.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.24.0...v0.25.0
+[0.24.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.23.0...v0.24.0
+[0.23.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.22.0...v0.23.0
+[0.22.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.21.2...v0.22.0
+[0.21.2]: https://github.com/openartifactsai/open-artifacts/compare/v0.21.1...v0.21.2
+[0.21.1]: https://github.com/openartifactsai/open-artifacts/compare/v0.21.0...v0.21.1
+[0.21.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.20.0...v0.21.0
+[0.20.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.19.3...v0.20.0
+[0.19.3]: https://github.com/openartifactsai/open-artifacts/compare/v0.19.2...v0.19.3
+[0.19.2]: https://github.com/openartifactsai/open-artifacts/compare/v0.19.1...v0.19.2
+[0.19.1]: https://github.com/openartifactsai/open-artifacts/compare/v0.19.0...v0.19.1
+[0.19.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.18.0...v0.19.0
+[0.18.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.17.0...v0.18.0
+[0.17.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.16.3...v0.17.0
+[0.16.3]: https://github.com/openartifactsai/open-artifacts/compare/v0.16.2...v0.16.3
+[0.16.2]: https://github.com/openartifactsai/open-artifacts/compare/v0.16.1...v0.16.2
+[0.16.1]: https://github.com/openartifactsai/open-artifacts/compare/v0.16.0...v0.16.1
+[0.16.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.15.0...v0.16.0
+[0.15.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.14.7...v0.15.0
+[0.14.7]: https://github.com/openartifactsai/open-artifacts/compare/v0.14.6...v0.14.7
+[0.14.6]: https://github.com/openartifactsai/open-artifacts/compare/v0.14.5...v0.14.6
+[0.14.5]: https://github.com/openartifactsai/open-artifacts/compare/v0.14.4...v0.14.5
+[0.14.4]: https://github.com/openartifactsai/open-artifacts/compare/v0.14.3...v0.14.4
+[0.14.3]: https://github.com/openartifactsai/open-artifacts/compare/v0.14.2...v0.14.3
+[0.14.2]: https://github.com/openartifactsai/open-artifacts/compare/v0.14.1...v0.14.2
+[0.14.1]: https://github.com/openartifactsai/open-artifacts/compare/v0.14.0...v0.14.1
+[0.14.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.13.0...v0.14.0
+[0.13.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.12.5...v0.13.0
+[0.12.5]: https://github.com/openartifactsai/open-artifacts/compare/v0.12.4...v0.12.5
+[0.12.4]: https://github.com/openartifactsai/open-artifacts/compare/v0.12.3...v0.12.4
+[0.12.3]: https://github.com/openartifactsai/open-artifacts/compare/v0.12.2...v0.12.3
+[0.12.2]: https://github.com/openartifactsai/open-artifacts/compare/v0.12.1...v0.12.2
+[0.12.1]: https://github.com/openartifactsai/open-artifacts/compare/v0.12.0...v0.12.1
+[0.12.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.11.0...v0.12.0
+[0.11.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.10.0...v0.11.0
+[0.10.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.9.2...v0.10.0
+[0.9.2]: https://github.com/openartifactsai/open-artifacts/compare/v0.9.1...v0.9.2
+[0.9.1]: https://github.com/openartifactsai/open-artifacts/compare/v0.9.0...v0.9.1
+[0.9.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.2.2...v0.9.0
+[0.2.2]: https://github.com/openartifactsai/open-artifacts/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/openartifactsai/open-artifacts/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/openartifactsai/open-artifacts/compare/a6cd3e3...v0.2.0
+[0.1.0]: https://github.com/openartifactsai/open-artifacts/commit/a6cd3e3

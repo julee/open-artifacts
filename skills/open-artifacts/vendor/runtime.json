@@ -1,0 +1,7 @@
+{
+  "version": "0.27.0",
+  "protocols": {
+    "min": 1,
+    "max": 1
+  }
+}

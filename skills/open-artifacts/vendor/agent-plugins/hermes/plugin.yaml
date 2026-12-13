@@ -1,0 +1,15 @@
+name: open-artifacts
+version: 0.27.0
+description: "Open Artifacts for Hermes Agent: the native tools Artifact, ArtifactData and ArtifactComments over `open-artifacts harness --stdio --harness hermes`, comments from an artifact's page into the Hermes session that owns it, and pages' model requests answered with Hermes's own model."
+author: Open Artifacts contributors
+kind: standalone
+provides_tools:
+  - Artifact
+  - ArtifactData
+  - ArtifactComments
+provides_hooks:
+  - pre_llm_call
+  - post_tool_call
+  - on_session_end
+capabilities:
+  - llm.model_override # only to answer a page with the model it names; without it, the active model answers
