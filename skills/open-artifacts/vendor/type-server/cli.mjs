@@ -42732,6 +42732,20 @@ var init_view_context3 = __esm({
 });
 
 // packages/design-core/src/check.ts
+function onlyImport(source2) {
+  if (!/<dc-import\b/i.test(source2)) return;
+  const template = parseDcDocument(source2).template;
+  if (!template) return;
+  const content = (node) => node.type === "text" ? !!node.value.trim() : node.type === "element" && node.tag !== "helmet";
+  let nodes = parseHtml(template.text).filter(content);
+  while (nodes.length === 1) {
+    const node = nodes[0];
+    if (node.type !== "element") return;
+    nodes = node.children.filter(content);
+    if (node.tag === "dc-import") return nodes.length === 0 ? attributeValue(node, "name") : void 0;
+    if (!/^(div|main|section|article|span)$/.test(node.tag)) return;
+  }
+}
 function checkDesignProject(files, options = {}) {
   const out = [];
   const add = (file, level, message) => {
@@ -42930,6 +42944,13 @@ function checkDesignProject(files, options = {}) {
     const blobExists = path22.startsWith("ds/") ? void 0 : options.blobExists;
     for (const diagnostic of checkDcFile(path22, source2, { files: allPaths, ...board ? { board } : {}, ...blobExists ? { blobExists } : {} })) {
       out.push({ file: path22, ...diagnostic });
+    }
+    if (!entry || path22.startsWith("ds/")) continue;
+    const name = onlyImport(source2);
+    if (!name || name.includes("/")) continue;
+    const target = `${path22.slice(0, path22.lastIndexOf("/") + 1)}${name}.dc.html`;
+    if (target !== path22 && files.has(target) && (target === order2[0] || boards[target]?.is_interactive === true)) {
+      add(path22, "warning", `${path22} only mounts ${target}. Move this screen's markup into ${path22} and have ${target} import it (reference/prototypes.md).`);
     }
   }
   if (options.blobExists) {
