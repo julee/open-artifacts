@@ -1,0 +1,173 @@
+# 每次上游 openartifactsai/open-artifacts 发布新版本（vX.Y.Z 标签），自动打上 patches/ 里的补丁，
+# 构建 DSH 插件 dsh-open-artifacts，发布到本仓库的 Release。补丁打不上或构建失败时开一个 issue。
+name: Build patched release
+
+on:
+  schedule:
+    - cron: '23 */6 * * *' # 每 6 小时检查一次上游
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '上游的标签或分支（留空 = 最新的 vX.Y.Z；填 main 构建开发版）'
+        required: false
+        default: ''
+      force:
+        description: '已有同名 Release 或失败 issue 时也重新构建'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: build-patched
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: openartifactsai/open-artifacts
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout this repo (patches)
+        uses: actions/checkout@v4
+        with:
+          path: fork
+
+      - name: Decide what to build
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ inputs.ref }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          url="https://github.com/$UPSTREAM.git"
+          ref="${INPUT_REF:-}"
+          if [ -z "$ref" ]; then
+            ref=$(git ls-remote --tags --refs "$url" 'v*' | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          fi
+          if git ls-remote --exit-code --tags --refs "$url" "$ref" >/dev/null; then
+            checkout="$ref"; tag="tailnet-$ref"; prerelease=false
+          else
+            sha=$(git ls-remote --exit-code --heads "$url" "$ref" | cut -f1)
+            checkout="$sha"; tag="tailnet-${ref//\//-}-${sha:0:7}"; prerelease=true
+          fi
+          issue_title="补丁无法用于上游 $ref"
+          skip=false
+          if [ "${FORCE:-false}" != "true" ]; then
+            if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Release $tag 已存在，跳过"; skip=true
+            elif [ -n "$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$issue_title\" in:title" --json number -q '.[0].number')" ]; then
+              echo "已有未关闭的失败 issue：$issue_title，跳过（修好补丁后关闭 issue 或用 force）"; skip=true
+            fi
+          fi
+          {
+            echo "ref=$ref"; echo "checkout=$checkout"; echo "tag=$tag"
+            echo "prerelease=$prerelease"; echo "skip=$skip"; echo "issue_title=$issue_title"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout upstream
+        if: steps.plan.outputs.skip != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ steps.plan.outputs.checkout }}
+          path: upstream
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Apply patches
+        id: apply
+        if: steps.plan.outputs.skip != 'true'
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          git config user.name "patch-bot"
+          git config user.email "patch-bot@users.noreply.github.com"
+          git am -3 ../fork/patches/*.patch 2>&1 | tee ../apply.log
+
+      - name: Setup Node
+        if: steps.plan.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: upstream/package-lock.json
+
+      - name: Install and build
+        if: steps.plan.outputs.skip != 'true'
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run build 2>&1 | tail -40 | tee ../build.log
+
+      - name: Test the patched parts
+        if: steps.plan.outputs.skip != 'true'
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          npm run typecheck
+          node --import ./scripts/test-env.mjs --test \
+            packages/protocol/test/local-names.test.ts \
+            packages/protocol/test/local-aliases.test.ts \
+            packages/daemon/test/local-names.test.ts \
+            packages/server-sdk/test/frame-local-names.test.ts \
+            plugins/dsh/test/*.test.ts 2>&1 | tail -15 | tee ../test.log
+          # 补丁确实进了打包产物
+          grep -q OPEN_ARTIFACTS_LOCAL_ALIASES plugins/dsh/vendor/open-artifacts.mjs
+          grep -q OPEN_ARTIFACTS_LOCAL_ALIASES plugins/dsh/vendor/frame-host/frame-host.mjs
+          grep -q OPEN_ARTIFACTS_LOCAL_ALIASES plugins/dsh/vendor/type-server/cli.mjs
+          grep -q OPEN_ARTIFACTS_LOCAL_ALIASES plugins/dsh/lib/index.js
+
+      - name: Pack DSH plugin
+        id: pack
+        if: steps.plan.outputs.skip != 'true'
+        working-directory: upstream/plugins/dsh
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"
+          version=$(node -p 'require("./package.json").version')
+          file=$(npm pack --silent --pack-destination "$out" | tail -1)
+          name="dsh-open-artifacts-${version}-tailnet.tgz"
+          mv "$out/$file" "$out/$name"
+          (cd "$out" && sha256sum "$name" > "$name.sha256")
+          echo "dir=$out" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release
+        if: steps.plan.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          REF: ${{ steps.plan.outputs.ref }}
+          PRE: ${{ steps.plan.outputs.prerelease }}
+          VERSION: ${{ steps.pack.outputs.version }}
+          OUT: ${{ steps.pack.outputs.dir }}
+        run: |
+          set -euo pipefail
+          upstream_sha=$(git -C upstream rev-parse HEAD~$(ls fork/patches/*.patch | wc -l))
+          notes=$(printf '上游 %s（%s）+ 本仓库 patches/ 的补丁。\n\n插件版本 %s。安装：在 Mac 上运行 `scripts/install-local.sh %s`。\n' "$REF" "$upstream_sha" "$VERSION" "$TAG")
+          gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          flags=(--latest)
+          [ "$PRE" = "true" ] && flags=(--prerelease --latest=false)
+          gh release create "$TAG" "$OUT"/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "dsh-open-artifacts $VERSION (tailnet) from $REF" --notes "$notes" "${flags[@]}"
+
+      - name: Report failure
+        if: failure() && steps.plan.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.plan.outputs.issue_title }}
+        run: |
+          body=$(printf '运行：%s/%s/actions/runs/%s\n\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+          for f in apply.log build.log test.log; do
+            [ -s "$f" ] && body+=$(printf '\n### %s\n```\n%s\n```\n' "$f" "$(tail -60 "$f")")
+          done
+          existing=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number -q '.[0].number')
+          if [ -n "$existing" ]; then gh issue comment "$existing" -R "$GITHUB_REPOSITORY" --body "$body"
+          else gh issue create -R "$GITHUB_REPOSITORY" --title "$TITLE" --body "$body"; fi

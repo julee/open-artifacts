@@ -1,0 +1,478 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: local <local@localhost>
+Date: Sun, 13 Dec 2026 01:21:45 +0800
+Subject: [PATCH] Local aliases: treat a declared tailnet name like localhost
+
+---
+ FORK-PATCH.md                                 |  19 +++
+ packages/daemon/src/daemon.ts                 |   4 +-
+ packages/protocol/src/local-names.ts          | 147 +++++++++++++++---
+ packages/protocol/test/local-aliases.test.ts  |  56 +++++++
+ packages/runtime/src/legacy-storage.ts        |  17 ++
+ packages/server-sdk/src/frame/client/shell.ts |   9 +-
+ packages/server-sdk/src/frame/local.ts        |   4 +-
+ packages/type-server/src/http.ts              |   3 +-
+ plugins/dsh/src/server/routes.ts              |  46 +++++-
+ 9 files changed, 279 insertions(+), 26 deletions(-)
+ create mode 100644 FORK-PATCH.md
+ create mode 100644 packages/protocol/test/local-aliases.test.ts
+
+diff --git a/FORK-PATCH.md b/FORK-PATCH.md
+new file mode 100644
+index 00000000..e9afd8b2
+--- /dev/null
++++ b/FORK-PATCH.md
+@@ -0,0 +1,19 @@
++# Fork patch: local aliases (tailnet access as the owner)
++
++Branch `tailnet-alias`. Names listed in `OPEN_ARTIFACTS_LOCAL_ALIASES` (comma separated) or in
++`~/.agents/open-artifacts/local-aliases` (one per line) are treated like `localhost`: `<alias>:<port>` for the daemon's
++pages, `<label>.type.<alias>` and `<id>.frame.<alias>` for editors and artifact pages. Use a wildcard-DNS name for the
++computer's Tailscale IP, e.g. `100-64-0-2.sslip.io`. Requests must still arrive from the loopback address
++(Tailscale userspace-networking mode delivers tailnet connections to 127.0.0.1). Anyone who can reach that address is
++the library's owner.
++
++Changed: protocol `local-names.ts` (alias parsing and builders), daemon CSP, frame-host `frame-src` and the inner
++shell's outer-origin check, type-server `isLocalHost`, a `crypto.randomUUID` polyfill for plain-http pages
++(`runtime/legacy-storage.ts`), and the DSH plugin's open route (answers the alias address to another device).
++
++Rebuild and deploy:
++
++    npm ci && npm run build
++    (cd plugins/dsh && npm pack --pack-destination ../../dist)
++    # ~/.dsh/profiles/web/package.json: "dsh-open-artifacts": "file:<path to that tgz>", then pnpm install there
++    node ~/.dsh/profiles/web/node_modules/dsh-open-artifacts/vendor/open-artifacts.mjs daemon stop   # restarts on next use
+diff --git a/packages/daemon/src/daemon.ts b/packages/daemon/src/daemon.ts
+index 3af073be..fdb02728 100644
+--- a/packages/daemon/src/daemon.ts
++++ b/packages/daemon/src/daemon.ts
+@@ -159,7 +159,7 @@ import { HOME_HARNESS, Ownership, ownerGoneMs } from './ownership.ts';
+ import { ensureDir, expandHome, files, homeResolution, inside, openArtifactsHome, readJson, realInside, writeJson } from './paths.ts';
+ import { ACTION_CALL_MS, TypeServers } from './servers.ts';
+ import { proxyRequest, proxyUpgrade, type ProxyTarget } from './local-proxy.ts';
+-import { artifactHostOf, loopbackHostPort, retargetLocalName, typeHostOf } from '@openartifactsai/protocol/local-names';
++import { artifactHostOf, localFrameSource, loopbackHostPort, retargetLocalName, typeHostOf } from '@openartifactsai/protocol/local-names';
+ import { badModeVariable, nodeChildren } from './node-children.ts';
+ import { readPreset, type CloudPreset } from './preset.ts';
+ import { ReleaseGuard, releaseView, writeMarkerRelease } from './release-guard.ts';
+@@ -2028,7 +2028,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
+     // A restricted static type's page stays on a page origin of this daemon: frame-src holds every navigation of the
+     // Shell's frame, the page's own too (CSP host sources cannot spell an id with '_': any page origin on this port).
+     const port = this.portOf(req);
+-    const policy = restrictedStatic(this.typeOf(record)) ? `frame-src http://*.frame.localhost${port ? `:${port}` : ''}` : null;
++    const policy = restrictedStatic(this.typeOf(record)) ? `frame-src ${localFrameSource(port)}` : null;
+     sendHtml(res, (template ?? FALLBACK_SHELL).replace(BOOT_PLACEHOLDER, () => scriptJson(boot)), policy);
+   }
+ 
+diff --git a/packages/protocol/src/local-names.ts b/packages/protocol/src/local-names.ts
+index b82fb1bf..e6589ee6 100644
+--- a/packages/protocol/src/local-names.ts
++++ b/packages/protocol/src/local-names.ts
+@@ -4,16 +4,80 @@
+  * `*.localhost` name to this computer by itself, so a forwarded daemon port (`ssh -L`) carries them all; the port in
+  * the name is the one the browser used, which may differ from the daemon's own when the forward maps it to another.
+  *
++ * Local aliases (fork patch): names the person declares as meaning this computer too, for their own devices on a
++ * private network that delivers connections to the loopback (Tailscale in userspace-networking mode does). A name in
++ * `OPEN_ARTIFACTS_LOCAL_ALIASES` (comma separated), or one per line in `<OPEN_ARTIFACTS_HOME>/local-aliases`, is taken
++ * as `localhost` is: `<alias>` for the daemon's own pages, `<label>.type.<alias>` and `<id>.frame.<alias>` for the
++ * named ones. The alias needs wildcard DNS to this computer (`100-64-0-2.sslip.io` resolves every subdomain to
++ * 100.64.0.2). Whoever reaches such an address is the library's owner: declare only a network that is yours.
++ *
++ * A "port" these functions take and answer is the port the browser used (`4800`, `''` for the default one), or, when
++ * the browser came by an alias, `<alias>:<port>` (`<alias>` alone for the default port): the place the browser is at.
++ *
+  * Node only: the label hashes with `node:crypto`.
+  */
+ 
+ import { createHash } from 'node:crypto';
++import { readFileSync } from 'node:fs';
++import { homedir } from 'node:os';
++import { join } from 'node:path';
++
++/** A DNS name of two labels or more, lower case. */
++const DNS_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
++
++let aliasCache: { names: string[]; at: number } | null = null;
++
++/** How long the aliases file is trusted before it is read again (ms). */
++const ALIAS_TTL = 5000;
++
++/** The local aliases this computer's owner declared (see the file comment); `[]` when none. */
++export function localAliases(): string[] {
++  const now = Date.now();
++  if (aliasCache && now - aliasCache.at < ALIAS_TTL) return aliasCache.names;
++  let raw = process.env.OPEN_ARTIFACTS_LOCAL_ALIASES ?? '';
++  if (!raw.trim()) {
++    const home = process.env.OPEN_ARTIFACTS_HOME || join(homedir(), '.agents', 'open-artifacts');
++    try {
++      raw = readFileSync(join(home, 'local-aliases'), 'utf8');
++    } catch {
++      raw = '';
++    }
++  }
++  const names = [
++    ...new Set(
++      raw
++        .split(/[\s,]+/)
++        .map((s) => s.replace(/#.*$/, '').trim().toLowerCase().replace(/\.$/, ''))
++        .filter((s) => DNS_NAME.test(s) && !s.endsWith('.localhost') && s !== 'localhost'),
++    ),
++  ];
++  aliasCache = { names, at: now };
++  return names;
++}
++
++/** Forgets the aliases read (tests). */
++export function resetLocalAliases(): void {
++  aliasCache = null;
++}
+ 
+-/** `<label>.type.localhost`, with the port the browser used, if any. */
+-const TYPE_HOST = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.type\.localhost(?::(\d{1,5}))?$/;
++/** Whether a host name (no port) is one of the local aliases or a name under one. */
++export function isLocalAliasName(hostname: string): boolean {
++  const name = hostname.toLowerCase().replace(/\.$/, '');
++  return localAliases().some((alias) => name === alias || name.endsWith(`.${alias}`));
++}
++
++const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
++
++/** `(localhost|alias…)` as a regex group. */
++function basesGroup(): string {
++  return `(localhost${localAliases().map((a) => `|${escape(a)}`).join('')})`;
++}
+ 
+-/** `<artifact id>.frame.localhost`, with the port the browser used, if any. */
+-const ARTIFACT_HOST = /^(art_[0-9a-z]+)\.frame\.localhost(?::(\d{1,5}))?$/;
++/** `<label>.type.<base>`, with the port the browser used, if any. */
++const typeHost = (): RegExp => new RegExp(`^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\\.type\\.${basesGroup()}(?::(\\d{1,5}))?$`);
++
++/** `<artifact id>.frame.<base>`, with the port the browser used, if any. */
++const artifactHost = (): RegExp => new RegExp(`^(art_[0-9a-z]+)\\.frame\\.${basesGroup()}(?::(\\d{1,5}))?$`);
+ 
+ /** This computer's own literal names: `127.0.0.1`, `localhost`, `[::1]`, with any port. */
+ const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::(\d{1,5}))?$/;
+@@ -35,40 +99,79 @@ export function typeHostLabel(typeId: string): string {
+   return `t-${createHash('sha256').update(typeId, 'utf8').digest('hex').slice(0, 16)}`;
+ }
+ 
++/** A place (see the file comment) as its base name and port: `4800` → localhost, 4800; `a.b:4800` → a.b, 4800. */
++export function placeOf(port: string): { base: string; port: string } {
++  const value = String(port ?? '');
++  if (!/[a-z]/i.test(value)) return { base: 'localhost', port: value };
++  const m = /^(.*?)(?::(\d{1,5}))?$/.exec(value)!;
++  return { base: m[1]!.toLowerCase(), port: m[2] ?? '' };
++}
++
++/** The place a parsed host is at: its port, or `<alias>:<port>` when the base is an alias. */
++function placeAt(base: string, port: string | undefined): string {
++  if (base === 'localhost') return port ?? '';
++  return port ? `${base}:${port}` : base;
++}
++
+ /** `:<port>`, or nothing for the default port (`''`). */
+ const portSuffix = (port: string): string => (port ? `:${port}` : '');
+ 
++/** `<base>:<port>` of a place, for the end of a name: `localhost:4800`, `a.b:4800`. */
++function tailOf(port: string): string {
++  const at = placeOf(port);
++  return `${at.base}${portSuffix(at.port)}`;
++}
++
+ /** The origin of a type's editor through the daemon's port: `http://<label>.type.localhost:<port>`. */
+ export function localTypeOrigin(typeId: string, port: string): string {
+-  return `http://${typeHostLabel(typeId)}.type.localhost${portSuffix(port)}`;
++  return `http://${typeHostLabel(typeId)}.type.${tailOf(port)}`;
+ }
+ 
+ /** An artifact's own page origin through the daemon's port: `http://<id>.frame.localhost:<port>`. */
+ export function localArtifactOrigin(id: string, port: string): string {
+-  return `http://${id}.frame.localhost${portSuffix(port)}`;
++  return `http://${id}.frame.${tailOf(port)}`;
+ }
+ 
+-/** The label and port of a `<label>.type.localhost[:port]` Host header, or `null`. */
++/** Every artifact page origin at a place, CSP style: `http://*.frame.localhost:<port>`. */
++export function localFrameSource(port: string): string {
++  return `http://*.frame.${tailOf(port)}`;
++}
++
++/** The daemon's own origin at a place: `http://127.0.0.1:<port>`, or `http://<alias>:<port>`. */
++export function localDaemonOrigin(port: string): string {
++  const at = placeOf(port);
++  return `http://${at.base === 'localhost' ? '127.0.0.1' : at.base}${portSuffix(at.port)}`;
++}
++
++/** The label and place of a `<label>.type.localhost[:port]` Host header, or `null`. */
+ export function typeHostOf(host: string | undefined): { label: string; port: string } | null {
+-  const match = TYPE_HOST.exec(String(host ?? '').toLowerCase());
+-  return match ? { label: match[1]!, port: match[2] ?? '' } : null;
++  const match = typeHost().exec(String(host ?? '').toLowerCase());
++  return match ? { label: match[1]!, port: placeAt(match[2]!, match[3]) } : null;
+ }
+ 
+-/** The artifact id and port of an `<id>.frame.localhost[:port]` Host header, or `null`. */
++/** The artifact id and place of an `<id>.frame.localhost[:port]` Host header, or `null`. */
+ export function artifactHostOf(host: string | undefined): { id: string; port: string } | null {
+-  const match = ARTIFACT_HOST.exec(String(host ?? '').toLowerCase());
+-  return match ? { id: match[1]!, port: match[2] ?? '' } : null;
++  const match = artifactHost().exec(String(host ?? '').toLowerCase());
++  return match ? { id: match[1]!, port: placeAt(match[2]!, match[3]) } : null;
+ }
+ 
+-/** The port of a Host header that names this computer literally (`127.0.0.1`, `localhost`, `[::1]`), or `null`. */
++/**
++ * The place of a Host header that names this computer literally (`127.0.0.1`, `localhost`, `[::1]`), or a local
++ * alias, or `null`.
++ */
+ export function loopbackHostPort(host: string | undefined): string | null {
+-  const match = LOOPBACK_HOST.exec(String(host ?? '').toLowerCase());
+-  return match ? (match[1] ?? '') : null;
++  const value = String(host ?? '').toLowerCase();
++  const match = LOOPBACK_HOST.exec(value);
++  if (match) return match[1] ?? '';
++  const m = /^([a-z0-9.-]+)(?::(\d{1,5}))?$/.exec(value);
++  if (m && localAliases().includes(m[1]!)) return placeAt(m[1]!, m[2]);
++  return null;
+ }
+ 
+ /**
+- * Moves an address on one of these names to another port: `http://sheets.type.localhost:4800/x` with `4801` is
+- * `http://sheets.type.localhost:4801/x`. Any other address comes back as it is.
++ * Moves an address on one of these names to another place: `http://sheets.type.localhost:4800/x` with `4801` is
++ * `http://sheets.type.localhost:4801/x`, and with `a.b:4800` it is `http://sheets.type.a.b:4800/x`. Any other address
++ * comes back as it is.
+  */
+ export function retargetLocalName(address: string, port: string): string {
+   let url: URL;
+@@ -77,7 +180,13 @@ export function retargetLocalName(address: string, port: string): string {
+   } catch {
+     return address;
+   }
+-  if (url.protocol !== 'http:' || (!typeHostOf(url.host) && !artifactHostOf(url.host))) return address;
+-  url.port = port;
++  if (url.protocol !== 'http:') return address;
++  const type = typeHostOf(url.host);
++  const art = type ? null : artifactHostOf(url.host);
++  if (!type && !art) return address;
++  const name = type ? `${type.label}.type` : `${art!.id}.frame`;
++  const at = placeOf(port);
++  url.hostname = `${name}.${at.base}`;
++  url.port = at.port;
+   return url.href;
+ }
+diff --git a/packages/protocol/test/local-aliases.test.ts b/packages/protocol/test/local-aliases.test.ts
+new file mode 100644
+index 00000000..7cfcf9f6
+--- /dev/null
++++ b/packages/protocol/test/local-aliases.test.ts
+@@ -0,0 +1,56 @@
++import assert from 'node:assert/strict';
++import { afterEach, test } from 'node:test';
++import {
++  artifactHostOf,
++  localArtifactOrigin,
++  localDaemonOrigin,
++  localFrameSource,
++  localTypeOrigin,
++  loopbackHostPort,
++  resetLocalAliases,
++  retargetLocalName,
++  typeHostOf,
++} from '../src/local-names.ts';
++
++const ALIAS = '100-64-0-2.sslip.io';
++
++function withAlias(value: string | undefined): void {
++  if (value === undefined) delete process.env.OPEN_ARTIFACTS_LOCAL_ALIASES;
++  else process.env.OPEN_ARTIFACTS_LOCAL_ALIASES = value;
++  resetLocalAliases();
++}
++
++afterEach(() => withAlias(undefined));
++
++test('without an alias, alias names are not this computer', () => {
++  withAlias(' ');
++  assert.equal(loopbackHostPort(`${ALIAS}:4800`), null);
++  assert.equal(typeHostOf(`sheets.type.${ALIAS}:4800`), null);
++  assert.equal(artifactHostOf(`art_1.frame.${ALIAS}:4800`), null);
++});
++
++test('an alias is taken as localhost, its place carried in the port', () => {
++  withAlias(`${ALIAS.toUpperCase()}, bad_name, localhost`);
++  assert.equal(loopbackHostPort(`${ALIAS}:4800`), `${ALIAS}:4800`);
++  assert.equal(loopbackHostPort(ALIAS), ALIAS);
++  assert.equal(loopbackHostPort('127.0.0.1:4800'), '4800');
++  assert.equal(loopbackHostPort(`evil.${ALIAS}:4800`), null);
++  assert.deepEqual(typeHostOf(`sheets.type.${ALIAS}:4800`), { label: 'sheets', port: `${ALIAS}:4800` });
++  assert.deepEqual(artifactHostOf(`art_1.frame.${ALIAS}:4800`), { id: 'art_1', port: `${ALIAS}:4800` });
++  assert.deepEqual(typeHostOf('sheets.type.localhost:4800'), { label: 'sheets', port: '4800' });
++});
++
++test('origins and addresses follow the place', () => {
++  withAlias(ALIAS);
++  const at = `${ALIAS}:4800`;
++  assert.equal(localTypeOrigin('sheets', at), `http://sheets.type.${ALIAS}:4800`);
++  assert.equal(localArtifactOrigin('art_1', at), `http://art_1.frame.${ALIAS}:4800`);
++  assert.equal(localFrameSource(at), `http://*.frame.${ALIAS}:4800`);
++  assert.equal(localFrameSource('4800'), 'http://*.frame.localhost:4800');
++  assert.equal(localDaemonOrigin(at), `http://${ALIAS}:4800`);
++  assert.equal(localDaemonOrigin('4801'), 'http://127.0.0.1:4801');
++  assert.equal(retargetLocalName('http://sheets.type.localhost:4800/s/x/', at), `http://sheets.type.${ALIAS}:4800/s/x/`);
++  assert.equal(retargetLocalName(`http://art_1.frame.${ALIAS}:4800/p`, '4801'), 'http://art_1.frame.localhost:4801/p');
++  assert.equal(retargetLocalName('http://sheets.type.localhost:4800/', ALIAS), `http://sheets.type.${ALIAS}/`);
++  assert.equal(retargetLocalName('http://127.0.0.1:4800/a/x', at), 'http://127.0.0.1:4800/a/x');
++});
+diff --git a/packages/runtime/src/legacy-storage.ts b/packages/runtime/src/legacy-storage.ts
+index 142106ee..75dc7af1 100644
+--- a/packages/runtime/src/legacy-storage.ts
++++ b/packages/runtime/src/legacy-storage.ts
+@@ -6,3 +6,20 @@
+ import { adoptLegacyBrowserStorage } from '@openartifactsai/protocol/legacy-wire';
+ 
+ adoptLegacyBrowserStorage();
++
++// Fork patch: a page opened from another device by a local alias (plain http, not a secure context) has no
++// `crypto.randomUUID`; `getRandomValues` is there in every context, and makes the same version-4 UUID.
++if (typeof globalThis.crypto === 'object' && typeof globalThis.crypto.randomUUID !== 'function' && typeof globalThis.crypto.getRandomValues === 'function') {
++  const randomUUID = (): `${string}-${string}-${string}-${string}-${string}` => {
++    const b = globalThis.crypto.getRandomValues(new Uint8Array(16));
++    b[6] = (b[6]! & 0x0f) | 0x40;
++    b[8] = (b[8]! & 0x3f) | 0x80;
++    const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
++    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
++  };
++  try {
++    Object.defineProperty(globalThis.crypto, 'randomUUID', { value: randomUUID, configurable: true, writable: true });
++  } catch {
++    // A frozen crypto: the page goes without.
++  }
++}
+diff --git a/packages/server-sdk/src/frame/client/shell.ts b/packages/server-sdk/src/frame/client/shell.ts
+index bef0383e..5446ad42 100644
+--- a/packages/server-sdk/src/frame/client/shell.ts
++++ b/packages/server-sdk/src/frame/client/shell.ts
+@@ -54,7 +54,14 @@ type Any = any;
+   const askedOuter = params.get('open_artifacts_shell') || params.get(LEGACY_SHELL_PARAM) || '';
+   // A loopback Shell is taken at once; any other only when the session names it (a site's app origin), so a page
+   // that frames this one under a made-up parameter speaks to no one. Its messages until then wait in `outerEarly`.
+-  let outerOrigin: string | null = LOCAL_ORIGIN.test(askedOuter) ? askedOuter : null;
++  // Fork patch: a Shell on the local alias this page is served under (`<label>.type.<alias>` framed by `<alias>`):
++  // the server answers that name only when its owner declared the alias, so it is this computer too.
++  const ALIAS_ORIGIN = /^http:\/\/([a-z0-9.-]+)(:\d{1,5})?$/.exec(askedOuter);
++  const onAlias =
++    !!ALIAS_ORIGIN &&
++    (location.hostname.endsWith(`.type.${ALIAS_ORIGIN[1]}`) || location.hostname.endsWith(`.frame.${ALIAS_ORIGIN[1]}`)) &&
++    (ALIAS_ORIGIN[2] ?? '') === (location.port ? `:${location.port}` : '');
++  let outerOrigin: string | null = LOCAL_ORIGIN.test(askedOuter) || onAlias ? askedOuter : null;
+   let outer: Window | null = outerOrigin && window.parent !== window ? window.parent : null;
+   const outerPending = !outer && !!askedOuter && window.parent !== window;
+   const outerEarly: unknown[] = [];
+diff --git a/packages/server-sdk/src/frame/local.ts b/packages/server-sdk/src/frame/local.ts
+index 3d7398fe..4c1abb4d 100644
+--- a/packages/server-sdk/src/frame/local.ts
++++ b/packages/server-sdk/src/frame/local.ts
+@@ -329,13 +329,13 @@ export function localFrameEnv(root: string, ctx: SiteContext, options: LocalFram
+     originsFor: (req) => {
+       const named = ctx.namedOrigins?.(req.headers.host) ?? null;
+       if (!named) return null;
+-      const port = new URL(named.shell).port;
+       return {
+         shell: named.shell,
+         shellOrigins: [named.shell],
+         content: named.content,
+         connectSrc: [named.shell.replace(/^http:/, 'ws:')],
+-        frameSrc: `http://*.frame.localhost${port ? `:${port}` : ''}`,
++        // The page origins at the same place as this one (`<id>.frame.<localhost or a local alias>:<port>`).
++        frameSrc: named.content.replace(/^http:\/\/[^.]+\./, 'http://*.'),
+       };
+     },
+     withholdIdentity: false,
+diff --git a/packages/type-server/src/http.ts b/packages/type-server/src/http.ts
+index d8a61e83..99f169db 100644
+--- a/packages/type-server/src/http.ts
++++ b/packages/type-server/src/http.ts
+@@ -4,6 +4,7 @@
+ 
+ import type { IncomingMessage, ServerResponse } from 'node:http';
+ import { MEDIA_TYPES, mediaTypeOf, withLegacyEnvelope, type FrameDeniedReason } from '@openartifactsai/protocol';
++import { isLocalAliasName } from '@openartifactsai/protocol/local-names';
+ 
+ /** Media types by extension (the protocol's table, which the daemon shares uploads by too). */
+ export const MIME: Readonly<Record<string, string>> = MEDIA_TYPES;
+@@ -167,5 +168,5 @@ export function sendError(res: ServerResponse, error: unknown): void {
+ export function isLocalHost(host: string | undefined): boolean {
+   if (!host) return false;
+   const name = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
+-  return name === 'localhost' || name === '127.0.0.1' || name === '::1' || name.endsWith('.localhost');
++  return name === 'localhost' || name === '127.0.0.1' || name === '::1' || name.endsWith('.localhost') || isLocalAliasName(name);
+ }
+diff --git a/plugins/dsh/src/server/routes.ts b/plugins/dsh/src/server/routes.ts
+index e8fc1493..a04cb9c8 100644
+--- a/plugins/dsh/src/server/routes.ts
++++ b/plugins/dsh/src/server/routes.ts
+@@ -8,6 +8,7 @@ import { ensureDaemon, type EnsureDaemonOptions } from '@openartifactsai/harness
+ import { LIBRARY_ROUTES, hostToShellOf, type ArtifactView, type DaemonState, type FolderView, type HostToShell, type TypeView } from '@openartifactsai/protocol';
+ import { artifactList, deleteAnswer, FOLDER_ROUTES, folderList, folderRouteOf, importedView, openAnswer, pageView as shapeView, SETTINGS_ROUTES, settingsRouteOf, thumbnailStamp, type ChangelogAnswer, type PageArtifact } from '@openartifactsai/library-page/library';
+ import { PATHS, SHELL_EVENT, type UpdateCheck } from '../shared/routes.ts';
++import { localAliases } from '@openartifactsai/protocol/local-names';
+ import type { DshRoute } from './dsh.ts';
+ import type { HostOpens } from './host-open.ts';
+ 
+@@ -171,7 +172,10 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
+     // The page shows it in its session's Browser itself: the daemon's own host.open would open it a second time.
+     const opened = await api<{ view_url?: string }>(LIBRARY_ROUTES.open, { body: { id, host: false } });
+     const view = pageView(await api<ArtifactView>(LIBRARY_ROUTES.artifact, { query: { id } }));
+-    return json(openAnswer(opened, view));
++    const answer = openAnswer(opened, view);
++    // Fork patch: asked from another device (DSH reached over a tailnet), the daemon's loopback address is out of
++    // reach there: the same page on the owner's first local alias, when they declared one.
++    return json(fromAnotherDevice(request) ? { ...answer, url: onLocalAlias(answer.url) } : answer);
+   });
+ 
+   route(PATHS.preview, ['POST'], async (request) => {
+@@ -336,3 +340,43 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
+     return json({ ok: true });
+   });
+ }
++
++// ---- local aliases (fork patch) ------------------------------------------------------------------------------------
++
++/** A host name (no port) that means the computer DSH runs on to whoever uses it. */
++const isLoopbackName = (name: string): boolean => {
++  const n = name.toLowerCase().replace(/^\[|\]$/g, '');
++  return n === 'localhost' || n.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(n) || n === '::1';
++};
++
++/** Whether a request came from a page served at an address other than this computer's loopback. */
++export function fromAnotherDevice(request: Request): boolean {
++  const names: string[] = [];
++  for (const header of ['x-forwarded-host', 'host']) {
++    const value = request.headers.get(header);
++    if (value) names.push(value.split(',')[0]!.trim());
++  }
++  try {
++    names.push(new URL(request.url).host);
++  } catch {
++    // No address: the headers decide.
++  }
++  return names.some((host) => {
++    const name = host.startsWith('[') ? host.slice(1, host.indexOf(']')) : host.replace(/:\d+$/, '');
++    return !!name && !isLoopbackName(name);
++  });
++}
++
++/** A daemon address on this computer's loopback (`http://127.0.0.1:4800/a/x`) on the first local alias instead. */
++export function onLocalAlias(address: string): string {
++  const alias = localAliases()[0];
++  if (!alias) return address;
++  try {
++    const url = new URL(address);
++    if (url.protocol !== 'http:' || !isLoopbackName(url.hostname)) return address;
++    url.hostname = alias;
++    return url.href;
++  } catch {
++    return address;
++  }
++}
