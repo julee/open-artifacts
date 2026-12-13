@@ -1,10 +1,16 @@
-# 每次上游 openartifactsai/open-artifacts 发布新版本（vX.Y.Z 标签），自动打上 patches/ 里的补丁，
-# 构建 DSH 插件 dsh-open-artifacts，发布到本仓库的 Release。补丁打不上或构建失败时开一个 issue。
+# 上游 openartifactsai/open-artifacts 发布新版本（vX.Y.Z）后，打上 patches/ 的补丁并构建：
+# - DSH 插件：发布到本仓库 Release；仓库变量 NPM_PACKAGE 和 secret NPM_TOKEN 都设置了时，也发布到 npm；
+# - Grok Build 插件：提交到本仓库的 grok-plugin 分支（grok plugin install <owner>/<repo>@grok-plugin）。
+# 版本号：上游 X.Y.Z 的第 k 次构建是 X.Y.(Z*100+k)，补丁或上游提交变了才 +1。
+# 补丁打不上或构建失败时开 issue。
 name: Build patched release
 
 on:
   schedule:
-    - cron: '23 */6 * * *' # 每 6 小时检查一次上游
+    - cron: '23 */6 * * *' # 每 6 小时检查一次上游的最新标签
+  push:
+    branches: [tailnet]
+    paths: ['patches/**', 'scripts/fork-prepare.mjs']
   workflow_dispatch:
     inputs:
       ref:
@@ -12,7 +18,7 @@ on:
         required: false
         default: ''
       force:
-        description: '已有同名 Release 或失败 issue 时也重新构建'
+        description: '同一上游提交和补丁已构建过、或有失败 issue 时也重新构建'
         type: boolean
         default: false
 
@@ -26,6 +32,7 @@ concurrency:
 
 env:
   UPSTREAM: openartifactsai/open-artifacts
+  NPM_PACKAGE: ${{ vars.NPM_PACKAGE }}
 
 jobs:
   build:
@@ -50,24 +57,22 @@ jobs:
           if [ -z "$ref" ]; then
             ref=$(git ls-remote --tags --refs "$url" 'v*' | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
           fi
-          if git ls-remote --exit-code --tags --refs "$url" "$ref" >/dev/null; then
-            checkout="$ref"; tag="tailnet-$ref"; prerelease=false
-          else
-            sha=$(git ls-remote --exit-code --heads "$url" "$ref" | cut -f1)
-            checkout="$sha"; tag="tailnet-${ref//\//-}-${sha:0:7}"; prerelease=true
-          fi
+          if sha=$(git ls-remote --exit-code --tags "$url" "refs/tags/$ref^{}" | cut -f1) || sha=$(git ls-remote --exit-code --tags --refs "$url" "$ref" | cut -f1); then :
+          else sha=$(git ls-remote --exit-code --heads "$url" "$ref" | cut -f1); fi
+          patch_hash=$(cat fork/patches/*.patch fork/scripts/fork-prepare.mjs | sha256sum | cut -c1-12)
+          key="build-key: ${sha}-${patch_hash}"
           issue_title="补丁无法用于上游 $ref"
           skip=false
           if [ "${FORCE:-false}" != "true" ]; then
-            if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              echo "Release $tag 已存在，跳过"; skip=true
+            if gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].body' | grep -qF "$key"; then
+              echo "上游 $ref ($sha) 加当前补丁已经构建过，跳过"; skip=true
             elif [ -n "$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$issue_title\" in:title" --json number -q '.[0].number')" ]; then
               echo "已有未关闭的失败 issue：$issue_title，跳过（修好补丁后关闭 issue 或用 force）"; skip=true
             fi
           fi
           {
-            echo "ref=$ref"; echo "checkout=$checkout"; echo "tag=$tag"
-            echo "prerelease=$prerelease"; echo "skip=$skip"; echo "issue_title=$issue_title"
+            echo "ref=$ref"; echo "sha=$sha"; echo "key=$key"
+            echo "skip=$skip"; echo "issue_title=$issue_title"
           } >> "$GITHUB_OUTPUT"
 
       - name: Checkout upstream
@@ -75,13 +80,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ${{ env.UPSTREAM }}
-          ref: ${{ steps.plan.outputs.checkout }}
+          ref: ${{ steps.plan.outputs.sha }}
           path: upstream
           fetch-depth: 1
           persist-credentials: false
 
       - name: Apply patches
-        id: apply
         if: steps.plan.outputs.skip != 'true'
         working-directory: upstream
         run: |
@@ -90,6 +94,27 @@ jobs:
           git config user.email "patch-bot@users.noreply.github.com"
           git am -3 ../fork/patches/*.patch 2>&1 | tee ../apply.log
 
+      - name: Fork version
+        id: version
+        if: steps.plan.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          up=$(node -p 'require("./upstream/packages/daemon/package.json").version')
+          IFS=. read -r major minor patch <<< "$up"
+          base=$((patch * 100))
+          # 已发布的同一上游版本的修订号（tailnet-vX.Y.N，N 在 [base, base+99]）
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' \
+            | sed -n "s/^tailnet-v${major}\.${minor}\.\([0-9]*\)$/\1/p" \
+            | awk -v lo="$base" -v hi="$((base + 99))" '$1 >= lo && $1 <= hi' | sort -n | tail -1)
+          if [ -z "$last" ]; then n=$base; else n=$((last + 1)); fi
+          [ "$n" -le "$((base + 99))" ] || { echo "上游 $up 的修订号用完了"; exit 1; }
+          version="$major.$minor.$n"
+          echo "上游 $up -> 补丁版 $version"
+          echo "upstream=$up" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Setup Node
         if: steps.plan.outputs.skip != 'true'
         uses: actions/setup-node@v4
@@ -97,18 +122,25 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: upstream/package-lock.json
+          registry-url: https://registry.npmjs.org
 
-      - name: Install and build
+      - name: Install, prepare and build
         if: steps.plan.outputs.skip != 'true'
         working-directory: upstream
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
+          node ../fork/scripts/fork-prepare.mjs . "$VERSION" ${NPM_PACKAGE:+"$NPM_PACKAGE"}
           npm run build 2>&1 | tail -40 | tee ../build.log
+          node scripts/build-plugins.mjs --only grok 2>&1 | tail -10 | tee -a ../build.log
 
       - name: Test the patched parts
         if: steps.plan.outputs.skip != 'true'
         working-directory: upstream
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           npm run typecheck
@@ -118,11 +150,15 @@ jobs:
             packages/daemon/test/local-names.test.ts \
             packages/server-sdk/test/frame-local-names.test.ts \
             plugins/dsh/test/*.test.ts 2>&1 | tail -15 | tee ../test.log
-          # 补丁确实进了打包产物
-          grep -q OPEN_ARTIFACTS_LOCAL_ALIASES plugins/dsh/vendor/open-artifacts.mjs
-          grep -q OPEN_ARTIFACTS_LOCAL_ALIASES plugins/dsh/vendor/frame-host/frame-host.mjs
-          grep -q OPEN_ARTIFACTS_LOCAL_ALIASES plugins/dsh/vendor/type-server/cli.mjs
-          grep -q OPEN_ARTIFACTS_LOCAL_ALIASES plugins/dsh/lib/index.js
+          for f in plugins/dsh/vendor/open-artifacts.mjs plugins/dsh/vendor/frame-host/frame-host.mjs \
+                   plugins/dsh/vendor/type-server/cli.mjs plugins/dsh/lib/index.js \
+                   dist/plugins/grok/skills/open-artifacts/vendor/open-artifacts.mjs; do
+            grep -q OPEN_ARTIFACTS_LOCAL_ALIASES "$f" || { echo "补丁不在 $f 里"; exit 1; }
+          done
+          for f in plugins/dsh/vendor/runtime.json dist/plugins/grok/skills/open-artifacts/vendor/runtime.json \
+                   dist/plugins/grok/.grok-plugin/plugin.json plugins/dsh/package.json; do
+            [ "$(node -p "require('./$f').version")" = "$VERSION" ] || { echo "$f 的版本不是 $VERSION"; exit 1; }
+          done
 
       - name: Pack DSH plugin
         id: pack
@@ -131,32 +167,62 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/out"; mkdir -p "$out"
-          version=$(node -p 'require("./package.json").version')
           file=$(npm pack --silent --pack-destination "$out" | tail -1)
-          name="dsh-open-artifacts-${version}-tailnet.tgz"
-          mv "$out/$file" "$out/$name"
-          (cd "$out" && sha256sum "$name" > "$name.sha256")
+          (cd "$out" && sha256sum "$file" > "$file.sha256")
           echo "dir=$out" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "file=$out/$file" >> "$GITHUB_OUTPUT"
 
       - name: Publish release
         if: steps.plan.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.plan.outputs.tag }}
           REF: ${{ steps.plan.outputs.ref }}
-          PRE: ${{ steps.plan.outputs.prerelease }}
-          VERSION: ${{ steps.pack.outputs.version }}
+          SHA: ${{ steps.plan.outputs.sha }}
+          KEY: ${{ steps.plan.outputs.key }}
+          VERSION: ${{ steps.version.outputs.version }}
+          UP: ${{ steps.version.outputs.upstream }}
           OUT: ${{ steps.pack.outputs.dir }}
         run: |
           set -euo pipefail
-          upstream_sha=$(git -C upstream rev-parse HEAD~$(ls fork/patches/*.patch | wc -l))
-          notes=$(printf '上游 %s（%s）+ 本仓库 patches/ 的补丁。\n\n插件版本 %s。安装：在 Mac 上运行 `scripts/install-local.sh %s`。\n' "$REF" "$upstream_sha" "$VERSION" "$TAG")
-          gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
-          flags=(--latest)
-          [ "$PRE" = "true" ] && flags=(--prerelease --latest=false)
-          gh release create "$TAG" "$OUT"/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "dsh-open-artifacts $VERSION (tailnet) from $REF" --notes "$notes" "${flags[@]}"
+          tag="tailnet-v$VERSION"
+          notes=$(printf '上游 %s（%s，版本 %s）+ 本仓库 patches/ 的补丁。\n\n- DSH：%s\n- Grok Build：`grok plugin update open-artifacts`（分支 grok-plugin）\n\n%s\n' \
+            "$REF" "$SHA" "$UP" "${NPM_PACKAGE:+在「插件」页更新 $NPM_PACKAGE，或 }scripts/install-local.sh $tag" "$KEY")
+          gh release create "$tag" "$OUT"/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "open-artifacts $VERSION (tailnet，上游 $REF)" --notes "$notes" --latest
+
+      - name: Publish to npm
+        if: steps.plan.outputs.skip != 'true' && env.NPM_PACKAGE != ''
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          FILE: ${{ steps.pack.outputs.file }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NODE_AUTH_TOKEN" ]; then echo "没有 NPM_TOKEN，跳过 npm 发布"; exit 0; fi
+          npm publish "$FILE" --access public --tag latest
+
+      - name: Update grok-plugin branch
+        if: steps.plan.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          KEY: ${{ steps.plan.outputs.key }}
+        run: |
+          set -euo pipefail
+          src="$PWD/upstream/dist/plugins/grok"
+          git clone -q --no-checkout "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" grokrepo
+          cd grokrepo
+          git config user.name "patch-bot"
+          git config user.email "patch-bot@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin grok-plugin >/dev/null; then
+            git checkout -q grok-plugin
+          else
+            git checkout -q --orphan grok-plugin
+          fi
+          git rm -rq --cached . 2>/dev/null || true
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a "$src"/. .
+          git add -A
+          git commit -q -m "open-artifacts $VERSION" -m "$KEY"
+          git push -q origin grok-plugin
 
       - name: Report failure
         if: failure() && steps.plan.outputs.skip != 'true'

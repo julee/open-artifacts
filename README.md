@@ -5,8 +5,31 @@
 | 路径 | 作用 |
 |---|---|
 | `patches/*.patch` | 对上游 [openartifactsai/open-artifacts](https://github.com/openartifactsai/open-artifacts) 的补丁，`git am` 格式 |
-| `.github/workflows/build.yml` | 每 6 小时检查上游最新的 `vX.Y.Z` 标签；没构建过就打补丁、构建、测试、打包 DSH 插件，发布为 Release `tailnet-vX.Y.Z` |
-| `scripts/install-local.sh` | 在 Mac 上下载 Release 并装进 DSH 的 web profile |
+| `.github/workflows/build.yml` | 每 6 小时检查上游最新的 `vX.Y.Z`（补丁或 `fork-prepare.mjs` 改动时也会触发）；打补丁、构建、测试，发布 Release `tailnet-v<版本>`，提交 Grok 插件到 `grok-plugin` 分支，配置了 npm 时发布到 npm |
+| `scripts/fork-prepare.mjs` | 构建前把版本号改成补丁版号，并按 `NPM_PACKAGE` 给 DSH 插件改名 |
+| `scripts/install-local.sh` | 在 Mac 上下载 Release 并装进 DSH 的 web profile（没用 npm 时的手动方式） |
+
+## 版本号
+
+上游 `X.Y.Z` 的第 k 次构建（k 从 0 开始）是 `X.Y.(Z*100+k)`：上游 0.26.3 → `0.26.300`、`0.26.301`…，上游 0.27.0 → `0.27.0`。
+上游提交或补丁变了才会出新版本。daemon 自己报告的也是这个版本号，所以新版插件会自动替换旧的 daemon。
+
+## 发布到 npm（DSH 插件页里检查和更新）
+
+在仓库 Settings → Secrets and variables → Actions：
+
+- Variables：`NPM_PACKAGE`，例如 `@<你的 npm 用户名>/dsh-open-artifacts`
+- Secrets：`NPM_TOKEN`，npm 的 Automation token
+
+两个都设置后，之后的每次构建都会发布到 npm。在 DSH「插件」页移除 `dsh-open-artifacts`，添加 `NPM_PACKAGE` 的包名，以后就在插件页更新。
+
+## Grok Build
+
+```bash
+grok plugin uninstall open-artifacts              # 先去掉官方版
+grok plugin install <owner>/open-artifacts@grok-plugin --trust
+grok plugin update open-artifacts                 # 以后更新
+```
 
 ## 补丁做什么
 
@@ -20,8 +43,8 @@
 - **自动**：上游发布新版本后最多 6 小时出现新的 Release。补丁打不上或构建失败时，会开一个标题为
   “补丁无法用于上游 vX.Y.Z” 的 issue（GitHub 会发邮件通知）；该 issue 打开期间不再重试这个版本。
 - **手动构建**：Actions → Build patched release → Run workflow。`ref` 填 `main` 构建上游开发版（预发布，
-  标签形如 `tailnet-main-abc1234`）；勾选 `force` 可重建已有版本。
-- **安装到 Mac**：`scripts/install-local.sh [标签]`，然后重启 dsh web。
+  版本号同样按上面的规则）；勾选 `force` 可重建已构建过的提交。
+- **安装到 Mac**：用 npm 包时在 DSH「插件」页更新；否则 `scripts/install-local.sh [标签]`，再在插件页禁用并启用一次插件。
 
 ## 补丁打不上时
 
@@ -42,5 +65,4 @@ git format-patch -1 HEAD --no-signature --zero-commit -o <本分支>/patches   #
 - GitHub 会在公开仓库 60 天没有提交后停用定时 workflow，届时在 Actions 页面重新启用即可。
 - Release 的标签是 `tailnet-*`，不会触发上游自带的 `publish-npm.yml`（它匹配 `v*`），而且由 `GITHUB_TOKEN`
   创建的标签本来也不会触发 workflow。
-- 打包的插件版本号与上游相同，DSH profile 里用 `file:` 路径固定，官方更新不会覆盖；
-  不要对 dsh 运行 `open-artifacts agents update`，否则会换回官方版。
+- 不要运行 `open-artifacts agents update dsh/grok`，否则会换回官方版。
