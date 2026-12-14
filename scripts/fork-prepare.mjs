@@ -62,6 +62,10 @@ if (name) {
   pkg.publishConfig = { access: 'public' };
   // Upstream keeps the workspace copy private and publishes from a staged copy (scripts/build-npm.mjs).
   delete pkg.private;
+  // npm Trusted Publishing (OIDC) and provenance check that the package names the repository that publishes it.
+  if (process.env.GITHUB_REPOSITORY) {
+    pkg.repository = { type: 'git', url: `git+https://github.com/${process.env.GITHUB_REPOSITORY}.git`, directory: 'plugins/dsh' };
+  }
   writeFileSync(pkgFile, `${JSON.stringify(pkg, null, 2)}\n`);
   const replaceIn = (file, before, after) => {
     const text = readFileSync(file, 'utf8');
