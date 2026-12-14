@@ -60,6 +60,8 @@ if (name) {
   const from = pkg.name;
   pkg.name = name;
   pkg.publishConfig = { access: 'public' };
+  // Upstream keeps the workspace copy private and publishes from a staged copy (scripts/build-npm.mjs).
+  delete pkg.private;
   writeFileSync(pkgFile, `${JSON.stringify(pkg, null, 2)}\n`);
   const replaceIn = (file, before, after) => {
     const text = readFileSync(file, 'utf8');
