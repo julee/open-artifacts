@@ -25,6 +25,7 @@ on:
 permissions:
   contents: write
   issues: write
+  id-token: write # npm Trusted Publishing（OIDC）
 
 concurrency:
   group: build-patched
@@ -193,12 +194,15 @@ jobs:
       - name: Publish to npm
         if: steps.plan.outputs.skip != 'true' && env.NPM_PACKAGE != ''
         env:
+          # 在 npm 上配置了 Trusted Publisher 时走 OIDC，不需要它；没配置时才用这个 token
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           FILE: ${{ steps.pack.outputs.file }}
         run: |
           set -euo pipefail
-          if [ -z "$NODE_AUTH_TOKEN" ]; then echo "没有 NPM_TOKEN，跳过 npm 发布"; exit 0; fi
-          npm publish "$FILE" --access public --tag latest
+          # Trusted Publishing 需要 npm 11.5.1 以上
+          npm install -g npm@^11.5.1 --no-audit --no-fund >/dev/null
+          npm --version
+          npm publish "$FILE" --access public --tag latest --provenance
 
       - name: Update grok-plugin branch
         if: steps.plan.outputs.skip != 'true'
