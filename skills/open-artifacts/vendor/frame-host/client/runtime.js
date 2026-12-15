@@ -721,6 +721,131 @@
       const text = String(el && (el.getAttribute("aria-label") || el.textContent) || "").replace(/\s+/g, " ").trim();
       return text ? text.slice(0, 80) : el ? el.tagName.toLowerCase() : "the page";
     }
+    const KIND_OF = {
+      h1: "heading",
+      h2: "heading",
+      h3: "heading",
+      h4: "heading",
+      h5: "heading",
+      h6: "heading",
+      p: "paragraph",
+      a: "link",
+      img: "image",
+      picture: "image",
+      svg: "graphic",
+      li: "list item",
+      ul: "list",
+      ol: "list",
+      td: "cell",
+      th: "cell",
+      tr: "row",
+      input: "field",
+      textarea: "field",
+      select: "field",
+      blockquote: "quote",
+      figcaption: "caption",
+      pre: "code",
+      hr: "rule",
+      body: "page"
+    };
+    const WORDY = /* @__PURE__ */ new Set(["h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "a", "span", "label", "dt", "dd", "figcaption", "blockquote", "strong", "em", "small", "code", "b", "i"]);
+    const PLACE_ID_MAX = 256;
+    const PLACE_LABEL_MAX = 80;
+    const tenth = (v) => Math.round(v * 10) / 10 || 0;
+    const cutText = (text, max) => {
+      const chars = Array.from(text.replace(/\s+/g, " ").trim());
+      return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : chars.join("");
+    };
+    function selectorFor(start) {
+      const parts = [];
+      let el = start;
+      while (el && el.nodeType === 1 && el !== document.documentElement && parts.length < 12) {
+        if (el.id && /^[A-Za-z][\w-]*$/.test(el.id)) {
+          parts.unshift(`#${el.id}`);
+          break;
+        }
+        const tag = el.tagName.toLowerCase();
+        let i = 1;
+        let same = 0;
+        for (const sib of el.parentElement ? Array.from(el.parentElement.children) : []) {
+          if (sib.tagName !== el.tagName) continue;
+          same++;
+          if (sib.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) i++;
+        }
+        parts.unshift(same > 1 ? `${tag}:nth-of-type(${i})` : tag);
+        el = el.parentElement;
+      }
+      let out = parts.join(" > ");
+      while (out.length > PLACE_ID_MAX && parts.length > 1) out = (parts.shift(), parts.join(" > "));
+      return out.slice(0, PLACE_ID_MAX);
+    }
+    function shownRect(el) {
+      const box = el.getBoundingClientRect();
+      if (!WORDY.has(el.tagName.toLowerCase()) || !el.textContent?.trim()) return box;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const words = range.getBoundingClientRect();
+      const left = Math.max(box.left, words.left);
+      const top = Math.max(box.top, words.top);
+      const right = Math.min(box.right, words.right);
+      const bottom = Math.min(box.bottom, words.bottom);
+      return right > left && bottom > top ? { left, top, width: right - left, height: bottom - top } : box;
+    }
+    function pageFile() {
+      const m = /^\/_f\/[^/]{1,128}\/(.*)$/.exec(location.pathname);
+      if (!m) return void 0;
+      let rest = m[1];
+      try {
+        rest = decodeURIComponent(rest);
+      } catch {
+      }
+      return !rest || rest.endsWith("/") ? `${rest}index.html` : rest;
+    }
+    function placeOf(start) {
+      try {
+        let el = start;
+        if (!el || el === document.documentElement) el = document.body;
+        if (!el || !el.getBoundingClientRect) return void 0;
+        const tag = el.tagName.toLowerCase();
+        const role = el.getAttribute("role");
+        const id = el.id && el.id.length <= PLACE_ID_MAX ? el.id : el === document.body ? "body" : selectorFor(el);
+        const words = el.getAttribute("aria-label") || el.getAttribute("alt") || (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.getAttribute("placeholder") || el.name : "") || (el === document.body ? "" : el.textContent) || el.getAttribute("title") || "";
+        const label = cutText(words, PLACE_LABEL_MAX);
+        const r = shownRect(el);
+        const sx = window.scrollX;
+        const sy = window.scrollY;
+        const at = {};
+        const file = pageFile();
+        if (file) at.file = file.slice(0, 200);
+        const view = location.hash.slice(1);
+        if (/^[A-Za-z0-9._~-]{1,128}$/.test(view) && !view.startsWith("comment-")) at.view = view;
+        return {
+          target: {
+            id,
+            kind: cutText(role || KIND_OF[tag] || tag, 32),
+            ...label ? { label } : {},
+            bounds: [tenth(r.left + sx), tenth(r.top + sy), tenth(r.width), tenth(r.height)]
+          },
+          space: { kind: "page", unit: "px", width: Math.round(document.documentElement.clientWidth || window.innerWidth), ...Object.keys(at).length ? { at } : {} }
+        };
+      } catch {
+        return void 0;
+      }
+    }
+    function anchorElement(anchor) {
+      if (!isRecord(anchor) || typeof anchor.path !== "string") return null;
+      try {
+        return anchor.path ? document.querySelector(anchor.path) : document.body;
+      } catch {
+        return null;
+      }
+    }
+    const elementAt = (p) => p && Number.isFinite(p.x) && Number.isFinite(p.y) ? document.elementFromPoint(p.x, p.y) : null;
+    const placeOfAnchor = (anchor) => {
+      const el = anchorElement(anchor);
+      return el ? placeOf(el) : void 0;
+    };
+    const withPlace = (place) => place ? { place } : {};
     function viewportPoint(at) {
       if (!at) return null;
       if (typeof Element !== "undefined" && at instanceof Element) {
@@ -860,7 +985,7 @@
       const el = fallbackTarget(ev);
       fallbackLeave();
       const anchor = anchorFor(el, ev);
-      call("comments", "compose", { anchor, at: { x: ev.clientX, y: ev.clientY }, label: labelFor(el), click: true }).then((r) => {
+      call("comments", "compose", { anchor, at: { x: ev.clientX, y: ev.clientY }, label: labelFor(el), click: true, ...withPlace(placeOf(el)) }).then((r) => {
         fallbackDraft = r && r.opened ? anchor : null;
         queuePlaced();
       }).catch(() => {
@@ -944,6 +1069,7 @@
           __open_artifacts_comments_moved: true,
           n: d.n,
           anchor: answer.anchor,
+          ...withPlace(placeOf(elementAt({ x: d.x, y: d.y }))),
           ...typeof answer.label === "string" ? { label: answer.label } : {},
           ...typeof answer.detail === "string" ? { detail: answer.detail } : {}
         });
@@ -961,11 +1087,12 @@
         return call("comments", "compose", {
           anchor: el ? anchorFor(el) : { path: "", x: 0.5, y: 0.5 },
           at: r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null,
-          label: el ? labelFor(el) : "the page"
+          label: el ? labelFor(el) : "the page",
+          ...withPlace(placeOf(el))
         });
       },
       anchorFor: (el) => anchorFor(el),
-      create: (o) => call("comments", "create", { anchor: clone(o && o.anchor), text: o && o.text, label: o && o.label }).then((r) => ({ threadId: r.threadId, commentId: r.commentId })),
+      create: (o) => call("comments", "create", { anchor: clone(o && o.anchor), text: o && o.text, label: o && o.label, ...withPlace(placeOfAnchor(o && o.anchor)) }).then((r) => ({ threadId: r.threadId, commentId: r.commentId })),
       reply: (a, b) => {
         const o = typeof a === "object" && a ? a : { threadId: a, text: b };
         return call("comments", "reply", { threadId: o.threadId, text: o.text }).then((r) => ({ threadId: r.threadId, commentId: r.commentId }));
@@ -975,7 +1102,7 @@
       delete: (threadId, commentId) => call("comments", "delete", { threadId, commentId }).then(() => {
       }),
       list: () => call("comments", "list", {}).then((r) => r.threads),
-      sendToAgent: (o) => call("comments", "sendToAgent", clone(o || {})),
+      sendToAgent: (o) => call("comments", "sendToAgent", { ...clone(o || {}), ...withPlace(o && !o.threadId ? placeOfAnchor(o.anchor) : void 0) }),
       canSendToAgent: () => call("comments", "canSendToAgent", {}),
       onSendToAgent: (fn) => {
         sendListeners.add(fn);
@@ -990,7 +1117,9 @@
           // While registered, compose is the viewer's click (the shell turns comment mode on, or closes what is open).
           compose: (anchor, at, opts) => {
             const o = opts || {};
-            return call("comments", "compose", { anchor: clone(anchor), at: viewportPoint(at), label: o.label, detail: o.detail, area: !!o.area, click: true });
+            const point = viewportPoint(at);
+            const el = typeof Element !== "undefined" && at instanceof Element ? at : elementAt(point);
+            return call("comments", "compose", { anchor: clone(anchor), at: point, label: o.label, detail: o.detail, area: !!o.area, click: true, ...withPlace(el ? placeOf(el) : void 0) });
           },
           open: (id, at) => call("comments", "open", { id, at: viewportPoint(at) }),
           // Kept in document points: reported now, and again on every scroll and resize.

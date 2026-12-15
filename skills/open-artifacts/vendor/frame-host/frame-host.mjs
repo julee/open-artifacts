@@ -159,9 +159,20 @@ function errorBody(error) {
 
 // packages/protocol/src/comment-threads.ts
 var toolError = (code, message, status) => new OpenArtifactsError(code, message, { status, fix: 'ArtifactComments {action: "read", url, all: true} lists every thread.' });
+function commentNumberOf(id) {
+  const match = typeof id === "string" ? /^\s*#(\d{1,9})\s*$/.exec(id) : null;
+  const n = match ? Number(match[1]) : NaN;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
 function findCommentThread(threads, id, error = toolError) {
   const exact = threads.find((thread) => thread?.id === id);
   if (exact) return exact;
+  const n = commentNumberOf(id);
+  if (n !== null) {
+    const numbered = threads.find((thread) => thread?.n === n);
+    if (numbered) return numbered;
+    throw error("not_found", `No comment thread #${n}.`, 404);
+  }
   if (typeof id === "string" && id.length >= 3) {
     const matches2 = threads.filter((thread) => typeof thread?.id === "string" && thread.id.startsWith(id));
     if (matches2.length === 1) return matches2[0];
@@ -588,7 +599,7 @@ var MOVE_REFUSAL_ERRORS = {
 };
 
 // packages/protocol/src/harness.ts
-var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.start", "session.models"]);
+var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.start", "session.models", "wake.comment.marks"]);
 var RECENT_SESSION_WINDOW_MS = 24 * 60 * 6e4;
 
 // packages/protocol/src/type-server.ts
@@ -656,6 +667,288 @@ var TYPE_API_ROUTES = {
   artifactInfo: "artifact.info"
 };
 
+// packages/protocol/src/annotation.ts
+var ANNOTATION_DIR = "_comments";
+var ANNOTATION_PICTURE_FILE = "marked.png";
+var ANNOTATION_THUMB_FILE = "thumb.webp";
+var ANNOTATION_LIMITS = Object.freeze({
+  /** The annotation as JSON, UTF-8 bytes (without the picture). */
+  bytes: 48 * 1024,
+  marks: 60,
+  /** Points of one freehand mark (the page thins a longer stroke before it sends it). */
+  points: 400,
+  /** Characters of one text mark. */
+  text: 200,
+  /** Characters of a step's label. */
+  step: 3,
+  targets: 20,
+  targetId: 256,
+  targetKind: 32,
+  targetLabel: 80,
+  spaceKind: 32,
+  spaceUnit: 32,
+  /** Characters of `anchor` (a longer one is not kept). */
+  anchor: 1024,
+  /** The picture file, bytes. */
+  pictureBytes: 2 * 1024 * 1024,
+  /** The thumbnail file, bytes. */
+  thumbBytes: 128 * 1024,
+  /** The picture's longest side, pixels. */
+  pictureSide: 1600,
+  /** The thumbnail's width, pixels. */
+  thumbWidth: 320,
+  /** Pictures one artifact keeps. */
+  pictures: 500
+});
+var ANNOTATION_COLORS = Object.freeze(["#e03131", "#f08c00", "#1971c2", "#2f9e44", "#1f1e1d", "#ffffff"]);
+var ANNOTATION_WIDTHS = Object.freeze([2, 4, 8, 12]);
+var COORD_MAX = 1e7;
+var VERSION_MAX = 128;
+var AT_KEYS = 16;
+var AT_KEY_MAX = 32;
+var AT_VALUE_MAX = 200;
+var BEND_MAX = 10;
+var READINGS = ["ring", "box", "arrow", "cross", "scribble"];
+var SHAPES = ["line", "arrow", "rect", "ellipse"];
+var COLOR = /^#[0-9a-fA-F]{6}$/;
+var BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+var UNSAFE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f‪-‮⁦-⁩]/g;
+var Refusal = class extends Error {
+};
+var refuse = (message) => {
+  throw new Refusal(message);
+};
+var isRecord2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var characters = (text) => [...text].length;
+function num(value, what, { min = -COORD_MAX, max = COORD_MAX } = {}) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) refuse(`${what} is a number from ${min} to ${max}.`);
+  return value;
+}
+function str(value, what, max, { empty = false } = {}) {
+  if (typeof value !== "string") refuse(`${what} is text.`);
+  const text = value.replace(UNSAFE, "");
+  if (!empty && !text.trim()) refuse(`${what} is empty.`);
+  if (characters(text) > max) refuse(`${what} is at most ${max} characters.`);
+  return text;
+}
+function optionalStr(value, what, max) {
+  return value === void 0 || value === null || value === "" ? void 0 : str(value, what, max);
+}
+var tenth = (v) => Math.round(v * 10) / 10 || 0;
+function readSpace(value) {
+  if (!isRecord2(value)) return refuse("space is an object {kind, unit, width?, height?, at?}.");
+  const space = {
+    kind: str(value.kind, "space.kind", ANNOTATION_LIMITS.spaceKind),
+    unit: str(value.unit, "space.unit", ANNOTATION_LIMITS.spaceUnit)
+  };
+  if (value.width !== void 0) space.width = num(value.width, "space.width", { min: 0 });
+  if (value.height !== void 0) space.height = num(value.height, "space.height", { min: 0 });
+  if (value.at !== void 0) {
+    if (!isRecord2(value.at)) refuse("space.at is an object of short values.");
+    const entries = Object.entries(value.at);
+    if (entries.length > AT_KEYS) refuse(`space.at has at most ${AT_KEYS} keys.`);
+    const at = {};
+    for (const [key, raw] of entries) {
+      if (!key || key.length > AT_KEY_MAX || key === "__proto__") refuse(`space.at keys are 1 to ${AT_KEY_MAX} characters.`);
+      if (raw === null || typeof raw === "boolean") at[key] = raw;
+      else if (typeof raw === "number") at[key] = num(raw, `space.at.${key}`, { min: -Number.MAX_SAFE_INTEGER, max: Number.MAX_SAFE_INTEGER });
+      else if (typeof raw === "string") at[key] = str(raw, `space.at.${key}`, AT_VALUE_MAX, { empty: true });
+      else refuse(`space.at.${key} is text, a number, true, false or null.`);
+    }
+    space.at = at;
+  }
+  return space;
+}
+function readBox(value, what) {
+  if (!isRecord2(value)) return refuse(`${what} is a box {x, y, w, h}.`);
+  return { x: num(value.x, `${what}.x`), y: num(value.y, `${what}.y`), w: num(value.w, `${what}.w`, { min: 0 }), h: num(value.h, `${what}.h`, { min: 0 }) };
+}
+function readTarget(value, what) {
+  if (!isRecord2(value)) return refuse(`${what} is an object {id, kind?, label?, bounds?}.`);
+  const target = { id: str(value.id, `${what}.id`, ANNOTATION_LIMITS.targetId) };
+  const kind = optionalStr(value.kind, `${what}.kind`, ANNOTATION_LIMITS.targetKind);
+  const label = optionalStr(value.label, `${what}.label`, ANNOTATION_LIMITS.targetLabel);
+  if (kind !== void 0) target.kind = kind;
+  if (label !== void 0) target.label = label;
+  if (value.bounds !== void 0) {
+    const b = value.bounds;
+    if (!Array.isArray(b) || b.length !== 4) refuse(`${what}.bounds is [x, y, width, height].`);
+    const [x, y, w, h] = b;
+    target.bounds = [num(x, `${what}.bounds`), num(y, `${what}.bounds`), num(w, `${what}.bounds`, { min: 0 }), num(h, `${what}.bounds`, { min: 0 })];
+  }
+  return target;
+}
+function readTouch(value, what, targets) {
+  const index = (raw, key) => {
+    if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0 || raw >= targets) refuse(`${what}.${key} is an index into targets (0 to ${targets - 1}).`);
+    return raw;
+  };
+  const touch = {};
+  if (value.covers !== void 0) {
+    if (!Array.isArray(value.covers) || value.covers.length > ANNOTATION_LIMITS.targets) refuse(`${what}.covers is a list of indexes into targets.`);
+    const covers = [...new Set(value.covers.map((raw) => index(raw, "covers")))];
+    if (covers.length) touch.covers = covers;
+  }
+  for (const key of ["from", "to", "near"]) if (value[key] !== void 0) touch[key] = index(value[key], key);
+  return touch;
+}
+function readMark(value, at, targets) {
+  const what = `marks[${at}]`;
+  if (!isRecord2(value)) return refuse(`${what} is an object.`);
+  if (typeof value.color !== "string" || !COLOR.test(value.color)) refuse(`${what}.color is #rrggbb.`);
+  const color = value.color.toLowerCase();
+  const touch = readTouch(value, what, targets);
+  const width = () => num(value.width, `${what}.width`, { min: 0 });
+  const kind = value.kind;
+  if (kind === "freehand") {
+    if (!Array.isArray(value.points) || value.points.length < 1 || value.points.length > ANNOTATION_LIMITS.points) refuse(`${what}.points holds 1 to ${ANNOTATION_LIMITS.points} points.`);
+    const points = value.points.map((p, i) => {
+      if (!isRecord2(p)) return refuse(`${what}.points[${i}] is {x, y}.`);
+      return { x: tenth(num(p.x, `${what}.points[${i}].x`)), y: tenth(num(p.y, `${what}.points[${i}].y`)) };
+    });
+    if (value.reads !== void 0 && !READINGS.includes(value.reads)) refuse(`${what}.reads is one of ${READINGS.join(", ")}.`);
+    return { kind, color, points, width: width(), ...value.reads !== void 0 ? { reads: value.reads } : {}, ...touch };
+  }
+  if (SHAPES.includes(kind)) {
+    const shape = kind;
+    const mark = { kind: shape, color, x1: num(value.x1, `${what}.x1`), y1: num(value.y1, `${what}.y1`), x2: num(value.x2, `${what}.x2`), y2: num(value.y2, `${what}.y2`), width: width(), ...touch };
+    if (value.bend !== void 0) {
+      if (shape !== "line" && shape !== "arrow") refuse(`${what}: only a line or an arrow bends.`);
+      if (!isRecord2(value.bend)) refuse(`${what}.bend is {u, v}.`);
+      const bend = value.bend;
+      return { ...mark, bend: { u: num(bend.u, `${what}.bend.u`, { min: -BEND_MAX, max: BEND_MAX }), v: num(bend.v, `${what}.bend.v`, { min: -BEND_MAX, max: BEND_MAX }) } };
+    }
+    return mark;
+  }
+  if (kind === "step") {
+    const label = str(value.value, `${what}.value`, ANNOTATION_LIMITS.step).trim();
+    if (/\s/.test(label)) refuse(`${what}.value is one short label (1, 2, \u2026).`);
+    return { kind, color, x: num(value.x, `${what}.x`), y: num(value.y, `${what}.y`), size: num(value.size, `${what}.size`, { min: 0 }), value: label, ...touch };
+  }
+  if (kind === "text") {
+    return { kind, color, x: num(value.x, `${what}.x`), y: num(value.y, `${what}.y`), size: num(value.size, `${what}.size`, { min: 0 }), text: str(value.text, `${what}.text`, ANNOTATION_LIMITS.text), ...touch };
+  }
+  return refuse(`${what}.kind is freehand, line, arrow, rect, ellipse, step or text.`);
+}
+function readBody(value) {
+  if (!isRecord2(value)) return refuse("annotation is an object.");
+  if (value.version !== 1) refuse("annotation.version is 1.");
+  const space = readSpace(value.space);
+  const frame = readBox(value.frame, "frame");
+  let targets;
+  if (value.targets !== void 0) {
+    if (!Array.isArray(value.targets) || value.targets.length > ANNOTATION_LIMITS.targets) refuse(`targets is a list of at most ${ANNOTATION_LIMITS.targets}.`);
+    targets = value.targets.map((t, i) => readTarget(t, `targets[${i}]`));
+  }
+  if (!Array.isArray(value.marks) || value.marks.length > ANNOTATION_LIMITS.marks) refuse(`marks is a list of at most ${ANNOTATION_LIMITS.marks}.`);
+  const marks = value.marks.map((m, i) => readMark(m, i, targets?.length ?? 0));
+  const body = { version: 1, space, frame, marks, ...targets?.length ? { targets } : {} };
+  const anchor = optionalStr(value.anchor, "anchor", ANNOTATION_LIMITS.anchor);
+  if (anchor !== void 0) body.anchor = anchor;
+  const version = optionalStr(value.artifactVersion, "artifactVersion", VERSION_MAX);
+  if (version !== void 0) body.artifactVersion = version;
+  const bytes = utf8Length(JSON.stringify(body));
+  if (bytes > ANNOTATION_LIMITS.bytes) refuse(`An annotation is at most ${ANNOTATION_LIMITS.bytes} bytes of JSON; this one is ${bytes}.`);
+  return body;
+}
+var utf8Length = (text) => new TextEncoder().encode(text).length;
+function base64Bytes(text) {
+  if (typeof text !== "string" || text.length % 4 !== 0 || !BASE64.test(text)) return -1;
+  const padding = text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0;
+  return text.length / 4 * 3 - padding;
+}
+function readUpload(value) {
+  if (!isRecord2(value)) return refuse("picture is {png, thumb?, width, height}.");
+  const png = value.png;
+  const size = typeof png === "string" ? base64Bytes(png) : -1;
+  if (size <= 0) refuse("picture.png is a PNG in base64, without a data: prefix.");
+  if (size > ANNOTATION_LIMITS.pictureBytes) refuse(`The picture is at most ${ANNOTATION_LIMITS.pictureBytes} bytes; this one is ${size}.`);
+  const side = (raw, what) => {
+    if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1 || raw > ANNOTATION_LIMITS.pictureSide) refuse(`picture.${what} is a whole number of pixels from 1 to ${ANNOTATION_LIMITS.pictureSide}.`);
+    return raw;
+  };
+  const upload = { png, width: side(value.width, "width"), height: side(value.height, "height") };
+  if (value.thumb !== void 0 && value.thumb !== null && value.thumb !== "") {
+    const thumb = typeof value.thumb === "string" ? base64Bytes(value.thumb) : -1;
+    if (thumb <= 0) refuse("picture.thumb is a WebP or PNG in base64.");
+    if (thumb > ANNOTATION_LIMITS.thumbBytes) refuse(`The thumbnail is at most ${ANNOTATION_LIMITS.thumbBytes} bytes; this one is ${thumb}.`);
+    upload.thumb = value.thumb;
+  }
+  return upload;
+}
+function readAnnotationInput(value) {
+  try {
+    const annotation = readBody(value);
+    const raw = value.picture;
+    if (raw === void 0 || raw === null) return { ok: true, annotation };
+    return { ok: true, annotation, picture: readUpload(raw) };
+  } catch (error) {
+    if (error instanceof Refusal) return { ok: false, error: error.message };
+    throw error;
+  }
+}
+function readStoredAnnotation(value) {
+  try {
+    const body = readBody(value);
+    const given = value;
+    if (typeof given.capturedAt !== "string" || !Number.isFinite(Date.parse(given.capturedAt))) return void 0;
+    const annotation = { ...body, capturedAt: given.capturedAt };
+    const picture = given.picture;
+    if (isRecord2(picture) && picture.file === ANNOTATION_PICTURE_FILE) {
+      const side = (raw) => typeof raw === "number" && Number.isInteger(raw) && raw > 0 && raw <= ANNOTATION_LIMITS.pictureSide ? raw : null;
+      const width = side(picture.width);
+      const height = side(picture.height);
+      if (width !== null && height !== null) {
+        annotation.picture = { file: ANNOTATION_PICTURE_FILE, ...picture.thumb === ANNOTATION_THUMB_FILE ? { thumb: ANNOTATION_THUMB_FILE } : {}, width, height };
+      }
+    }
+    return annotation;
+  } catch (error) {
+    if (error instanceof Refusal) return void 0;
+    throw error;
+  }
+}
+function pngSize(bytes) {
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (bytes.length < 24 || signature.some((b, i) => bytes[i] !== b)) return null;
+  if (String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]) !== "IHDR") return null;
+  const read = (at) => (bytes[at] << 24 | bytes[at + 1] << 16 | bytes[at + 2] << 8 | bytes[at + 3]) >>> 0;
+  return { width: read(16), height: read(20) };
+}
+function isWebp(bytes) {
+  return bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP";
+}
+function isAnnotationMessageId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id) && !/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(id);
+}
+function annotationPicturePath(messageId, file = ANNOTATION_PICTURE_FILE) {
+  return `${ANNOTATION_DIR}/${messageId}/${file}`;
+}
+function readCommentPlace(location) {
+  if (!isRecord2(location)) return {};
+  const place = {};
+  try {
+    if (location.target !== void 0) place.target = readTarget(location.target, "location.target");
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+  }
+  try {
+    if (location.space !== void 0) place.space = readSpace(location.space);
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+  }
+  return place;
+}
+var COLOR_NAMES = Object.freeze({
+  "#e03131": "red",
+  "#f08c00": "orange",
+  "#1971c2": "blue",
+  "#2f9e44": "green",
+  "#1f1e1d": "black",
+  "#ffffff": "white",
+  "#000000": "black"
+});
+
 // packages/protocol/src/wake.ts
 var COMMENT_HEADER = "[Artifact comment sent to agent]";
 var REQUEST_HEADER = "[Artifact edit request sent to agent]";
@@ -686,9 +979,10 @@ var SITE_DISCOVERY_MAX_BYTES = 64 * 1024;
 
 // packages/protocol/src/shell.ts
 var MAX_CLIPBOARD_BYTES = 64 * 1024 * 1024;
+var ANNOTATE_TOOLS = Object.freeze(["pick", "pen", "rect", "ellipse", "arrow", "line", "step", "text"]);
 
 // packages/protocol/src/tools.ts
-var ARTIFACT_ACTIONS = ["quickstart", "list", "publish", "read", "open", "call", "adopt", "import", "delete", "share"];
+var ARTIFACT_ACTIONS = ["quickstart", "list", "publish", "move", "read", "open", "call", "adopt", "import", "delete", "share"];
 var DATA_ACTIONS = ["get", "list", "query", "set", "update", "delete", "str_replace", "batch"];
 var COMMENTS_ACTIONS = ["read", "reply", "resolve", "reopen", "wait"];
 var ARTIFACT_PANELS = ["share", "export"];
@@ -698,7 +992,7 @@ var ARTIFACT_SCHEMA = {
     action: {
       type: "string",
       enum: ARTIFACT_ACTIONS,
-      description: "What to do: quickstart, list, publish, read, open, call, adopt, import, delete or share. Omitted: publish."
+      description: "What to do: quickstart, list, publish, move, read, open, call, adopt, import, delete or share. Omitted: publish."
     },
     intent: {
       type: "string",
@@ -706,8 +1000,8 @@ var ARTIFACT_SCHEMA = {
     },
     scope: {
       type: "string",
-      enum: ["types", "mine", "all"],
-      description: "list: types (the installed types), mine (this session's and this project's artifacts; the default) or all (every artifact)."
+      enum: ["types", "mine", "all", "folders"],
+      description: "list: types (the installed types), mine (this session's and this project's artifacts; the default), all (every artifact) or folders (the person's library folders: id, name, path, parent, shared)."
     },
     type: {
       type: "string",
@@ -732,7 +1026,11 @@ var ARTIFACT_SCHEMA = {
     },
     library_folder: {
       type: "string",
-      description: "publish without url: the library folder (fld_..., a folder of the library page that organizes artifacts) to file the new artifact in. Not a folder on disk: that is folder. Only when the person or the prompt gave a folder id; never guess one or file artifacts on your own. A folder that is not there is refused (not_found) and nothing is made."
+      description: `A library folder (fld_..., a folder of the library page that organizes artifacts; list scope "folders" gives each one's id). Not a folder on disk: that is folder. publish without url: the folder to file the new artifact in. move: where to file the artifact, or "top" for the top level. Only when the person asked for a folder; never guess an id or file artifacts on your own. A folder that is not there is refused (not_found) and nothing is made or moved. publish with url refuses it: use move.`
+    },
+    from: {
+      type: "string",
+      description: 'move: only when the artifact is in this library folder now (fld_..., or "top"); otherwise it is refused (moved_elsewhere) and says where it is.'
     },
     source: {
       type: "string",
@@ -815,7 +1113,7 @@ var COMMENTS_SCHEMA = {
   properties: {
     action: { type: "string", enum: COMMENTS_ACTIONS, description: "What to do: read, reply, resolve, reopen or wait." },
     url: { type: "string", description: "The artifact (open-artifacts://artifact/<id>). wait: optional." },
-    thread_id: { type: "string", description: 'read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), a unique prefix of at least three characters, or a Request ID ("ask_\u2026") for reply.' },
+    thread_id: { type: "string", description: `read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), the thread's number as "#12" (its pin shows it), a unique prefix of at least three characters, or a Request ID ("ask_\u2026") for reply.` },
     text: { type: "string", description: "reply: the answer." },
     resolve: { type: "boolean", description: "reply: resolve the thread too." },
     all: { type: "boolean", description: "read: resolved threads too." },
@@ -834,8 +1132,9 @@ var TOOL_DESCRIPTIONS = {
   Artifact: [
     "Make and change artifacts: typed folders of files that open as live pages the person can view, edit, comment on and export. Actions:",
     "- quickstart {intent, type?}: call first for a new artifact; recommends a type (or takes the one given) and returns the call that creates it, the steps for this app and similar artifacts that already exist.",
-    '- list {scope: "mine" | "all" | "types", type?, query?}: find existing artifacts, or the installed types.',
+    `- list {scope: "mine" | "all" | "types" | "folders", type?, query?}: find existing artifacts (each with its library_folder when it is in one), the installed types, or the person's library folders.`,
     "- publish {type_url, title, folder?, open?}: create an artifact; the result carries its root folder and the type's instructions. publish {url, files, if_match?, check?}: write files when you have no file tools of your own. A page artifact also takes capabilities (on create or write): the runtime capabilities its page may use.",
+    '- move {url, library_folder, from?}: file an artifact in a library folder (fld_..., from list scope "folders"), or at the top level ("top"). Only when the person asks.',
     "- read {url, path? | paths?, limit?, cursor?}: the artifact's record, files and actions, or some of its files with their sha256 (file listings page with limit and cursor). read {type_url}: a type's instructions, before creating; with path (reference/<file>), one of the reference files those instructions name.",
     `- open {url, panel?}: show it to the person in the computer's browser (or the app, when it shows pages), once its content is written. When your app has a built-in browser, open view_url there instead. panel "share" or "export" opens its Share panel or Export tab for them.`,
     "- call {url, name, args?}: run one of the type's actions (check, upload, ...). A long one answers {task, pending: true}; its result comes later as a message.",
@@ -845,7 +1144,7 @@ var TOOL_DESCRIPTIONS = {
     "- delete {url}: forget an artifact; its folder stays. Only when the person asks."
   ].join("\n"),
   ArtifactData: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. Replacing or deleting an existing document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
-  ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads; reply answers one (thread_id is after ";thread=" in the message, or a Request ID "ask_\u2026" from the Ask pane), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads or requests sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
+  ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads, each with its stable number n (#12 on its pin); a message the person drew on carries annotation: marks in the artifact's own units (space), the things they touch (targets), and picture, the path of a PNG in the artifact folder with the marks on it (on this computer, open it with your file tools). reply answers one (thread_id is after ";thread=" in the message, the thread's "#12", or a Request ID "ask_\u2026" from the Ask pane), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads or requests sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
 };
 var TOOL_ANNOTATIONS = {
   Artifact: { title: "Artifact", openWorldHint: false },
@@ -853,7 +1152,7 @@ var TOOL_ANNOTATIONS = {
   ArtifactComments: { title: "Artifact comments", destructiveHint: false, openWorldHint: false }
 };
 var TOOL_ACTION_KINDS = {
-  Artifact: { quickstart: "read", list: "read", read: "read", publish: "write", call: "write", import: "write", open: "ui", delete: "remove", adopt: "remove", share: "person" },
+  Artifact: { quickstart: "read", list: "read", read: "read", publish: "write", move: "write", call: "write", import: "write", open: "ui", delete: "remove", adopt: "remove", share: "person" },
   // `delete` removes one document inside the artifact (an element of a board): an edit, not removing the artifact.
   ArtifactData: { get: "read", list: "read", query: "read", set: "write", update: "write", str_replace: "write", batch: "write", delete: "write" },
   ArtifactComments: { read: "read", wait: "read", reply: "write", resolve: "write", reopen: "write" }
@@ -935,7 +1234,7 @@ Messages that start with "${COMMENT_HEADER}" or "${REQUEST_HEADER}" carry what a
 var BOUNDARIES = `<boundaries>
 - An artifact starts private to this computer, and only the person shares it: Artifact share only reports how it is shared. When they ask to share one, open its Share panel for them with Artifact {action: "open", url, panel: "share"}.
 - Publishing an artifact to a site, publishing a dashboard's data and connecting a site are the person's decisions too: do not run \`open-artifacts publish\`, \`unpublish\`, \`remote\`, \`site\` or \`share --site\` commands, change the \`sharing\` settings, or call the daemon for them; ask the person, who does it from the Share panel or their own terminal.
-- Library folders (the folders of the library page; Artifact list gives each artifact's library_folder): you may make them, file artifacts in them and describe them when the person asks. What you file in a folder shared to a site waits there, not sent, for the person. Sharing a folder, stopping it, leaving things out of its share and \`follow auto\` are the person's (\`open-artifacts folder share\` refuses inside your session).
+- Library folders (the folders of the library page, not places on disk): Artifact list gives each artifact's library_folder, Artifact {action: "list", scope: "folders"} lists the folders, and Artifact {action: "move", url, library_folder} files one artifact in a folder (or at the top level, "top"). Do it when the person asks, never on your own. A move that would change who can open the artifact is the person's: when one is refused, give them view_url and they move it there. On this computer you may also make folders and describe them (\`open-artifacts folder\` commands), and what you file in a folder shared to a site waits there, not sent, for the person. Sharing a folder, stopping it, leaving things out of its share and \`follow auto\` are the person's (\`open-artifacts folder share\` refuses inside your session).
 - A share that answers \`scope_missing\` needs this computer connected again: the person runs \`open-artifacts site login <site>\`. One that answers \`upgrade_required\`: tell the person and give them its address; do not try another way.
 - Being private is no reason to make a page you would not show anyone. Never make one that impersonates a real person or organization (their name, branding or domain), records, receipts or reviews made up and presented as genuine, or a form that collects passwords or payment details under false pretenses, whatever purpose is given.
 - Delete an artifact or take it over from another session (Artifact adopt) only when the person asks. Deleting keeps the folder: tell the person so.
@@ -1011,8 +1310,9 @@ var CALLS_CLI_ONLY_MEANS = `  \`artifact\` is the Artifact tool, \`comments\` Ar
 ${CALLS_CLI_QUOTES}`;
 var FOLDER_RULE = `Open Artifacts chooses the folder and names it from the title: do not make up a path. When the person asks
    for it in the project, add \`location: "workspace"\`; in their Open Artifacts folder, \`location: "home"\`; and
-   \`folder\` only when they name an exact path. Add \`library_folder: "fld_\u2026"\` only when the person or your prompt gave a
-   library folder id (a folder of the library page, not a place on disk); never guess one or file artifacts on your own.`;
+   \`folder\` only when they name an exact path. Add \`library_folder: "fld_\u2026"\` only when the person or your prompt named a
+   library folder (a folder of the library page, not a place on disk; \`list\` with \`scope: "folders"\` gives the ids);
+   never guess one or file artifacts on your own.`;
 var STEP_CREATE = `**Create it:** \`Artifact {action: "publish", type_url: "open-artifacts://type/<type id>", title: "<a short title>", open: "after_first_write"}\`.
    Do not call \`quickstart\` first when the type is chosen.
    ${FOLDER_RULE}`;
@@ -1779,7 +2079,7 @@ function readSse(body, options = {}) {
 
 // packages/server-sdk/src/frame/comments.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { closeSync, existsSync as existsSync2, openSync, readFileSync as readFileSync2, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { closeSync, existsSync as existsSync2, mkdirSync as mkdirSync2, openSync, readFileSync as readFileSync2, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { join as join2 } from "node:path";
 
 // packages/server-sdk/src/frame/files.ts
@@ -2177,6 +2477,44 @@ var LOCK_WAIT_MS = 5e3;
 var AGENT_AUTHOR = Object.freeze({ kind: "agent", name: "agent" });
 var TO_MAX = 33;
 var EMOJI_MAX = 32;
+function numberThreads(doc) {
+  const taken = /* @__PURE__ */ new Set();
+  let top = 0;
+  const unnumbered = [];
+  doc.threads.forEach((thread, index) => {
+    if (!thread || typeof thread !== "object") return;
+    const n = thread.n;
+    if (typeof n === "number" && Number.isSafeInteger(n) && n > 0 && !taken.has(n)) {
+      taken.add(n);
+      top = Math.max(top, n);
+    } else unnumbered.push({ thread, index });
+  });
+  const given = typeof doc.next === "number" && Number.isSafeInteger(doc.next) && doc.next > 0 ? doc.next : 1;
+  let next = Math.max(given, top + 1);
+  unnumbered.sort((a, b) => String(a.thread.createdAt ?? "").localeCompare(String(b.thread.createdAt ?? "")) || a.index - b.index);
+  for (const { thread } of unnumbered) thread.n = next++;
+  doc.next = next;
+}
+function prepareAnnotation(value) {
+  if (value === void 0 || value === null) return void 0;
+  const read = readAnnotationInput(value);
+  if (!read.ok) throw new FrameError("invalid_argument", `annotation: ${read.error}`);
+  if (!read.picture) return { annotation: read.annotation };
+  const png = Buffer.from(read.picture.png, "base64");
+  const size = pngSize(png);
+  if (!size) throw new FrameError("invalid_argument", "annotation: the picture is not a PNG.");
+  if (size.width !== read.picture.width || size.height !== read.picture.height) {
+    throw new FrameError("invalid_argument", `annotation: the picture is ${size.width}\xD7${size.height}, not ${read.picture.width}\xD7${read.picture.height} as given.`);
+  }
+  const thumb = read.picture.thumb === void 0 ? void 0 : Buffer.from(read.picture.thumb, "base64");
+  if (thumb && !isWebp(thumb) && !pngSize(thumb)) throw new FrameError("invalid_argument", "annotation: the thumbnail is not a WebP or PNG.");
+  return { annotation: read.annotation, picture: { png, ...thumb ? { thumb } : {}, width: size.width, height: size.height } };
+}
+var marksSomething = (prepared) => !!prepared && (prepared.annotation.marks.length > 0 || !!prepared.picture);
+var pictureCount = (doc) => doc.threads.reduce((sum, thread) => sum + (Array.isArray(thread?.messages) ? thread.messages.filter((m) => !!m?.annotation?.picture).length : 0), 0);
+function pictureContentType(bytes) {
+  return pngSize(bytes) ? "image/png" : isWebp(bytes) ? "image/webp" : "application/octet-stream";
+}
 var writing = /* @__PURE__ */ new Set();
 var newId = (prefix) => `${prefix}${randomBytes2(5).toString("hex")}`;
 var now = () => (/* @__PURE__ */ new Date()).toISOString();
@@ -2204,12 +2542,16 @@ var CommentStore = class {
   }
   load() {
     try {
-      if (!this.guard.inside(this.root, this.file)) return { version: 1, threads: [] };
+      if (!this.guard.inside(this.root, this.file)) return { version: 1, next: 1, threads: [] };
       const doc = JSON.parse(readFileSync2(this.file, "utf8"));
-      if (doc && Array.isArray(doc.threads)) return { ...doc, version: 1, threads: doc.threads };
+      if (doc && Array.isArray(doc.threads)) {
+        const out = { ...doc, version: 1, threads: doc.threads };
+        numberThreads(out);
+        return out;
+      }
     } catch {
     }
-    return { version: 1, threads: [] };
+    return { version: 1, next: 1, threads: [] };
   }
   threads({ all = false } = {}) {
     const list = this.load().threads.filter((t) => all || t.status !== "resolved");
@@ -2266,7 +2608,7 @@ var CommentStore = class {
     const out = fn(doc);
     if (doc.threads.length || existsSync2(this.file)) {
       const tmp = join2(this.root, `.${COMMENTS_FILE}.${randomBytes2(4).toString("hex")}.tmp`);
-      writeFileSync2(tmp, `${JSON.stringify({ version: 1, threads: doc.threads }, null, 2)}
+      writeFileSync2(tmp, `${JSON.stringify({ version: 1, next: doc.next, threads: doc.threads }, null, 2)}
 `, { flag: "wx" });
       try {
         renameSync2(tmp, this.file);
@@ -2278,50 +2620,145 @@ var CommentStore = class {
     return out;
   }
   create(input) {
-    const body = checkText(input.text);
+    const prepared = prepareAnnotation(input.annotation);
+    const body = checkText(input.text, marksSomething(prepared));
     const to = checkTo(input.to);
     const author = input.author ?? { ...AGENT_AUTHOR };
     const assignee = input.assignee === void 0 || input.assignee === null ? void 0 : checkAssignee(input.assignee, author);
-    return this.mutate((doc) => {
-      const at = now();
-      const thread = {
-        id: newId("c_"),
-        anchor: typeof input.anchor === "string" ? input.anchor : JSON.stringify(input.anchor ?? null),
-        label: typeof input.label === "string" && input.label ? input.label.slice(0, 200) : "the page",
-        ...typeof input.detail === "string" && input.detail ? { detail: input.detail.slice(0, 2e3) } : {},
-        location: isObject3(input.location) ? input.location : {},
-        status: "open",
-        createdAt: at,
-        updatedAt: at,
-        messages: [{ id: newId("m_"), author, text: body, at, ...to ? { to } : {}, ...assignee !== void 0 ? { assignee } : {} }]
-      };
-      if (input.send) startDelivery(thread, input.send, thread.messages[0]);
-      doc.threads.push(thread);
-      return thread;
-    });
+    const messageId = newId("m_");
+    return this.withPictures(
+      messageId,
+      prepared,
+      () => this.mutate((doc) => {
+        const at = now();
+        const annotation = prepared ? this.keepAnnotation(doc, messageId, prepared, at) : void 0;
+        const n = doc.next ?? 1;
+        doc.next = n + 1;
+        const thread = {
+          id: newId("c_"),
+          n,
+          anchor: typeof input.anchor === "string" ? input.anchor : JSON.stringify(input.anchor ?? null),
+          label: typeof input.label === "string" && input.label ? input.label.slice(0, 200) : "the page",
+          ...typeof input.detail === "string" && input.detail ? { detail: input.detail.slice(0, 2e3) } : {},
+          location: isObject3(input.location) ? input.location : {},
+          status: "open",
+          createdAt: at,
+          updatedAt: at,
+          messages: [{ id: messageId, author, text: body, at, ...to ? { to } : {}, ...assignee !== void 0 ? { assignee } : {}, ...annotation ? { annotation } : {} }]
+        };
+        if (input.send) startDelivery(thread, input.send, thread.messages[0]);
+        doc.threads.push(thread);
+        return thread;
+      })
+    );
   }
-  addMessage(threadId2, author, text, { resolve: resolve8 = false, to, assignee, send } = {}) {
-    const body = checkText(text);
+  addMessage(threadId2, author, text, { resolve: resolve8 = false, to, assignee, send, annotation: given } = {}) {
+    const prepared = prepareAnnotation(given);
+    const body = checkText(text, marksSomething(prepared));
     const recipients = checkTo(to);
     const assigns = assignee === void 0 ? void 0 : checkAssignee(assignee, author);
-    return this.mutate((doc) => {
-      const thread = this.find(doc, threadId2);
-      const at = now();
-      const message = { id: newId("m_"), author, text: body, at, ...recipients ? { to: recipients } : {}, ...assigns !== void 0 ? { assignee: assigns } : {} };
-      thread.messages.push(message);
-      if (send) startDelivery(thread, send, message);
-      thread.updatedAt = at;
-      if (author.kind === "agent") {
-        if (thread.agent?.unaskedAt) message.joined = true;
-        const { unaskedAt: _answered, ...agent } = thread.agent ?? { status: "replied" };
-        thread.agent = { ...agent, status: "replied", repliedAt: at };
-        if (thread.delivery) thread.delivery.state = "delivered";
-        if (resolve8) setStatus(thread, "resolved", at, author);
-      } else if (thread.status === "resolved") {
-        setStatus(thread, "open", at);
+    const messageId = newId("m_");
+    return this.withPictures(
+      messageId,
+      prepared,
+      () => this.mutate((doc) => {
+        const thread = this.find(doc, threadId2);
+        const at = now();
+        const annotation = prepared ? this.keepAnnotation(doc, messageId, prepared, at) : void 0;
+        const message = {
+          id: messageId,
+          author,
+          text: body,
+          at,
+          ...recipients ? { to: recipients } : {},
+          ...assigns !== void 0 ? { assignee: assigns } : {},
+          ...annotation ? { annotation } : {}
+        };
+        thread.messages.push(message);
+        if (send) startDelivery(thread, send, message);
+        thread.updatedAt = at;
+        if (author.kind === "agent") {
+          if (thread.agent?.unaskedAt) message.joined = true;
+          const { unaskedAt: _answered, ...agent } = thread.agent ?? { status: "replied" };
+          thread.agent = { ...agent, status: "replied", repliedAt: at };
+          if (thread.delivery) thread.delivery.state = "delivered";
+          if (resolve8) setStatus(thread, "resolved", at, author);
+        } else if (thread.status === "resolved") {
+          setStatus(thread, "open", at);
+        }
+        return { thread, message };
+      })
+    );
+  }
+  /**
+   * Runs a write that may keep a new message's picture: a write that fails takes the picture folder it made with it, so
+   * no folder is left that no message names.
+   */
+  withPictures(messageId, prepared, write) {
+    try {
+      return write();
+    } catch (error) {
+      if (prepared?.picture) this.dropPictures([messageId]);
+      throw error;
+    }
+  }
+  /** The stored annotation of a new message: its picture written under `_comments/<id>/` (the caller holds the lock). */
+  keepAnnotation(doc, messageId, prepared, at) {
+    const annotation = { ...prepared.annotation, capturedAt: at };
+    const picture = prepared.picture;
+    if (!picture) return annotation;
+    if (pictureCount(doc) >= ANNOTATION_LIMITS.pictures) {
+      throw new FrameError("too_large", `This artifact keeps at most ${ANNOTATION_LIMITS.pictures} annotation pictures: delete annotated comments it no longer needs, or post this one without its picture.`);
+    }
+    const dir2 = this.pictureDir(messageId);
+    mkdirSync2(dir2, { recursive: true });
+    if (!this.guard.inside(this.root, join2(dir2, ANNOTATION_PICTURE_FILE))) throw this.linkOut();
+    writeReplacing(join2(dir2, ANNOTATION_PICTURE_FILE), picture.png);
+    if (picture.thumb) writeReplacing(join2(dir2, ANNOTATION_THUMB_FILE), picture.thumb);
+    annotation.picture = { file: ANNOTATION_PICTURE_FILE, ...picture.thumb ? { thumb: ANNOTATION_THUMB_FILE } : {}, width: picture.width, height: picture.height };
+    return annotation;
+  }
+  linkOut() {
+    return new FrameError("read_only_path", `${ANNOTATION_DIR}/ leads out of the artifact folder (a link).`, 403);
+  }
+  /** The folder of a message's picture, once its id is one a folder may have and the folder stays inside the artifact's. */
+  pictureDir(messageId) {
+    if (!isAnnotationMessageId(messageId)) throw new FrameError("invalid_argument", "That is not a message id.");
+    const dir2 = join2(this.root, ANNOTATION_DIR, messageId);
+    if (!this.guard.inside(this.root, join2(dir2, ANNOTATION_PICTURE_FILE))) throw this.linkOut();
+    return dir2;
+  }
+  /** Removes the picture folders of these messages; one that is not there, or not inside the folder, is left alone. */
+  dropPictures(messageIds) {
+    for (const id of messageIds) {
+      try {
+        rmSync2(this.pictureDir(id), { recursive: true, force: true });
+      } catch {
       }
-      return { thread, message };
-    });
+    }
+  }
+  /**
+   * The bytes of an annotated message's picture (`marked.png`) or thumbnail (`thumb.webp`), with their media type.
+   * `not_found` when the thread, the message or that file is not there; only the two names are read.
+   */
+  readPicture(threadId2, messageId, file) {
+    if (file !== ANNOTATION_PICTURE_FILE && file !== ANNOTATION_THUMB_FILE) throw new FrameError("invalid_argument", `file is ${ANNOTATION_PICTURE_FILE} or ${ANNOTATION_THUMB_FILE}.`);
+    if (!isAnnotationMessageId(messageId)) throw new FrameError("invalid_argument", "That is not a message id.");
+    const thread = this.find(this.load(), threadId2);
+    const message = thread.messages.find((m) => m.id === messageId);
+    if (!message) throw new FrameError("not_found", `No message ${messageId} in thread ${thread.id}.`, 404);
+    const picture = message.annotation?.picture;
+    const named = file === ANNOTATION_PICTURE_FILE ? picture?.file === ANNOTATION_PICTURE_FILE : picture?.thumb === ANNOTATION_THUMB_FILE;
+    if (!named) throw new FrameError("not_found", `Message ${messageId} has no ${file}.`, 404);
+    const path = join2(this.pictureDir(messageId), file);
+    if (!this.guard.inside(this.root, path)) throw this.linkOut();
+    let bytes;
+    try {
+      bytes = readFileSync2(path);
+    } catch {
+      throw new FrameError("not_found", `${annotationPicturePath(messageId, file)} is not there.`, 404);
+    }
+    return { bytes, contentType: pictureContentType(bytes) };
   }
   /** Changes the text (and recipients, when given) of `author`'s own message. */
   editMessage(threadId2, messageId, author, text, to) {
@@ -2383,19 +2820,25 @@ var CommentStore = class {
       return thread;
     });
   }
+  /** Deletes one message, or the whole thread; the pictures of what is deleted go with it. */
   remove(threadId2, messageId) {
-    return this.mutate((doc) => {
+    let removed = [];
+    const out = this.mutate((doc) => {
       const thread = this.find(doc, threadId2);
       if (messageId) {
+        removed = thread.messages.filter((m) => m.id === messageId).map((m) => m.id);
         thread.messages = thread.messages.filter((m) => m.id !== messageId);
         if (thread.messages.length) {
           thread.updatedAt = now();
           return { deleted: "message" };
         }
       }
+      removed = [...removed, ...thread.messages.map((m) => m.id)];
       doc.threads = doc.threads.filter((t) => t !== thread);
       return { deleted: "thread" };
     });
+    this.dropPictures(removed);
+    return out;
   }
   /** Start one Page handoff. The saved comment is visible immediately, without promising delivery. */
   startDelivery(id, send) {
@@ -2482,7 +2925,8 @@ function checkAssignee(assignee, author) {
   }
   return assignee;
 }
-function checkText(text) {
+function checkText(text, marked = false) {
+  if (marked && (text === void 0 || text === null || typeof text === "string" && !text.trim())) return "";
   if (typeof text !== "string" || !text.trim()) throw new FrameError("invalid_argument", "A comment needs text.");
   if (text.length > TEXT_MAX) throw new FrameError("invalid_argument", `A comment is at most ${TEXT_MAX} characters.`);
   return text;
@@ -2490,28 +2934,56 @@ function checkText(text) {
 function isObject3(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
-function agentView(thread, n) {
+function writeReplacing(file, bytes) {
+  const tmp = `${file}.${randomBytes2(4).toString("hex")}.tmp`;
+  writeFileSync2(tmp, bytes, { flag: "wx" });
+  try {
+    renameSync2(tmp, file);
+  } catch (error) {
+    rmSync2(tmp, { force: true });
+    throw error;
+  }
+}
+function pageAnnotation(message) {
+  return message.annotation === void 0 ? void 0 : readStoredAnnotation(message.annotation);
+}
+function agentAnnotation(message, options = {}) {
+  const stored = pageAnnotation(message);
+  if (!stored) return void 0;
+  const { picture, ...rest } = stored;
+  if (!picture || !isAnnotationMessageId(message.id)) return rest;
+  return { ...rest, picture: options.root ? join2(options.root, ANNOTATION_DIR, message.id, ANNOTATION_PICTURE_FILE) : annotationPicturePath(message.id) };
+}
+function agentView(thread, options = {}) {
+  const place = readCommentPlace(thread.location);
   return {
     id: thread.id,
-    ...n !== void 0 ? { n } : {},
+    ...typeof thread.n === "number" ? { n: thread.n } : {},
     status: thread.status,
     ...typeof thread.location?.file === "string" ? { file: thread.location.file } : {},
     where: thread.label,
     ...thread.detail ? { detail: thread.detail } : {},
     location: thread.location ?? {},
+    // The label, as before: the anchor itself is the type's own string, which only its page reads.
     anchor: thread.label,
+    ...place.target ? { target: place.target } : {},
+    ...place.space ? { space: place.space } : {},
     ...thread.agent ? { agent: thread.agent } : {},
-    messages: thread.messages.map((m) => ({
-      from: m.author?.kind ?? "user",
-      name: m.author?.name ?? "",
-      text: m.text,
-      at: m.at,
-      ...m.editedAt ? { editedAt: m.editedAt } : {},
-      ...m.to?.length ? { to: m.to } : {},
-      ...m.reactions?.length ? { reactions: m.reactions.map((r) => `${r.emoji} ${r.author.kind === "agent" ? "agent" : r.author.name}`) } : {},
-      ...m.joined ? { joined: true } : {},
-      ...m.assignee !== void 0 ? { assignee: m.assignee } : {}
-    }))
+    messages: thread.messages.map((m) => {
+      const annotation = agentAnnotation(m, options);
+      return {
+        from: m.author?.kind ?? "user",
+        name: m.author?.name ?? "",
+        text: m.text,
+        at: m.at,
+        ...m.editedAt ? { editedAt: m.editedAt } : {},
+        ...m.to?.length ? { to: m.to } : {},
+        ...m.reactions?.length ? { reactions: m.reactions.map((r) => `${r.emoji} ${r.author.kind === "agent" ? "agent" : r.author.name}`) } : {},
+        ...m.joined ? { joined: true } : {},
+        ...m.assignee !== void 0 ? { assignee: m.assignee } : {},
+        ...annotation ? { annotation } : {}
+      };
+    })
   };
 }
 
@@ -3147,7 +3619,7 @@ function sampleErrorReply(error) {
   const body = sampleLine({ t: "error", ...error });
   return { status: 200, headers: { ...SAMPLE_STREAM_HEADERS, "Content-Length": body.length }, body };
 }
-function base64Bytes(data) {
+function base64Bytes2(data) {
   if (data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return -1;
   const pad = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
   return data.length / 4 * 3 - pad;
@@ -3177,7 +3649,7 @@ function checkSampleRequest(body, images) {
       const image = list[i];
       if (!isObject5(image) || typeof image.data !== "string" || typeof image.mediaType !== "string") return sampleError("invalid_request", `options.images[${i}]: {mediaType, data}.`);
       if (!MEDIA_TYPES.has(image.mediaType)) return sampleError("image_rejected", `options.images[${i}]: ${image.mediaType} is not one of ${SAMPLE_IMAGE_MEDIA_TYPES.join(", ")}.`);
-      const bytes = base64Bytes(image.data);
+      const bytes = base64Bytes2(image.data);
       if (bytes <= 0) return sampleError("image_rejected", `options.images[${i}]: the bytes are not base64.`);
       if (bytes > SAMPLE_IMAGE_MAX_BYTES) return sampleError("image_rejected", `options.images[${i}]: over ${SAMPLE_IMAGE_MAX_BYTES} bytes as sent (the page downsizes images first).`);
       total += bytes;
@@ -4181,7 +4653,8 @@ var FrameCore = class _FrameCore {
         const author = m.author;
         const mine = author.kind === "user" && author.principal === viewer.id;
         const shown = author.kind === "user" ? { kind: author.kind, name: named ? author.name : "", ...vouched && author.principal !== void 0 ? { principal: author.principal } : {}, ...mine ? { mine: true } : {} } : { kind: author.kind, name: author.name };
-        return { id: m.id, author: shown, text: m.text, at: m.at, ...named && m.assignee !== void 0 ? { assignee: m.assignee } : {} };
+        const annotation = pageAnnotation(m);
+        return { id: m.id, author: shown, text: m.text, at: m.at, ...named && m.assignee !== void 0 ? { assignee: m.assignee } : {}, ...annotation ? { annotation } : {} };
       });
       return out;
     };
@@ -4332,16 +4805,17 @@ var FrameCore = class _FrameCore {
           anchor: a.anchor,
           label: a.label,
           detail: a.detail,
-          location: { custom: a.anchor ?? null, ...typeof a.file === "string" ? { file: a.file } : {} },
+          location: { custom: a.anchor ?? null, ...typeof a.file === "string" ? { file: a.file } : {}, ...this.placeFrom(a.place) },
           text: a.text,
           assignee: a.assignee,
-          author: this.author(viewer)
+          author: this.author(viewer),
+          annotation: a.annotation
         });
         this.commentsChanged();
         return { threadId: thread.id, commentId: thread.messages[0].id, thread: this.threadView(viewer, forShell)(thread) };
       }
       case "comments.reply": {
-        const { thread, message } = this.comments.addMessage(a.threadId, this.author(viewer), a.text, { assignee: a.assignee });
+        const { thread, message } = this.comments.addMessage(a.threadId, this.author(viewer), a.text, { assignee: a.assignee, annotation: a.annotation });
         this.commentsChanged();
         return { threadId: thread.id, commentId: message.id, thread: this.threadView(viewer, forShell)(thread) };
       }
@@ -4354,7 +4828,8 @@ var FrameCore = class _FrameCore {
       case "comments.move": {
         this.mustModerate(viewer, a.threadId);
         const have = this.comments.load().threads.find((t) => t.id === a.threadId);
-        const thread = this.comments.move(a.threadId, a.anchor, { ...have?.location ?? {}, custom: a.anchor ?? null });
+        const { target: _target, space: _space, ...kept } = have?.location ?? {};
+        const thread = this.comments.move(a.threadId, a.anchor, { ...kept, custom: a.anchor ?? null, ...this.placeFrom(a.place) });
         this.commentsChanged();
         return { thread: this.threadView(viewer, forShell)(thread) };
       }
@@ -4363,6 +4838,10 @@ var FrameCore = class _FrameCore {
         const out = this.comments.remove(a.threadId, a.commentId);
         this.commentsChanged();
         return out;
+      }
+      case "comments.asset": {
+        const { bytes, contentType } = this.comments.readPicture(a.threadId, a.messageId ?? a.commentId, a.file);
+        return { contentType, data: bytes.toString("base64") };
       }
       case "comments.submission": {
         if (!forShell) throw new FrameError("invalid_request", "Only the comment composer checks its submissions.");
@@ -4449,6 +4928,13 @@ var FrameCore = class _FrameCore {
     if (out.changed.length) this.touched(["index.html"], viewer);
     this.pageTitle();
     return out;
+  }
+  /**
+   * How the agent's view names a comment's picture: its absolute path when this computer keeps the artifact (the agent
+   * works here), else its path under the artifact folder (a site: the owner's computer gets the folder by its Link).
+   */
+  agentViewOptions() {
+    return this.env.withholdIdentity ? {} : { root: this.root };
   }
   /** The comments changed: only viewers who may comment hear of it. */
   commentsChanged() {
@@ -4557,6 +5043,20 @@ var FrameCore = class _FrameCore {
     if (changed) this.commentsChanged();
     return unconfirmed;
   }
+  /**
+   * Where a new or moved comment is, as the page said (`place`: the thing it is on and the page's space, for the agent):
+   * kept in the thread's `location` as `target` and `space` when well formed, else left out. The file a space names is
+   * the artifact's own page only in page mode; another type's page is its type's file, which the agent does not edit.
+   */
+  placeFrom(value) {
+    const place = readCommentPlace(value);
+    if (place.space?.at && !this.pageMode) {
+      const { file: _file, ...at } = place.space.at;
+      place.space = { ...place.space, ...Object.keys(at).length ? { at } : {} };
+      if (!Object.keys(at).length) delete place.space.at;
+    }
+    return place;
+  }
   posting = /* @__PURE__ */ new Set();
   async sendToAgent(a, viewer, forShell = false) {
     const operation = a.operation ?? randomBytes4(16).toString("hex");
@@ -4568,9 +5068,9 @@ var FrameCore = class _FrameCore {
     const send = { operation, sender: viewer.id };
     let sent;
     if (!a.threadId) {
-      sent = this.comments.create({ anchor: a.anchor, label: a.label, detail: a.detail, location: { custom: a.anchor ?? null }, text: a.text, author: this.author(viewer), send });
-    } else if (typeof a.text === "string" && a.text.trim()) {
-      sent = this.comments.addMessage(a.threadId, this.author(viewer), a.text, { send }).thread;
+      sent = this.comments.create({ anchor: a.anchor, label: a.label, detail: a.detail, location: { custom: a.anchor ?? null, ...this.placeFrom(a.place) }, text: a.text, author: this.author(viewer), send, annotation: a.annotation });
+    } else if (typeof a.text === "string" && a.text.trim() || a.annotation) {
+      sent = this.comments.addMessage(a.threadId, this.author(viewer), a.text, { send, annotation: a.annotation }).thread;
     } else {
       let existing = this.comments.find(this.comments.load(), a.threadId);
       const check = existing.delivery?.state === "unknown" && this.env.threadReceipts;
@@ -4591,7 +5091,7 @@ var FrameCore = class _FrameCore {
     let via = "hook";
     this.posting.add(operation);
     try {
-      const wake = { ...agentView({ ...sent, agent: void 0 }), operation };
+      const wake = { ...agentView({ ...sent, agent: void 0 }, this.agentViewOptions()), operation };
       const out = await this.env.agentHook.thread(wake);
       state = out.status === "inbox" || out.status === "failed" ? out.status : "delivered";
       if (out.via === "wait") via = "wait";
@@ -4871,6 +5371,7 @@ function pageThread(t) {
   }
   return {
     id: t.id,
+    ...typeof t.n === "number" ? { n: t.n } : {},
     anchor,
     label: t.label,
     resolved: t.status === "resolved",
@@ -4879,7 +5380,10 @@ function pageThread(t) {
     agent: t.delivery?.state === "failed" || t.delivery?.state === "unknown" ? null : t.agent ?? null,
     createdAt: t.createdAt,
     updatedAt: t.updatedAt,
-    messages: t.messages.map((m) => ({ id: m.id, author: m.author, text: m.text, at: m.at, ...m.assignee !== void 0 ? { assignee: m.assignee } : {} }))
+    messages: t.messages.map((m) => {
+      const annotation = pageAnnotation(m);
+      return { id: m.id, author: m.author, text: m.text, at: m.at, ...m.assignee !== void 0 ? { assignee: m.assignee } : {}, ...annotation ? { annotation } : {} };
+    })
   };
 }
 function errorOf(error) {
@@ -4931,7 +5435,7 @@ var frameActions = {
   "open-artifacts.comments.read": {
     hidden: true,
     run: (artifact, a) => ({
-      threads: frameOf(artifact).comments.threads({ all: !!a.all }).map((t, i) => agentView(t, i + 1)),
+      threads: frameOf(artifact).comments.threads({ all: !!a.all }).map((t) => agentView(t, frameOf(artifact).agentViewOptions())),
       // A thread without `agent` was not sent to the agent: the daemon keeps the agent's replies off it.
       sent_tracked: true
     })
@@ -4942,7 +5446,7 @@ var frameActions = {
       const site = frameOf(artifact);
       const { thread } = site.comments.addMessage(a.thread_id, { ...AGENT_AUTHOR }, a.text, { resolve: !!a.resolve });
       site.commentsChanged();
-      return { thread: agentView(thread) };
+      return { thread: agentView(thread, site.agentViewOptions()) };
     }
   },
   "open-artifacts.comments.resolve": {
@@ -4951,7 +5455,7 @@ var frameActions = {
       const site = frameOf(artifact);
       const thread = site.comments.setResolved(a.thread_id, !a.reopen, { ...AGENT_AUTHOR });
       site.commentsChanged();
-      return { thread: agentView(thread) };
+      return { thread: agentView(thread, site.agentViewOptions()) };
     }
   }
 };
@@ -5302,9 +5806,9 @@ function isFolder(path) {
 function plainRequest(req) {
   const headers = {};
   for (const [k, v] of Object.entries(req.headers)) headers[k] = Array.isArray(v) ? v.join(", ") : v;
-  return { method: req.method ?? "GET", url: req.url ?? "/", headers, body: (limit) => readBody(req, limit), peer: req };
+  return { method: req.method ?? "GET", url: req.url ?? "/", headers, body: (limit) => readBody2(req, limit), peer: req };
 }
-function readBody(req, limit) {
+function readBody2(req, limit) {
   return new Promise((resolvePromise, reject) => {
     const chunks = [];
     let size = 0;
@@ -5506,7 +6010,7 @@ var FrameSite = class extends FrameCore {
 };
 
 // packages/server-sdk/src/frame/snapshot-action.ts
-import { mkdirSync as mkdirSync2, readdirSync as readdirSync4, rmSync as rmSync5, writeFileSync as writeFileSync3 } from "node:fs";
+import { mkdirSync as mkdirSync3, readdirSync as readdirSync4, rmSync as rmSync5, writeFileSync as writeFileSync3 } from "node:fs";
 import { join as join9 } from "node:path";
 
 // packages/server-sdk/src/snapshot.ts
@@ -5939,7 +6443,7 @@ var snapshotAction = {
     }
     const dir2 = join9(artifact.root, "_agent", "snapshots");
     if (!staysInside(artifact.root, join9(dir2, "snapshot.png"))) throw new FrameError("failed", "snapshot: _agent/snapshots leaves the artifact folder (a link): remove it and try again.", 500);
-    mkdirSync2(dir2, { recursive: true });
+    mkdirSync3(dir2, { recursive: true });
     const image = join9(dir2, `snapshot-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}.png`);
     writeFileSync3(image, png);
     const old = readdirSync4(dir2).filter((name) => /^snapshot-.*\.png$/.test(name)).sort();

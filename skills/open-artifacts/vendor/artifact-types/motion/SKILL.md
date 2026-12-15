@@ -42,6 +42,7 @@ if there is no visible preview. Supply the link when the person needs to open it
   `version-edits/`, `sources/on`, `look/seen` and `look/notes` to the editor. If any such module besides
   `fetched-fonts.json` exists, read `reference/by-hand.md` before editing. Set type in `scenes.json`.
   A person's `refaced.json` overrides it. `fetched-fonts.json` only lists stored fonts.
+  Zooming the timeline or the optional versions grid changes only that view.
 
 - **Nothing the person says goes into the film's data unless they asked for it there:** whoever can open it can read
   it all, shown or not. Write no log, note or reason beside a change.
@@ -192,8 +193,9 @@ holds. With no context and no way to tell what "this" is, ask which they mean.
 
 ## Comments
 
-A comment is pinned to a moment, a spot or a box in the frame at a moment, or a stretch of the timeline
-(`reference/later.md`, "How reviewers review", maps a pin to a scene and an element). Read the threads
+A comment is pinned to a moment, a spot or a box in the frame at a moment, or a stretch of the timeline, and may carry
+marks drawn on one frame, named by its second, frame number and timecode, with a picture of it (`reference/later.md`,
+"How reviewers review", maps a pin to a scene and an element). Read the threads
 (ArtifactComments `read`), make the changes in one pass, then reply in each thread with what changed and resolve it
 (ArtifactComments `reply` with `resolve: true`). Answer only threads sent to you, and leave one you did not act on
 open, saying why.

@@ -1589,7 +1589,7 @@
           views2.close();
           return { opened: false };
         }
-        views2.compose(a.anchor, a.at, typeof a.label === "string" ? a.label : void 0, typeof a.detail === "string" ? a.detail : void 0);
+        views2.compose(a.anchor, a.at, typeof a.label === "string" ? a.label : void 0, typeof a.detail === "string" ? a.detail : void 0, placeArg(a.place));
         return { opened: true };
       }
       if (method === "open") {
@@ -1619,11 +1619,20 @@
       moves.delete(m.n);
       if (!id || m.refused || m.anchor === void 0) return;
       try {
-        await cap("comments", "move", { threadId: id, anchor: m.anchor, ...typeof m.label === "string" ? { label: m.label } : {}, ...typeof m.detail === "string" ? { detail: m.detail } : {} }, true);
+        const place = placeArg(m.place);
+        await cap("comments", "move", { threadId: id, anchor: m.anchor, ...typeof m.label === "string" ? { label: m.label } : {}, ...typeof m.detail === "string" ? { detail: m.detail } : {}, ...place ? { place } : {} }, true);
       } catch (error) {
         toast(error?.message || "Could not move the comment.");
       }
       void refreshThreads();
+    }
+    function placeArg(value) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
+      try {
+        return JSON.stringify(value).length <= 8192 ? value : void 0;
+      } catch {
+        return void 0;
+      }
     }
     function boundedCommentText(value, maxBytes) {
       if (typeof value !== "string" || value.length > maxBytes || !value.trim()) return void 0;

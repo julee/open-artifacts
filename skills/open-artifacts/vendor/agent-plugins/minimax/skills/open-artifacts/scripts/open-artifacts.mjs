@@ -376,8 +376,50 @@ var MOVE_REFUSAL_ERRORS = {
 // packages/protocol/src/harness.ts
 var PROTOCOL_MIN = 1;
 var PROTOCOL_MAX = 1;
-var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.start", "session.models"]);
+var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.start", "session.models", "wake.comment.marks"]);
 var RECENT_SESSION_WINDOW_MS = 24 * 60 * 6e4;
+
+// packages/protocol/src/annotation.ts
+var ANNOTATION_LIMITS = Object.freeze({
+  /** The annotation as JSON, UTF-8 bytes (without the picture). */
+  bytes: 48 * 1024,
+  marks: 60,
+  /** Points of one freehand mark (the page thins a longer stroke before it sends it). */
+  points: 400,
+  /** Characters of one text mark. */
+  text: 200,
+  /** Characters of a step's label. */
+  step: 3,
+  targets: 20,
+  targetId: 256,
+  targetKind: 32,
+  targetLabel: 80,
+  spaceKind: 32,
+  spaceUnit: 32,
+  /** Characters of `anchor` (a longer one is not kept). */
+  anchor: 1024,
+  /** The picture file, bytes. */
+  pictureBytes: 2 * 1024 * 1024,
+  /** The thumbnail file, bytes. */
+  thumbBytes: 128 * 1024,
+  /** The picture's longest side, pixels. */
+  pictureSide: 1600,
+  /** The thumbnail's width, pixels. */
+  thumbWidth: 320,
+  /** Pictures one artifact keeps. */
+  pictures: 500
+});
+var ANNOTATION_COLORS = Object.freeze(["#e03131", "#f08c00", "#1971c2", "#2f9e44", "#1f1e1d", "#ffffff"]);
+var ANNOTATION_WIDTHS = Object.freeze([2, 4, 8, 12]);
+var COLOR_NAMES = Object.freeze({
+  "#e03131": "red",
+  "#f08c00": "orange",
+  "#1971c2": "blue",
+  "#2f9e44": "green",
+  "#1f1e1d": "black",
+  "#ffffff": "white",
+  "#000000": "black"
+});
 
 // packages/protocol/src/wake.ts
 var COMMENT_HEADER = "[Artifact comment sent to agent]";
@@ -409,9 +451,10 @@ var SITE_DISCOVERY_MAX_BYTES = 64 * 1024;
 
 // packages/protocol/src/shell.ts
 var MAX_CLIPBOARD_BYTES = 64 * 1024 * 1024;
+var ANNOTATE_TOOLS = Object.freeze(["pick", "pen", "rect", "ellipse", "arrow", "line", "step", "text"]);
 
 // packages/protocol/src/tools.ts
-var ARTIFACT_ACTIONS = ["quickstart", "list", "publish", "read", "open", "call", "adopt", "import", "delete", "share"];
+var ARTIFACT_ACTIONS = ["quickstart", "list", "publish", "move", "read", "open", "call", "adopt", "import", "delete", "share"];
 var DATA_ACTIONS = ["get", "list", "query", "set", "update", "delete", "str_replace", "batch"];
 var COMMENTS_ACTIONS = ["read", "reply", "resolve", "reopen", "wait"];
 var ARTIFACT_PANELS = ["share", "export"];
@@ -421,7 +464,7 @@ var ARTIFACT_SCHEMA = {
     action: {
       type: "string",
       enum: ARTIFACT_ACTIONS,
-      description: "What to do: quickstart, list, publish, read, open, call, adopt, import, delete or share. Omitted: publish."
+      description: "What to do: quickstart, list, publish, move, read, open, call, adopt, import, delete or share. Omitted: publish."
     },
     intent: {
       type: "string",
@@ -429,8 +472,8 @@ var ARTIFACT_SCHEMA = {
     },
     scope: {
       type: "string",
-      enum: ["types", "mine", "all"],
-      description: "list: types (the installed types), mine (this session's and this project's artifacts; the default) or all (every artifact)."
+      enum: ["types", "mine", "all", "folders"],
+      description: "list: types (the installed types), mine (this session's and this project's artifacts; the default), all (every artifact) or folders (the person's library folders: id, name, path, parent, shared)."
     },
     type: {
       type: "string",
@@ -455,7 +498,11 @@ var ARTIFACT_SCHEMA = {
     },
     library_folder: {
       type: "string",
-      description: "publish without url: the library folder (fld_..., a folder of the library page that organizes artifacts) to file the new artifact in. Not a folder on disk: that is folder. Only when the person or the prompt gave a folder id; never guess one or file artifacts on your own. A folder that is not there is refused (not_found) and nothing is made."
+      description: `A library folder (fld_..., a folder of the library page that organizes artifacts; list scope "folders" gives each one's id). Not a folder on disk: that is folder. publish without url: the folder to file the new artifact in. move: where to file the artifact, or "top" for the top level. Only when the person asked for a folder; never guess an id or file artifacts on your own. A folder that is not there is refused (not_found) and nothing is made or moved. publish with url refuses it: use move.`
+    },
+    from: {
+      type: "string",
+      description: 'move: only when the artifact is in this library folder now (fld_..., or "top"); otherwise it is refused (moved_elsewhere) and says where it is.'
     },
     source: {
       type: "string",
@@ -538,7 +585,7 @@ var COMMENTS_SCHEMA = {
   properties: {
     action: { type: "string", enum: COMMENTS_ACTIONS, description: "What to do: read, reply, resolve, reopen or wait." },
     url: { type: "string", description: "The artifact (open-artifacts://artifact/<id>). wait: optional." },
-    thread_id: { type: "string", description: 'read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), a unique prefix of at least three characters, or a Request ID ("ask_…") for reply.' },
+    thread_id: { type: "string", description: `read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), the thread's number as "#12" (its pin shows it), a unique prefix of at least three characters, or a Request ID ("ask_…") for reply.` },
     text: { type: "string", description: "reply: the answer." },
     resolve: { type: "boolean", description: "reply: resolve the thread too." },
     all: { type: "boolean", description: "read: resolved threads too." },
@@ -557,8 +604,9 @@ var TOOL_DESCRIPTIONS = {
   Artifact: [
     "Make and change artifacts: typed folders of files that open as live pages the person can view, edit, comment on and export. Actions:",
     "- quickstart {intent, type?}: call first for a new artifact; recommends a type (or takes the one given) and returns the call that creates it, the steps for this app and similar artifacts that already exist.",
-    '- list {scope: "mine" | "all" | "types", type?, query?}: find existing artifacts, or the installed types.',
+    `- list {scope: "mine" | "all" | "types" | "folders", type?, query?}: find existing artifacts (each with its library_folder when it is in one), the installed types, or the person's library folders.`,
     "- publish {type_url, title, folder?, open?}: create an artifact; the result carries its root folder and the type's instructions. publish {url, files, if_match?, check?}: write files when you have no file tools of your own. A page artifact also takes capabilities (on create or write): the runtime capabilities its page may use.",
+    '- move {url, library_folder, from?}: file an artifact in a library folder (fld_..., from list scope "folders"), or at the top level ("top"). Only when the person asks.',
     "- read {url, path? | paths?, limit?, cursor?}: the artifact's record, files and actions, or some of its files with their sha256 (file listings page with limit and cursor). read {type_url}: a type's instructions, before creating; with path (reference/<file>), one of the reference files those instructions name.",
     `- open {url, panel?}: show it to the person in the computer's browser (or the app, when it shows pages), once its content is written. When your app has a built-in browser, open view_url there instead. panel "share" or "export" opens its Share panel or Export tab for them.`,
     "- call {url, name, args?}: run one of the type's actions (check, upload, ...). A long one answers {task, pending: true}; its result comes later as a message.",
@@ -568,7 +616,7 @@ var TOOL_DESCRIPTIONS = {
     "- delete {url}: forget an artifact; its folder stays. Only when the person asks."
   ].join("\n"),
   ArtifactData: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. Replacing or deleting an existing document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
-  ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads; reply answers one (thread_id is after ";thread=" in the message, or a Request ID "ask_…" from the Ask pane), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads or requests sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
+  ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads, each with its stable number n (#12 on its pin); a message the person drew on carries annotation: marks in the artifact's own units (space), the things they touch (targets), and picture, the path of a PNG in the artifact folder with the marks on it (on this computer, open it with your file tools). reply answers one (thread_id is after ";thread=" in the message, the thread's "#12", or a Request ID "ask_…" from the Ask pane), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads or requests sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
 };
 var TOOL_ANNOTATIONS = {
   Artifact: { title: "Artifact", openWorldHint: false },
@@ -576,7 +624,7 @@ var TOOL_ANNOTATIONS = {
   ArtifactComments: { title: "Artifact comments", destructiveHint: false, openWorldHint: false }
 };
 var TOOL_ACTION_KINDS = {
-  Artifact: { quickstart: "read", list: "read", read: "read", publish: "write", call: "write", import: "write", open: "ui", delete: "remove", adopt: "remove", share: "person" },
+  Artifact: { quickstart: "read", list: "read", read: "read", publish: "write", move: "write", call: "write", import: "write", open: "ui", delete: "remove", adopt: "remove", share: "person" },
   // `delete` removes one document inside the artifact (an element of a board): an edit, not removing the artifact.
   ArtifactData: { get: "read", list: "read", query: "read", set: "write", update: "write", str_replace: "write", batch: "write", delete: "write" },
   ArtifactComments: { read: "read", wait: "read", reply: "write", resolve: "write", reopen: "write" }
@@ -658,7 +706,7 @@ Messages that start with "${COMMENT_HEADER}" or "${REQUEST_HEADER}" carry what a
 var BOUNDARIES = `<boundaries>
 - An artifact starts private to this computer, and only the person shares it: Artifact share only reports how it is shared. When they ask to share one, open its Share panel for them with Artifact {action: "open", url, panel: "share"}.
 - Publishing an artifact to a site, publishing a dashboard's data and connecting a site are the person's decisions too: do not run \`open-artifacts publish\`, \`unpublish\`, \`remote\`, \`site\` or \`share --site\` commands, change the \`sharing\` settings, or call the daemon for them; ask the person, who does it from the Share panel or their own terminal.
-- Library folders (the folders of the library page; Artifact list gives each artifact's library_folder): you may make them, file artifacts in them and describe them when the person asks. What you file in a folder shared to a site waits there, not sent, for the person. Sharing a folder, stopping it, leaving things out of its share and \`follow auto\` are the person's (\`open-artifacts folder share\` refuses inside your session).
+- Library folders (the folders of the library page, not places on disk): Artifact list gives each artifact's library_folder, Artifact {action: "list", scope: "folders"} lists the folders, and Artifact {action: "move", url, library_folder} files one artifact in a folder (or at the top level, "top"). Do it when the person asks, never on your own. A move that would change who can open the artifact is the person's: when one is refused, give them view_url and they move it there. On this computer you may also make folders and describe them (\`open-artifacts folder\` commands), and what you file in a folder shared to a site waits there, not sent, for the person. Sharing a folder, stopping it, leaving things out of its share and \`follow auto\` are the person's (\`open-artifacts folder share\` refuses inside your session).
 - A share that answers \`scope_missing\` needs this computer connected again: the person runs \`open-artifacts site login <site>\`. One that answers \`upgrade_required\`: tell the person and give them its address; do not try another way.
 - Being private is no reason to make a page you would not show anyone. Never make one that impersonates a real person or organization (their name, branding or domain), records, receipts or reviews made up and presented as genuine, or a form that collects passwords or payment details under false pretenses, whatever purpose is given.
 - Delete an artifact or take it over from another session (Artifact adopt) only when the person asks. Deleting keeps the folder: tell the person so.
@@ -734,8 +782,9 @@ var CALLS_CLI_ONLY_MEANS = `  \`artifact\` is the Artifact tool, \`comments\` Ar
 ${CALLS_CLI_QUOTES}`;
 var FOLDER_RULE = `Open Artifacts chooses the folder and names it from the title: do not make up a path. When the person asks
    for it in the project, add \`location: "workspace"\`; in their Open Artifacts folder, \`location: "home"\`; and
-   \`folder\` only when they name an exact path. Add \`library_folder: "fld_…"\` only when the person or your prompt gave a
-   library folder id (a folder of the library page, not a place on disk); never guess one or file artifacts on your own.`;
+   \`folder\` only when they name an exact path. Add \`library_folder: "fld_…"\` only when the person or your prompt named a
+   library folder (a folder of the library page, not a place on disk; \`list\` with \`scope: "folders"\` gives the ids);
+   never guess one or file artifacts on your own.`;
 var STEP_CREATE = `**Create it:** \`Artifact {action: "publish", type_url: "open-artifacts://type/<type id>", title: "<a short title>", open: "after_first_write"}\`.
    Do not call \`quickstart\` first when the type is chosen.
    ${FOLDER_RULE}`;
@@ -1262,7 +1311,7 @@ function publishFolder(home, staging, version) {
 // packages/daemon/package.json
 var package_default = {
   name: "@openartifactsai/daemon",
-  version: "0.27.4",
+  version: "0.28.200",
   private: true,
   type: "module",
   description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -1276,12 +1325,12 @@ var package_default = {
     "./light-launcher": "./src/light-launcher.ts"
   },
   dependencies: {
-    "@openartifactsai/harness-kit": "0.27.4",
-    "@openartifactsai/library-page": "0.27.4",
-    "@openartifactsai/model-gateway": "0.27.4",
-    "@openartifactsai/motion-core": "0.27.4",
-    "@openartifactsai/protocol": "0.27.4",
-    "@openartifactsai/server-sdk": "0.27.4"
+    "@openartifactsai/harness-kit": "0.28.200",
+    "@openartifactsai/library-page": "0.28.200",
+    "@openartifactsai/model-gateway": "0.28.200",
+    "@openartifactsai/motion-core": "0.28.200",
+    "@openartifactsai/protocol": "0.28.200",
+    "@openartifactsai/server-sdk": "0.28.200"
   },
   license: "Apache-2.0"
 };
