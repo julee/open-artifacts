@@ -43,10 +43,10 @@ index 00000000..e9afd8b2
 +    # ~/.dsh/profiles/web/package.json: "dsh-open-artifacts": "file:<path to that tgz>", then pnpm install there
 +    node ~/.dsh/profiles/web/node_modules/dsh-open-artifacts/vendor/open-artifacts.mjs daemon stop   # restarts on next use
 diff --git a/packages/daemon/src/daemon.ts b/packages/daemon/src/daemon.ts
-index 3af073be..fdb02728 100644
+index 7da413cf..1126b0ca 100644
 --- a/packages/daemon/src/daemon.ts
 +++ b/packages/daemon/src/daemon.ts
-@@ -159,7 +159,7 @@ import { HOME_HARNESS, Ownership, ownerGoneMs } from './ownership.ts';
+@@ -160,7 +160,7 @@ import { HOME_HARNESS, Ownership, ownerGoneMs } from './ownership.ts';
  import { ensureDir, expandHome, files, homeResolution, inside, openArtifactsHome, readJson, realInside, writeJson } from './paths.ts';
  import { ACTION_CALL_MS, TypeServers } from './servers.ts';
  import { proxyRequest, proxyUpgrade, type ProxyTarget } from './local-proxy.ts';
@@ -55,7 +55,7 @@ index 3af073be..fdb02728 100644
  import { badModeVariable, nodeChildren } from './node-children.ts';
  import { readPreset, type CloudPreset } from './preset.ts';
  import { ReleaseGuard, releaseView, writeMarkerRelease } from './release-guard.ts';
-@@ -2028,7 +2028,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
+@@ -2061,7 +2061,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
      // A restricted static type's page stays on a page origin of this daemon: frame-src holds every navigation of the
      // Shell's frame, the page's own too (CSP host sources cannot spell an id with '_': any page origin on this port).
      const port = this.portOf(req);
@@ -350,7 +350,7 @@ index 142106ee..75dc7af1 100644
 +  }
 +}
 diff --git a/packages/server-sdk/src/frame/client/shell.ts b/packages/server-sdk/src/frame/client/shell.ts
-index bef0383e..5446ad42 100644
+index c2950a36..46782b50 100644
 --- a/packages/server-sdk/src/frame/client/shell.ts
 +++ b/packages/server-sdk/src/frame/client/shell.ts
 @@ -54,7 +54,14 @@ type Any = any;
@@ -390,18 +390,18 @@ index 3d7398fe..4c1abb4d 100644
      },
      withholdIdentity: false,
 diff --git a/packages/type-server/src/http.ts b/packages/type-server/src/http.ts
-index d8a61e83..99f169db 100644
+index 1fbaacd1..e29db5d2 100644
 --- a/packages/type-server/src/http.ts
 +++ b/packages/type-server/src/http.ts
-@@ -4,6 +4,7 @@
- 
+@@ -7,6 +7,7 @@ import { open } from 'node:fs/promises';
  import type { IncomingMessage, ServerResponse } from 'node:http';
+ import { pipeline } from 'node:stream/promises';
  import { MEDIA_TYPES, mediaTypeOf, withLegacyEnvelope, type FrameDeniedReason } from '@openartifactsai/protocol';
 +import { isLocalAliasName } from '@openartifactsai/protocol/local-names';
  
  /** Media types by extension (the protocol's table, which the daemon shares uploads by too). */
  export const MIME: Readonly<Record<string, string>> = MEDIA_TYPES;
-@@ -167,5 +168,5 @@ export function sendError(res: ServerResponse, error: unknown): void {
+@@ -183,5 +184,5 @@ export function sendError(res: ServerResponse, error: unknown): void {
  export function isLocalHost(host: string | undefined): boolean {
    if (!host) return false;
    const name = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
