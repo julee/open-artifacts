@@ -60,7 +60,8 @@ jobs:
           fi
           if sha=$(git ls-remote --exit-code --tags "$url" "refs/tags/$ref^{}" | cut -f1) || sha=$(git ls-remote --exit-code --tags --refs "$url" "$ref" | cut -f1); then :
           else sha=$(git ls-remote --exit-code --heads "$url" "$ref" | cut -f1); fi
-          patch_hash=$(cat fork/patches/*.patch fork/scripts/fork-prepare.mjs | sha256sum | cut -c1-12)
+          # 只对补丁的增删行和 fork-prepare.mjs 取哈希：重新生成补丁只换了上下文或 base-commit 时，不算新补丁
+          patch_hash=$( { grep -hE '^[+-]' fork/patches/*.patch | grep -vE '^(\+\+\+|---)( |$)'; cat fork/scripts/fork-prepare.mjs; } | sha256sum | cut -c1-12)
           key="build-key: ${sha}-${patch_hash}"
           issue_title="补丁无法用于上游 $ref"
           skip=false
@@ -93,7 +94,29 @@ jobs:
           set -euo pipefail
           git config user.name "patch-bot"
           git config user.email "patch-bot@users.noreply.github.com"
-          git am -3 ../fork/patches/*.patch 2>&1 | tee ../apply.log
+          # 浅 clone 里没有补丁的原始文件，git am -3 会报 could not build fake ancestor。
+          # 所以先在补丁生成时的上游提交（补丁里的 base-commit）上打补丁，那里一定打得上；
+          # 再把补丁提交 cherry-pick 到目标版本，做真正的三方合并。只有内容真的冲突才会失败。
+          {
+            target=$(git rev-parse HEAD)
+            base=$(sed -n 's/^base-commit: \([0-9a-f]\{40\}\)$/\1/p' ../fork/patches/*.patch | head -1)
+            if [ -z "$base" ]; then
+              echo "补丁没有 base-commit，退回 git am -3（用 git format-patch --base=<上游提交> 生成补丁）"
+              git fetch -q --deepen=500 origin
+              git am -3 ../fork/patches/*.patch
+            elif [ "$base" = "$target" ]; then
+              git am ../fork/patches/*.patch
+            else
+              echo "补丁基于上游 $base，合并到 $target"
+              git fetch -q --depth=1 origin "$base"
+              git checkout -q --detach "$base"
+              git am ../fork/patches/*.patch
+              patched=$(git rev-parse HEAD)
+              git checkout -q --detach "$target"
+              git cherry-pick "$base..$patched" || { git status --short | grep -E '^(UU|AA|DU|UD) ' || true; exit 1; }
+            fi
+            git log --oneline -3
+          } 2>&1 | tee ../apply.log
 
       - name: Fork version
         id: version

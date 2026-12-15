@@ -46,13 +46,19 @@ node <profile>/node_modules/<包名>/vendor/open-artifacts.mjs daemon stop   # �
 
 触发：每 6 小时（检查上游最新的 `vX.Y.Z`）；`patches/` 或 `fork-prepare.mjs` 推送到 `tailnet`；手动运行。
 
-步骤：决定构建什么（同一上游提交加同一补丁已构建过、或有未关闭的失败 issue 时跳过）→ 拉上游 → `git am` 补丁 → 推算版本号
+步骤：决定构建什么（同一上游提交加同一补丁已构建过、或有未关闭的失败 issue 时跳过）→ 拉上游 → 打补丁 → 推算版本号
 → `npm ci`、`fork-prepare.mjs`、`npm run build`、构建 Grok 插件 → typecheck、补丁相关测试、检查产物里有补丁且版本号正确 →
 打包 → 发 Release → 发布 npm（设置了 `NPM_PACKAGE` 时）→ 更新 `grok-plugin` 分支。任何一步失败都会开 issue
 「补丁无法用于上游 vX.Y.Z」，GitHub 会发邮件；这个 issue 打开期间不再重试同一版本。
 
 手动运行：打开 Actions → Build patched release（`/actions/workflows/build.yml`）→ Run workflow。`ref` 留空用最新正式版，
 填 `main` 用上游开发版；勾选 `force` 可重建已构建过的组合。不要用某次运行页面上的 Re-run，它沿用原来的参数。
+
+打补丁：补丁末尾的 `base-commit:` 是生成它时的上游提交。CI 先在这个提交上 `git am`（一定打得上），再把结果
+`cherry-pick` 到要构建的版本，做完整的三方合并。所以上游改动只要不和补丁改的行重叠，旧补丁就能一直用，不需要人工
+rebase；只有真正的内容冲突才会失败、开 issue。补丁没有 `base-commit` 时退回 `git am -3`（浅 clone 里经常失败）。
+
+构建键里的补丁哈希只算补丁的增删行：重新生成补丁只换了上下文或 `base-commit` 时，不会重新构建。
 
 ## npm 发布
 
@@ -73,7 +79,7 @@ git fetch upstream --tags
 git rebase vX.Y.Z            # 或 upstream/main；冲突多半在 packages/protocol/src/local-names.ts
 npm ci && npm run build && npm run typecheck
 node --import ./scripts/test-env.mjs --test packages/protocol/test/local-aliases.test.ts
-git format-patch -1 HEAD --no-signature --zero-commit -o <本仓库>/patches   # 替换旧补丁
+git format-patch -1 HEAD --base=HEAD~1 --no-signature --zero-commit -o <本仓库>/patches   # 替换旧补丁；--base 必须带
 git push fork tailnet-alias --force-with-lease
 ```
 
