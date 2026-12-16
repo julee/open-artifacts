@@ -1131,7 +1131,8 @@ var LATER_ITEMS = [
   rename them and give them a description or a home page, when the person asks. What you file in a folder that is
   shared to a site waits there, not sent, until the person sends it. Sharing a folder, stopping it, leaving things out
   of its share and \`follow auto\` are the person's (\`open-artifacts folder share\` refuses inside your session); a
-  shared folder is not deleted.`,
+  shared folder is not deleted. On a site, creating through MCP without \`library_folder\` uses the person's saved
+  default folder and its sharing. Use \`library_folder: "top"\` if they ask for the top level on that site.`,
   `A share call that answers \`scope_missing\` needs this computer connected again: the person runs
   \`open-artifacts site login <site>\`. One that answers \`upgrade_required\`: tell the person and give them its
   address (\`current.url\`); do not try another way.`,
@@ -2584,7 +2585,7 @@ import { join as join5, resolve as resolve3 } from "node:path";
 // packages/harness-kit/package.json
 var package_default = {
   name: "@openartifactsai/harness-kit",
-  version: "0.28.600",
+  version: "0.29.0",
   private: true,
   type: "module",
   description: "The SDK an agent app uses to integrate Open Artifacts: find or start the local daemon, hold a Harness API connection that reconnects, register the tools, take comment wakes and page opens, and follow the artifacts its sessions make.",
@@ -2595,7 +2596,7 @@ var package_default = {
     "./legacy": "./src/legacy.ts"
   },
   dependencies: {
-    "@openartifactsai/protocol": "0.28.600"
+    "@openartifactsai/protocol": "0.29.0"
   },
   sideEffects: false,
   engines: {

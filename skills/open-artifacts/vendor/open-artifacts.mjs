@@ -2216,7 +2216,8 @@ var init_link = __esm({
        * `POST` a zip (`application/zip`) with query `id`, `type`, `title` → 201 {@link LinkArtifact}. `id` must be a valid
        * artifact id not in use on the host (else 409 `conflict`). The type is read from the archive (`type` is not
        * trusted over it). A title in the files normally wins. `manualTitle=1` keeps an explicit library name for a
-       * page or custom type without changing its source.
+       * page or custom type without changing its source. `useDefaultFolder=1` requests the owner's saved destination for
+       * a first individual publish with the `share` scope. Omit for a folder publish, which supplies its own tree.
        */
       import: "import",
       /** `GET ?id=` → the artifact's folder as a zip. */
@@ -3843,7 +3844,8 @@ beyond it (running commands, sending things, opening links).`;
   rename them and give them a description or a home page, when the person asks. What you file in a folder that is
   shared to a site waits there, not sent, until the person sends it. Sharing a folder, stopping it, leaving things out
   of its share and \`follow auto\` are the person's (\`open-artifacts folder share\` refuses inside your session); a
-  shared folder is not deleted.`,
+  shared folder is not deleted. On a site, creating through MCP without \`library_folder\` uses the person's saved
+  default folder and its sharing. Use \`library_folder: "top"\` if they ask for the top level on that site.`,
       `A share call that answers \`scope_missing\` needs this computer connected again: the person runs
   \`open-artifacts site login <site>\`. One that answers \`upgrade_required\`: tell the person and give them its
   address (\`current.url\`); do not try another way.`,
@@ -6560,7 +6562,7 @@ var init_package = __esm({
   "packages/daemon/package.json"() {
     package_default = {
       name: "@openartifactsai/daemon",
-      version: "0.28.600",
+      version: "0.29.0",
       private: true,
       type: "module",
       description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -6574,12 +6576,12 @@ var init_package = __esm({
         "./light-launcher": "./src/light-launcher.ts"
       },
       dependencies: {
-        "@openartifactsai/harness-kit": "0.28.600",
-        "@openartifactsai/library-page": "0.28.600",
-        "@openartifactsai/model-gateway": "0.28.600",
-        "@openartifactsai/motion-core": "0.28.600",
-        "@openartifactsai/protocol": "0.28.600",
-        "@openartifactsai/server-sdk": "0.28.600"
+        "@openartifactsai/harness-kit": "0.29.0",
+        "@openartifactsai/library-page": "0.29.0",
+        "@openartifactsai/model-gateway": "0.29.0",
+        "@openartifactsai/motion-core": "0.29.0",
+        "@openartifactsai/protocol": "0.29.0",
+        "@openartifactsai/server-sdk": "0.29.0"
       },
       license: "Apache-2.0"
     };
@@ -6627,7 +6629,7 @@ var init_client2 = __esm({
 });
 
 // packages/daemon/src/paths.ts
-import { mkdirSync as mkdirSync3, readFileSync as readFileSync4, realpathSync as realpathSync3, renameSync as renameSync3, writeFileSync } from "node:fs";
+import { closeSync as closeSync2, mkdirSync as mkdirSync3, openSync as openSync2, readFileSync as readFileSync4, realpathSync as realpathSync3, renameSync as renameSync3, unlinkSync, writeFileSync } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { basename, dirname as dirname3, join as join7, resolve as resolve4, sep as sep3 } from "node:path";
 function shellWord(word, platform = process.platform) {
@@ -6684,8 +6686,21 @@ function ensureDir(dir, mode2) {
 function writeFileAtomic(file, data, mode2) {
   ensureDir(dirname3(file));
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tmp, data, mode2 ? { mode: mode2 } : void 0);
-  renameSync3(tmp, file);
+  const fd = openSync2(tmp, "wx", mode2);
+  try {
+    try {
+      writeFileSync(fd, data);
+    } finally {
+      closeSync2(fd);
+    }
+    renameSync3(tmp, file);
+  } catch (error) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+    }
+    throw error;
+  }
 }
 function readJson(file, fallback) {
   try {
@@ -6784,7 +6799,7 @@ var init_paths = __esm({
 });
 
 // packages/daemon/src/codex.ts
-import { closeSync as closeSync2, existsSync as existsSync4, openSync as openSync2, readdirSync as readdirSync4, readSync } from "node:fs";
+import { closeSync as closeSync3, existsSync as existsSync4, openSync as openSync3, readdirSync as readdirSync4, readSync } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { join as join8 } from "node:path";
 function codexHome() {
@@ -6798,7 +6813,7 @@ function newestFirst(dir) {
   }
 }
 function firstLine(file) {
-  const fd = openSync2(file, "r");
+  const fd = openSync3(file, "r");
   try {
     const chunks = [];
     let size2 = 0;
@@ -6813,7 +6828,7 @@ function firstLine(file) {
     }
     return Buffer.concat(chunks).toString("utf8");
   } finally {
-    closeSync2(fd);
+    closeSync3(fd);
   }
 }
 function codexThreadRolloutFile(thread, home2 = codexHome()) {
@@ -8089,7 +8104,7 @@ var init_orca_open = __esm({
 
 // packages/protocol/src/workspace-files.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { lstatSync as lstatSync2, readFileSync as readFileSync6, realpathSync as realpathSync4, renameSync as renameSync4, statSync as statSync5, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { lstatSync as lstatSync2, readFileSync as readFileSync6, realpathSync as realpathSync4, renameSync as renameSync4, statSync as statSync5, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { basename as basename2, dirname as dirname5, isAbsolute as isAbsolute4, join as join11, relative as relative3, resolve as resolve6, sep as sep4 } from "node:path";
 function includesPath(root, target) {
   const path4 = relative3(root, target);
@@ -8143,7 +8158,7 @@ var init_workspace_files = __esm({
           renameSync4(tmp, file);
         } catch (error) {
           try {
-            unlinkSync(tmp);
+            unlinkSync2(tmp);
           } catch {
           }
           throw error;
@@ -8717,7 +8732,7 @@ var init_session_starter = __esm({
 });
 
 // packages/daemon/src/session-info.ts
-import { closeSync as closeSync3, existsSync as existsSync8, openSync as openSync3, readdirSync as readdirSync8, readSync as readSync2, statSync as statSync6 } from "node:fs";
+import { closeSync as closeSync4, existsSync as existsSync8, openSync as openSync4, readdirSync as readdirSync8, readSync as readSync2, statSync as statSync6 } from "node:fs";
 import { join as join13 } from "node:path";
 function plainLine(raw, max) {
   if (typeof raw !== "string") return void 0;
@@ -8750,7 +8765,7 @@ function infoOf(title, model, effort) {
 function latestLine(path4, marker, pick2, maxBytes = SCAN_MAX_BYTES) {
   let fd = null;
   try {
-    fd = openSync3(path4, "r");
+    fd = openSync4(path4, "r");
     let end = statSync6(path4).size;
     const stop = Math.max(0, end - maxBytes);
     let carry = Buffer.alloc(0);
@@ -8775,7 +8790,7 @@ function latestLine(path4, marker, pick2, maxBytes = SCAN_MAX_BYTES) {
   } catch {
     return void 0;
   } finally {
-    if (fd !== null) closeSync3(fd);
+    if (fd !== null) closeSync4(fd);
   }
 }
 function latest(lines, marker, pick2) {
@@ -9362,7 +9377,7 @@ var init_harness_embed = __esm({
 
 // packages/daemon/src/types.ts
 import { EventEmitter as EventEmitter2 } from "node:events";
-import { closeSync as closeSync4, existsSync as existsSync9, openSync as openSync4, readFileSync as readFileSync8, readSync as readSync3, readdirSync as readdirSync9, statSync as statSync7, watch } from "node:fs";
+import { closeSync as closeSync5, existsSync as existsSync9, openSync as openSync5, readFileSync as readFileSync8, readSync as readSync3, readdirSync as readdirSync9, statSync as statSync7, watch } from "node:fs";
 import { basename as basename3, dirname as dirname6, join as join15, relative as relative4, resolve as resolve8, sep as sep5 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 function siteRefusal(type) {
@@ -9469,14 +9484,14 @@ function entryOf(manifest, dir, hasIndex, problems) {
 function hasInlineDeclaration(dir) {
   let fd = null;
   try {
-    fd = openSync4(join15(dir, "index.html"), "r");
+    fd = openSync5(join15(dir, "index.html"), "r");
     const buf = Buffer.alloc(64 * 1024);
     const n2 = readSync3(fd, buf, 0, buf.length, 0);
     return DECLARATION_LINE.test(buf.toString("utf8", 0, n2));
   } catch {
     return false;
   } finally {
-    if (fd !== null) closeSync4(fd);
+    if (fd !== null) closeSync5(fd);
   }
 }
 function frameHostBin() {
@@ -10970,7 +10985,7 @@ var init_harness2 = __esm({
 });
 
 // packages/daemon/src/hook-reply.ts
-import { closeSync as closeSync5, fstatSync, openSync as openSync5, readSync as readSync4 } from "node:fs";
+import { closeSync as closeSync6, fstatSync, openSync as openSync6, readSync as readSync4 } from "node:fs";
 function cleanReplyText(raw) {
   if (typeof raw !== "string") return null;
   const text5 = raw.replace(/\r\n?/g, "\n").replace(UNSAFE_CONTROLS, "").trim();
@@ -10991,7 +11006,7 @@ function cleanReplyText(raw) {
 function readTailLines(path4, maxBytes = TRANSCRIPT_TAIL_BYTES) {
   let fd = null;
   try {
-    fd = openSync5(path4, "r");
+    fd = openSync6(path4, "r");
     const stat3 = fstatSync(fd);
     if (!stat3.isFile() || stat3.size <= 0) return [];
     const length2 = Math.min(stat3.size, maxBytes);
@@ -11011,7 +11026,7 @@ function readTailLines(path4, maxBytes = TRANSCRIPT_TAIL_BYTES) {
   } finally {
     if (fd !== null) {
       try {
-        closeSync5(fd);
+        closeSync6(fd);
       } catch {
       }
     }
@@ -56107,7 +56122,7 @@ var init_preset = __esm({
 
 // packages/daemon/src/ask-attachments.ts
 import { randomBytes as randomBytes11 } from "node:crypto";
-import { existsSync as existsSync28, lstatSync as lstatSync5, mkdirSync as mkdirSync12, openSync as openSync7, readSync as readSync5, closeSync as closeSync7, readdirSync as readdirSync25, realpathSync as realpathSync10, rmSync as rmSync20, statSync as statSync22, writeFileSync as writeFileSync11 } from "node:fs";
+import { existsSync as existsSync28, lstatSync as lstatSync5, mkdirSync as mkdirSync12, openSync as openSync8, readSync as readSync5, closeSync as closeSync8, readdirSync as readdirSync25, realpathSync as realpathSync10, rmSync as rmSync20, statSync as statSync22, writeFileSync as writeFileSync11 } from "node:fs";
 import { join as join66, sep as sep15 } from "node:path";
 function within5(root, path4) {
   const real2 = realpathSync10(root);
@@ -56145,11 +56160,11 @@ function attachmentOf(root, id) {
   const stat3 = lstatSync5(path4);
   if (!stat3.isFile() || stat3.size > ASK_ATTACHMENT_BYTES) return null;
   const head = Buffer.alloc(16);
-  const fd = openSync7(path4, "r");
+  const fd = openSync8(path4, "r");
   try {
     readSync5(fd, head, 0, head.length, 0);
   } finally {
-    closeSync7(fd);
+    closeSync8(fd);
   }
   const type = askAttachmentType(head);
   return type ? { name, path: path4, type } : null;
@@ -57464,7 +57479,8 @@ var init_link2 = __esm({
             id: record6.id,
             type: record6.type,
             title: record6.title,
-            ...record6.manualTitleSource !== void 0 ? { manualTitle: "1" } : {}
+            ...record6.manualTitleSource !== void 0 ? { manualTitle: "1" } : {},
+            ...o.partOfFolder ? {} : { useDefaultFolder: "1" }
           });
         } catch (error) {
           const code = error.code;
@@ -57802,12 +57818,17 @@ var init_link2 = __esm({
       }
       schedule(id, delay) {
         const state = this.syncs.get(id);
-        if (!state || this.closed) return;
+        if (!state || this.closed || state.retry) return;
         clearTimeout(state.debounce);
         state.debounce = setTimeout(() => void this.syncNow(id).catch(() => void 0), delay);
         state.debounce.unref?.();
       }
-      /** Syncs the artifact now (joining a sync under way, which then runs once more). Failures are kept, not thrown. */
+      /** Site notifications also wait for a pending retry, which reads the latest manifest. */
+      async syncFromSite(id) {
+        if (!this.syncs.has(id)) this.track(id);
+        if (!this.syncs.get(id)?.retry) await this.syncNow(id);
+      }
+      /** Syncs now, joining a pass under way and repeating it on success. Failures are kept for the next retry. */
       syncNow(id) {
         const state = this.syncs.get(id);
         if (!state) return Promise.resolve();
@@ -57830,11 +57851,13 @@ var init_link2 = __esm({
               state.lastError = message4(error);
               state.lastCode = remoteErrorCode(error);
               this.o.log(`link: sync of ${id} failed: ${state.lastError}`);
+              clearTimeout(state.debounce);
               if (error.code !== "unauthorized" && this.syncs.get(id) === state && !this.closed) {
                 const wait = this.backoff(state.attempt++);
                 state.retry = setTimeout(() => void this.syncNow(id), wait);
                 state.retry.unref?.();
               }
+              break;
             }
           } while (state.again && this.syncs.get(id) === state);
         })().finally(() => {
@@ -57944,20 +57967,7 @@ var init_link2 = __esm({
             else setBase(result2.path, result2.etag);
           }
         };
-        for (const write of pushes) {
-          let content = null;
-          try {
-            const bytes = readFileSync27(inside(root, write.path));
-            content = bytes.toString("base64");
-            batchBytes += bytes.length;
-          } catch {
-            content = null;
-          }
-          batch.push({ path: write.path, content, if_match: write.if_match ?? null });
-          if (batchBytes >= PUSH_BATCH_BYTES) await flush();
-        }
-        await flush();
-        const edited = [];
+        const edited = /* @__PURE__ */ new Set();
         const kept = [];
         const pull = async (path4) => {
           const file = inside(root, path4);
@@ -57971,7 +57981,7 @@ var init_link2 = __esm({
             setBase(path4, null);
           }
           state.hashes.delete(path4);
-          edited.push(path4);
+          edited.add(path4);
         };
         const keep = (path4) => {
           const file = inside(root, path4);
@@ -57981,45 +57991,70 @@ var init_link2 = __esm({
           writeFileAtomic(copy, readFileSync27(file));
           kept.push(path4);
         };
-        for (const path4 of pulls) {
-          if (pushable(path4) && this.hashNow(root, path4) !== (local.get(path4) ?? null)) {
-            conflicts.push(path4);
-            continue;
+        const recordProgress = (complete3) => {
+          if (this.syncs.get(id) !== state) return;
+          state.pending = state.pending.filter((p) => (base[p] ?? null) !== (local.get(p) ?? null) && !edited.has(p));
+          const fresh = this.o.store.get(id);
+          if (!fresh?.remote || fresh.remote.name !== remote2.name) return;
+          const patch = { updatedAt: fresh.updatedAt };
+          if (baseChanged || complete3 && !fresh.remote.syncedAt) {
+            patch.remote = { ...fresh.remote, base, syncedAt: complete3 ? (/* @__PURE__ */ new Date()).toISOString() : fresh.remote.syncedAt };
           }
-          await pull(path4);
-        }
-        for (const path4 of [...new Set(conflicts)]) {
-          keep(path4);
-          await pull(path4);
-        }
-        state.pending = state.pending.filter((p) => (base[p] ?? null) !== (local.get(p) ?? null) && !conflicts.includes(p));
-        const fresh = this.o.store.get(id);
-        if (!fresh?.remote || fresh.remote.name !== remote2.name) return;
-        const patch = { updatedAt: fresh.updatedAt };
-        if (baseChanged || !fresh.remote.syncedAt) patch.remote = { ...fresh.remote, base, syncedAt: (/* @__PURE__ */ new Date()).toISOString() };
-        const hostTitle = pushedTitle ?? manifest.title;
-        if (hostTitle && hostTitle !== fresh.title && fresh.title === record6.title) patch.title = hostTitle.slice(0, 200);
-        const now3 = Date.now();
-        const agentCall = now3 < state.agentUntil;
-        const people = edited.filter((path4) => !notAnEdit(path4) && (state.personPaths.has(path4) || !state.agentPaths.has(path4) && !agentCall));
-        for (const path4 of edited) {
-          state.agentPaths.delete(path4);
-          state.personPaths.delete(path4);
-        }
-        for (const [path4, until] of state.agentPaths) if (until < now3) state.agentPaths.delete(path4);
-        if (people.length) {
-          const at2 = (/* @__PURE__ */ new Date()).toISOString();
-          patch.lastUserEditAt = at2;
-          patch.userEdits = userEditsAfter(fresh, people, at2);
-        }
-        if (Object.keys(patch).length > 1) this.o.store.update(id, patch);
-        if (edited.length) this.o.log(`link: ${id}: pulled ${edited.length} file(s) from ${remote2.name}`);
-        if (kept.length || conflicts.length) {
-          const paths = [...new Set(conflicts)];
-          this.tell(
-            fresh,
-            `[Open Artifacts] People changed ${paths.length === 1 ? "a file" : `${paths.length} files`} of "${fresh.title}" (${artifactUrl(id)}) on ${remote2.host} that you changed too: ${paths.join(", ")}. Their version is now in the folder${kept.length ? `; yours is kept under ${root}/_agent/conflicts/` : ""}. Read ${paths.length === 1 ? "it" : "them"} again (Artifact {action: "read", url, paths}) and re-apply your change.`
-          );
+          const hostTitle = pushedTitle ?? manifest.title;
+          if (complete3 && hostTitle && hostTitle !== fresh.title && fresh.title === record6.title) patch.title = hostTitle.slice(0, 200);
+          const now3 = Date.now();
+          const agentCall = now3 < state.agentUntil;
+          const people = [...edited].filter((path4) => !notAnEdit(path4) && (state.personPaths.has(path4) || !state.agentPaths.has(path4) && !agentCall));
+          for (const path4 of edited) {
+            state.agentPaths.delete(path4);
+            state.personPaths.delete(path4);
+          }
+          for (const [path4, until] of state.agentPaths) if (until < now3) state.agentPaths.delete(path4);
+          if (people.length) {
+            const at2 = (/* @__PURE__ */ new Date()).toISOString();
+            patch.lastUserEditAt = at2;
+            patch.userEdits = userEditsAfter(fresh, people, at2);
+          }
+          if (Object.keys(patch).length > 1) this.o.store.update(id, patch);
+          if (edited.size) this.o.log(`link: ${id}: pulled ${edited.size} file(s) from ${remote2.name}`);
+          const paths = [...new Set(conflicts)].filter((path4) => edited.has(path4));
+          if (paths.length) {
+            const hasCopies = kept.some((path4) => edited.has(path4));
+            this.tell(
+              fresh,
+              `[Open Artifacts] People changed ${paths.length === 1 ? "a file" : `${paths.length} files`} of "${fresh.title}" (${artifactUrl(id)}) on ${remote2.host} that you changed too: ${paths.join(", ")}. Their version is now in the folder${hasCopies ? `; yours is kept under ${root}/_agent/conflicts/` : ""}. Read ${paths.length === 1 ? "it" : "them"} again (Artifact {action: "read", url, paths}) and re-apply your change.`
+            );
+          }
+        };
+        let complete2 = false;
+        try {
+          for (const write of pushes) {
+            let content = null;
+            try {
+              const bytes = readFileSync27(inside(root, write.path));
+              content = bytes.toString("base64");
+              batchBytes += bytes.length;
+            } catch {
+              content = null;
+            }
+            batch.push({ path: write.path, content, if_match: write.if_match ?? null });
+            if (batchBytes >= PUSH_BATCH_BYTES) await flush();
+          }
+          await flush();
+          for (const path4 of pulls) {
+            if (pushable(path4) && this.hashNow(root, path4) !== (local.get(path4) ?? null)) {
+              conflicts.push(path4);
+              continue;
+            }
+            await pull(path4);
+          }
+          for (const path4 of [...new Set(conflicts)]) {
+            keep(path4);
+            await pull(path4);
+          }
+          complete2 = true;
+        } finally {
+          recordProgress(complete2);
         }
       }
       /**
@@ -58069,7 +58104,9 @@ var init_link2 = __esm({
             stream2.attempt = 0;
             stream2.lastError = null;
             stream2.lastCode = null;
-            for (const [id, state] of this.syncs) if (state.lastError && this.o.store.get(id)?.remote?.name === name) this.schedule(id, 0);
+            for (const [id, state] of this.syncs) {
+              if ((state.lastCode === "unreachable" || state.lastCode === "signed_out") && this.o.store.get(id)?.remote?.name === name) void this.syncNow(id);
+            }
             for await (const sse of readSse3(response.body)) {
               const event = parseLinkEvent(sse);
               if (event) await this.handleEvent(name, event);
@@ -58164,8 +58201,7 @@ var init_link2 = __esm({
             const state = this.syncs.get(record6.id);
             const byAgent = /^agent\b/.test(String(event.author ?? ""));
             if (state) for (const path4 of event.paths ?? []) byAgent ? state.agentPaths.set(path4, Date.now() + AGENT_PATH_MS) : state.personPaths.add(path4);
-            if (!state) this.track(record6.id);
-            await this.syncNow(record6.id);
+            await this.syncFromSite(record6.id);
             return;
           }
           case "artifact": {
@@ -58180,10 +58216,7 @@ var init_link2 = __esm({
               );
               return;
             }
-            if (event.title && event.title !== record6.title) {
-              if (!this.syncs.has(record6.id)) this.track(record6.id);
-              await this.syncNow(record6.id);
-            }
+            if (event.title && event.title !== record6.title) await this.syncFromSite(record6.id);
             if (isRecordValue(event.capabilities) && this.o.needsPages?.(record6) === true) {
               const caps = event.capabilities;
               const fresh = this.o.store.setCapabilities(record6.id, Object.keys(caps).length ? caps : null);
@@ -63087,7 +63120,7 @@ var init_folder_shares2 = __esm({
           try {
             const current = this.o.store.get(artifact.id);
             if (current && !current.remote) {
-              await link.publish(current, remote2);
+              await link.publish(current, remote2, { partOfFolder: true });
               touched.add(artifact.id);
               if (options.automatic) this.o.log(`audit: published ${artifact.id} to ${entry2.id} as part of the folder ${id} by itself`);
             }
@@ -67773,19 +67806,19 @@ ${body ?? `(The type ${type.id} has no SKILL.md: ${type.description})`}`;
 });
 
 // packages/daemon/src/page-meta.ts
-import { closeSync as closeSync8, openSync as openSync8, readSync as readSync6, statSync as statSync27 } from "node:fs";
+import { closeSync as closeSync9, openSync as openSync9, readSync as readSync6, statSync as statSync27 } from "node:fs";
 import { extname as extname4, join as join78, relative as relative14, resolve as resolve36, sep as sep18 } from "node:path";
 function readHead2(file) {
   let fd = null;
   try {
-    fd = openSync8(file, "r");
+    fd = openSync9(file, "r");
     const buf = Buffer.alloc(HEAD_BYTES);
     const n2 = readSync6(fd, buf, 0, HEAD_BYTES, 0);
     return buf.subarray(0, n2).toString("utf8");
   } catch {
     return null;
   } finally {
-    if (fd !== null) closeSync8(fd);
+    if (fd !== null) closeSync9(fd);
   }
 }
 function pictureAt(root, href) {
@@ -68154,7 +68187,7 @@ var init_chrome = __esm({
 
 // packages/server-sdk/src/snapshot.ts
 import { spawn as spawn8 } from "node:child_process";
-import { closeSync as closeSync9, existsSync as existsSync33, mkdtempSync as mkdtempSync6, openSync as openSync9, readFileSync as readFileSync37 } from "node:fs";
+import { closeSync as closeSync10, existsSync as existsSync33, mkdtempSync as mkdtempSync6, openSync as openSync10, readFileSync as readFileSync37 } from "node:fs";
 import { tmpdir as tmpdir4 } from "node:os";
 import { join as join80, win32 as win327 } from "node:path";
 function windowsCandidates(env = process.env) {
@@ -68199,7 +68232,7 @@ async function snapshotPage(chrome, request2) {
 async function snapshotPageAndRead(chrome, request2) {
   const profile = mkdtempSync6(join80(tmpdir4(), "open-artifacts-snapshot-"));
   const stderr = join80(profile, "chrome-stderr.log");
-  const fd = openSync9(stderr, "a");
+  const fd = openSync10(stderr, "a");
   const child = spawn8(
     chrome,
     [
@@ -68221,7 +68254,7 @@ async function snapshotPageAndRead(chrome, request2) {
     ],
     { stdio: ["ignore", "ignore", fd] }
   );
-  closeSync9(fd);
+  closeSync10(fd);
   let ws = null;
   let endpoint = null;
   let timer;
@@ -68369,7 +68402,7 @@ __export(daemon_exports, {
 });
 import { randomBytes as randomBytes17 } from "node:crypto";
 import { EventEmitter as EventEmitter6 } from "node:events";
-import { appendFileSync as appendFileSync6, createReadStream as createReadStream2, existsSync as existsSync34, mkdirSync as mkdirSync15, openSync as openSync10, readFileSync as readFileSync38, readdirSync as readdirSync28, rmSync as rmSync26, statSync as statSync28, watch as watch4, writeFileSync as writeFileSync15, writeSync as writeSync2, closeSync as closeSync10 } from "node:fs";
+import { appendFileSync as appendFileSync6, createReadStream as createReadStream2, existsSync as existsSync34, mkdirSync as mkdirSync15, openSync as openSync11, readFileSync as readFileSync38, readdirSync as readdirSync28, rmSync as rmSync26, statSync as statSync28, watch as watch4, writeFileSync as writeFileSync15, writeSync as writeSync2, closeSync as closeSync11 } from "node:fs";
 import { cp as cp4 } from "node:fs/promises";
 import { createServer as createServer3 } from "node:http";
 import { userInfo } from "node:os";
@@ -69327,9 +69360,9 @@ data: ${JSON.stringify({ view: view2, key: claimed.key, session: claimed.session
         ensureDir(openArtifactsHome2());
         const lock = files.lock();
         try {
-          const fd = openSync10(lock, "wx", 384);
+          const fd = openSync11(lock, "wx", 384);
           writeSync2(fd, String(process.pid));
-          closeSync10(fd);
+          closeSync11(fd);
         } catch {
           const other = Number(readFileSync38(lock, "utf8"));
           let alive3 = false;
@@ -73615,7 +73648,7 @@ import { join as join34 } from "node:path";
 var nothingFound = () => ({ current: null, legacy: null, conflict: null, folders: [], notes: [] });
 
 // packages/daemon/src/agent-apps/files.ts
-import { existsSync as existsSync22, lstatSync as lstatSync4, mkdirSync as mkdirSync8, readFileSync as readFileSync18, realpathSync as realpathSync7, renameSync as renameSync7, rmdirSync as rmdirSync3, rmSync as rmSync10, symlinkSync as symlinkSync2, unlinkSync as unlinkSync2 } from "node:fs";
+import { existsSync as existsSync22, lstatSync as lstatSync4, mkdirSync as mkdirSync8, readFileSync as readFileSync18, realpathSync as realpathSync7, renameSync as renameSync7, rmdirSync as rmdirSync3, rmSync as rmSync10, symlinkSync as symlinkSync2, unlinkSync as unlinkSync3 } from "node:fs";
 import { basename as basename8, dirname as dirname15, join as join32, relative as relative10 } from "node:path";
 
 // packages/daemon/src/agent-apps/yaml.ts
@@ -73769,7 +73802,7 @@ function sibling(target, what, now3, aside = dirname15(target)) {
 function removeEntry(path4) {
   if (!isLink(path4)) return rmSync10(path4, { recursive: true, force: true });
   try {
-    unlinkSync2(path4);
+    unlinkSync3(path4);
   } catch {
     rmdirSync3(path4);
   }
@@ -74018,7 +74051,7 @@ function copyDriver(options) {
 
 // packages/daemon/src/agent-apps/ledger.ts
 init_paths();
-import { closeSync as closeSync6, mkdirSync as mkdirSync9, openSync as openSync6, readFileSync as readFileSync19, rmSync as rmSync11, statSync as statSync16, writeSync } from "node:fs";
+import { closeSync as closeSync7, mkdirSync as mkdirSync9, openSync as openSync7, readFileSync as readFileSync19, rmSync as rmSync11, statSync as statSync16, writeSync } from "node:fs";
 import { dirname as dirname16 } from "node:path";
 function readLedger(ctx) {
   const value = record5(readJsonFile3(agentInstallsOf(ctx.home)));
@@ -74090,9 +74123,9 @@ function withLedgerLock(file, run2) {
   const deadline3 = Date.now() + LOCK_WAIT_MS;
   for (; ; ) {
     try {
-      const fd = openSync6(lock, "wx", 384);
+      const fd = openSync7(lock, "wx", 384);
       writeSync(fd, String(process.pid));
-      closeSync6(fd);
+      closeSync7(fd);
       break;
     } catch (error) {
       const code = error.code;

@@ -4,7 +4,7 @@ description: "做要长期保留、修改、评论或导出的作品时用：PPT
 metadata:
   display_name: Open Artifacts
   display_description: "在本机做幻灯片、设计稿、白板、数据看板、文档和动画短片，在浏览器里查看、修改、评论和导出。"
-  generated-by: open-artifacts 0.28.600
+  generated-by: open-artifacts 0.29.0
 ---
 
 # Make an artifact: `/open-artifacts <type> <what to make>`
@@ -232,7 +232,8 @@ beyond it (running commands, sending things, opening links).
   rename them and give them a description or a home page, when the person asks. What you file in a folder that is
   shared to a site waits there, not sent, until the person sends it. Sharing a folder, stopping it, leaving things out
   of its share and `follow auto` are the person's (`open-artifacts folder share` refuses inside your session); a
-  shared folder is not deleted.
+  shared folder is not deleted. On a site, creating through MCP without `library_folder` uses the person's saved
+  default folder and its sharing. Use `library_folder: "top"` if they ask for the top level on that site.
 - A share call that answers `scope_missing` needs this computer connected again: the person runs
   `open-artifacts site login <site>`. One that answers `upgrade_required`: tell the person and give them its
   address (`current.url`); do not try another way.
