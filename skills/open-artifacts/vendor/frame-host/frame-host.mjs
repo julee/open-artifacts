@@ -467,6 +467,12 @@ var LIBRARY_ROUTES = {
   folderShare: "folder.share",
   delete: "artifacts.delete",
   ask: "artifacts.ask",
+  /**
+   * `POST ?id=&name=`, the bytes of an image (`Content-Type: application/octet-stream`): kept for a message of the Ask
+   * pane, answered as {@link AskAttachmentResult}. From this daemon's own Shell only (or the CLI's token), never from
+   * inside an agent's session. See `ask-attachments.ts`.
+   */
+  attach: "artifacts.attach",
   adopt: "artifacts.adopt",
   tools: "tools",
   /**
@@ -599,7 +605,7 @@ var MOVE_REFUSAL_ERRORS = {
 };
 
 // packages/protocol/src/harness.ts
-var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.start", "session.models", "wake.comment.marks"]);
+var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.start", "session.models", "wake.comment.marks", "wake.request.attachments"]);
 var RECENT_SESSION_WINDOW_MS = 24 * 60 * 6e4;
 
 // packages/protocol/src/type-server.ts
