@@ -44,9 +44,12 @@ S="$HOME/Library/Application Support/TailscaleCLI/tailscaled.sock"
 配置片段见 [`examples/shadowrocket.conf`](../examples/shadowrocket.conf)。「全局路由」要选「配置」。改完保存，在首页把开关关掉
 再打开。重点检查 `[General]` 的 `bypass-tun`：很多默认配置带着 `100.64.0.0/10`，要删掉。
 
+**必须设置「总是真实 IP」**：在「配置 → 通用配置 → 总是真实 IP」（即 `[General]` 的 `always-real-ip`）里添加
+`*.<ALIAS>` 和 `<ALIAS>` 两项。不加的话，utun 仍会对这些域名返回 `198.18.x.x` 假 IP，`[Host]` 的映射不起作用，访问失败。
+
 日志里看到 `tcp tunnel dummy ip 198.18.x.x => <ALIAS>` 加 `tailscale route unavailable`，说明规则命中了，但域名没有被解析成
-tailnet 地址（`[Host]` 没生效）。先用 `http://<MAC_TS_IP>:4800/` 确认 Tailscale 本身通（应显示 Misdirected request），再
-检查 `[Host]`，或者改用片段里不带 `no-resolve` 的 `IP-CIDR,<MAC_TS_IP>/32` 规则。
+tailnet 地址。先检查上面的「总是真实 IP」有没有加这两个域名；再用 `http://<MAC_TS_IP>:4800/` 确认 Tailscale 本身通
+（应显示 Misdirected request），再检查 `[Host]`，或者改用片段里不带 `no-resolve` 的 `IP-CIDR,<MAC_TS_IP>/32` 规则。
 
 ## 从 dsh web 打开作品
 
@@ -58,7 +61,7 @@ tailnet 地址（`[Host]` 没生效）。先用 `http://<MAC_TS_IP>:4800/` 确�
 | 现象 | 原因 / 处理 |
 |---|---|
 | 502 | 请求被交给了远端代理。看客户端日志命中的是哪条规则 |
-| `tailscale route unavailable`（Shadowrocket） | 域名没解析到 tailnet 地址，见上文 |
+| `tailscale route unavailable`（Shadowrocket） | 域名拿到的是假 IP：「总是真实 IP」里加 `*.<ALIAS>` 和 `<ALIAS>`，见上文 |
 | 421 Misdirected request（用别名访问时） | Host 不在别名列表里，或 daemon 不是补丁版（`daemon status` 看版本和路径） |
 | 页面只有顶栏，编辑器空白 | 子域名 `*.<ALIAS>` 没走对：检查通配的 hosts 映射和 fake-ip 过滤 |
 | Ask 栏显示“会话离线” | 拥有作品的 DSH 会话没在运行。消息照样能发，DSH 会恢复那个会话再投递 |
