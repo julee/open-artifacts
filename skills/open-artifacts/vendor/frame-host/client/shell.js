@@ -405,6 +405,13 @@
     window.addEventListener("message", (ev) => {
       const m = ev.data;
       if (!m || typeof m !== "object") return;
+      if (frame && ev.source === frame.contentWindow && m.boardEmbed === "port") {
+        const port = ev.ports[0];
+        if (port !== void 0 && window.parent !== window) {
+          window.parent.postMessage({ boardEmbed: "port", ...m.want === true ? { want: true } : {} }, "*", [port]);
+        }
+        return;
+      }
       if (frame && ev.source === frame.contentWindow && ev.origin === contentOrigin) {
         pageWin = ev.source;
         takeOver();

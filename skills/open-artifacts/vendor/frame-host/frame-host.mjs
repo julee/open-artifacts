@@ -6066,6 +6066,27 @@ function stopChild(child, options) {
     later(graceMs, kill);
   });
 }
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+function pidOf(value) {
+  const pid = Number(value);
+  return Number.isInteger(pid) && pid > 1 ? pid : null;
+}
+function whenProcessGone(pid, gone, everyMs = 500) {
+  const timer = setInterval(() => {
+    if (processAlive(pid)) return;
+    clearInterval(timer);
+    gone();
+  }, everyMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}
 
 // packages/server-sdk/src/chrome.ts
 import { readFileSync as readFileSync7, rmSync as rmSync4 } from "node:fs";
@@ -6115,24 +6136,24 @@ function waitForDevTools(wait) {
     poll = setInterval(check, 50);
   });
 }
-function closeBrowserAt(endpoint, waitMs = 3e3, exitMs = 5e3) {
+function closeBrowserAt(endpoint, waitMs = 3e3, exitMs = 5e3, answerMs = 1e4) {
   return new Promise((resolve8) => {
     let socket;
     let pid = null;
     let closing = false;
     let hungUp = false;
-    let unanswered;
-    const timer = setTimeout(() => hangUp(), waitMs);
+    let timer = setTimeout(() => hangUp(), answerMs);
     const askToClose = () => {
       if (closing || hungUp) return;
       closing = true;
+      clearTimeout(timer);
+      timer = setTimeout(hangUp, waitMs);
       socket.send(JSON.stringify({ id: 2, method: "Browser.close" }));
     };
     const hangUp = () => {
       if (hungUp) return;
       hungUp = true;
       clearTimeout(timer);
-      clearTimeout(unanswered);
       try {
         socket?.close();
       } catch {
@@ -6149,7 +6170,8 @@ function closeBrowserAt(endpoint, waitMs = 3e3, exitMs = 5e3) {
       "open",
       () => {
         socket.send(JSON.stringify({ id: 1, method: "SystemInfo.getProcessInfo" }));
-        unanswered = setTimeout(askToClose, 1e3);
+        clearTimeout(timer);
+        timer = setTimeout(askToClose, answerMs);
       },
       { once: true }
     );
@@ -6677,6 +6699,16 @@ function loopbackHostPort(host) {
 
 // packages/server-sdk/src/daemon.ts
 adoptLegacyEnvNames(process.env);
+var ENV_KEYS = ["OPEN_ARTIFACTS_PROTOCOL", "OPEN_ARTIFACTS_TYPE", "OPEN_ARTIFACTS_TYPE_DIR", "OPEN_ARTIFACTS_PORT", "OPEN_ARTIFACTS_SECRET", "OPEN_ARTIFACTS_DAEMON_URL", "OPEN_ARTIFACTS_DAEMON_PID", "OPEN_ARTIFACTS_TYPE_TOKEN", "OPEN_ARTIFACTS_STATE_DIR"];
+function typeServerEnv(env = process.env) {
+  const out = {};
+  const named = adoptLegacyEnvNames({ ...env });
+  for (const key of ENV_KEYS) {
+    const value = named[key];
+    if (value) out[key] = value;
+  }
+  return out;
+}
 var TypeApiMcpError = class extends OpenArtifactsError {
   retryable;
   constructor(code, message, retryable, status) {
@@ -8124,6 +8156,8 @@ async function serve(options) {
   };
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
+  const daemon = pidOf(typeServerEnv().OPEN_ARTIFACTS_DAEMON_PID);
+  if (daemon) whenProcessGone(daemon, stop);
   server.ready();
   server.log(`${server.type} type server at ${server.origin}/ (pid ${process.pid}${threadId ? `, thread ${threadId}` : ""}, ${hostname2()})`);
   return server;

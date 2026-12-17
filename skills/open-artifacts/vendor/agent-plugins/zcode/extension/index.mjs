@@ -1142,7 +1142,12 @@ var LATER_ITEMS = [
   (\`open-artifacts agents install | update | uninstall | migrate | repair | remove-legacy | prepare\`,
   \`agents update --all\`, \`agents skill install | update | remove\`) is the person's, in their terminal or Desktop's
   Agent plugins page: these refuse inside your session, so ask them. \`open-artifacts agents list\` only reads: it shows which plugin
-  version each app has and whether it needs an update.`,
+  version each app has and whether it needs an update. For manual installation, use the [app's guide](https://github.com/openartifactsai/open-artifacts/blob/main/plugins/README.md#install-and-upgrade).
+  If it offers a ZIP, download only that app's file from [GitHub Releases](https://github.com/openartifactsai/open-artifacts/releases).
+  For Codex, extract \`open-artifacts-codex.zip\` and register the \`open-artifacts-codex/\` folder as a marketplace.
+  Upload \`open-artifacts-doubao.zip\` directly in Doubao Work.
+  For MiniMax Code, extract \`open-artifacts-minimax.zip\` and copy its \`minimax/\` folder as directed. Doubao Work and MiniMax Code
+  download the runtime on first use if no compatible version is installed.`,
   `**A copy link** (\`https://\u2026/a/<id>/copy\`) is an artifact someone shared to the web:
   \`Artifact {action: "import", source: "<the link>"}\` (or \`open-artifacts import <the link>\`) makes a local copy
   of it, a new artifact of this computer that opens for the person. The share page's own link (\`\u2026/a/<id>\`) works too,
@@ -2033,6 +2038,11 @@ function daemonEnv(env, home) {
   if (!homeFromEnv(out)) out.OPEN_ARTIFACT_HOME = resolveHome({ env: out });
   return out;
 }
+var APP_PID_VARIABLE = "OPEN_ARTIFACTS_APP_PID";
+function withApp(env, endWithApp) {
+  const { [APP_PID_VARIABLE]: _inherited, ...out } = env;
+  return endWithApp ? { ...out, [APP_PID_VARIABLE]: String(process.pid) } : out;
+}
 function adopted(env) {
   const copy = { ...env };
   adoptLegacyEnv(copy);
@@ -2149,7 +2159,7 @@ function startDaemonProcess(bin, options = {}) {
 }
 async function ensureDaemon(options = {}) {
   const { timeoutMs = 15e3 } = options;
-  const env = adopted(options.env ?? process.env);
+  const env = withApp(adopted(options.env ?? process.env), options.endWithApp);
   const home = options.home ?? env.OPEN_ARTIFACTS_HOME ?? void 0;
   const running = await readDaemon(home);
   let plan = daemonStartPlan({ ...options, env });
@@ -2587,7 +2597,7 @@ import { join as join5, resolve as resolve3 } from "node:path";
 // packages/harness-kit/package.json
 var package_default = {
   name: "@openartifactsai/harness-kit",
-  version: "0.30.0",
+  version: "0.31.0",
   private: true,
   type: "module",
   description: "The SDK an agent app uses to integrate Open Artifacts: find or start the local daemon, hold a Harness API connection that reconnects, register the tools, take comment wakes and page opens, and follow the artifacts its sessions make.",
@@ -2598,7 +2608,7 @@ var package_default = {
     "./legacy": "./src/legacy.ts"
   },
   dependencies: {
-    "@openartifactsai/protocol": "0.30.0"
+    "@openartifactsai/protocol": "0.31.0"
   },
   sideEffects: false,
   engines: {
