@@ -51,8 +51,10 @@ Homebrew 版的 `tailscaled --tun=userspace-networking` 没有虚拟网卡。tai
 **从本机发起一条到 127.0.0.1:<端口> 的连接**转交过去。所以 daemon 不用改监听地址（仍是 127.0.0.1:4800），看到的来源也是
 127.0.0.1，第一道检查天然通过。
 
-Tailscale App 版（有虚拟网卡）不是这样：连接以 tailnet 地址进来，daemon 会回 404。这时需要在 Mac 上自己做一次本机转发
-（例如 `socat` 从 Tailscale IP 转到 127.0.0.1:4800）。
+虚拟网卡不是这样。官方 App、`tailscaled --tun=tailscale0`、容器里的内核 TUN，都把解密后的包写入 `tailscale0`，由内核协议栈
+交给监听套接字。daemon 只听 `127.0.0.1`，连接以对方的 tailnet 地址为来源进来，第一道检查失败，回 **404**。只把目的地址
+DNAT 到 `127.0.0.1` 也不够：来源地址没变，还是 404。要在 `nat/INPUT` 再 SNAT 到来源 `127.0.0.1`，conntrack 负责回程还原。
+做法、固定端口的规则和端口不固定时的 `examples/loop-forward.sh` 见 [docs/tun.md](tun.md)。
 
 ## 补丁解决“Host 头”和“页面地址”
 

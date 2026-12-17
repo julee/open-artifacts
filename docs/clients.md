@@ -63,6 +63,7 @@ tailnet 地址。先检查上面的「总是真实 IP」有没有加这两个域
 | 502 | 请求被交给了远端代理。看客户端日志命中的是哪条规则 |
 | `tailscale route unavailable`（Shadowrocket） | 域名拿到的是假 IP：「总是真实 IP」里加 `*.<ALIAS>` 和 `<ALIAS>`，见上文 |
 | 421 Misdirected request（用别名访问时） | Host 不在别名列表里，或 daemon 不是补丁版（`daemon status` 看版本和路径） |
+| 404 Not found（用别名访问时） | 来源不是回环。虚拟网卡模式只做 DNAT、或什么都没做时就是这样；补上 `nat/INPUT` 的 SNAT，见 [tun.md](tun.md) |
 | 页面只有顶栏，编辑器空白 | 子域名 `*.<ALIAS>` 没走对：检查通配的 hosts 映射和 fake-ip 过滤 |
 | Ask 栏显示“会话离线” | 拥有作品的 DSH 会话没在运行。消息照样能发，DSH 会恢复那个会话再投递 |
 | 复制按钮无效 | http 页面不是安全上下文，剪贴板 API 不可用 |
