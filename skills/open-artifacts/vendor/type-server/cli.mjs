@@ -662,10 +662,11 @@ var init_harness = __esm({
 });
 
 // packages/protocol/src/type-server.ts
-var TYPE_API_ROUTES, ARTIFACT_INFO_MAX_LINKS;
+var PREVIEW_ACTION, TYPE_API_ROUTES, ARTIFACT_INFO_MAX_LINKS;
 var init_type_server = __esm({
   "packages/protocol/src/type-server.ts"() {
     "use strict";
+    PREVIEW_ACTION = "open-artifacts.preview";
     TYPE_API_ROUTES = {
       artifact: "artifact",
       wake: "wake",
@@ -1456,12 +1457,12 @@ var init_shell = __esm({
 // packages/protocol/src/tools.ts
 function toolDefinitions(remote = { any: false, actions: false }) {
   return Object.keys(TOOL_SCHEMAS).map((name) => {
-    const open4 = name === "Artifact" ? remote.any : remote.actions;
+    const open5 = name === "Artifact" ? remote.any : remote.actions;
     return {
       name,
       description: TOOL_DESCRIPTIONS[name],
       inputSchema: TOOL_SCHEMAS[name],
-      annotations: open4 ? { ...TOOL_ANNOTATIONS[name], openWorldHint: true } : TOOL_ANNOTATIONS[name],
+      annotations: open5 ? { ...TOOL_ANNOTATIONS[name], openWorldHint: true } : TOOL_ANNOTATIONS[name],
       actions: TOOL_ACTION_KINDS[name],
       remoteActions: [...TOOL_REMOTE_ACTIONS[name]]
     };
@@ -2118,8 +2119,8 @@ var init_pending = __esm({
           options.onSettled?.();
           return Promise.reject(signal.reason);
         }
-        return new Promise((resolve20, reject2) => {
-          const entry = { meta: options.meta, resolve: resolve20, reject: reject2, timer: void 0, options, onAbort: void 0 };
+        return new Promise((resolve21, reject2) => {
+          const entry = { meta: options.meta, resolve: resolve21, reject: reject2, timer: void 0, options, onAbort: void 0 };
           this.calls.set(key2, entry);
           this.arm(key2, entry, options.timeoutMs);
           if (signal) {
@@ -2714,11 +2715,11 @@ function lanAddresses(interfaces = networkInterfaces()) {
   return [...rank.keys()].sort((a, b) => rank.get(a) - rank.get(b));
 }
 function answers(host, port) {
-  return new Promise((resolve20) => {
+  return new Promise((resolve21) => {
     const socket = connect({ host, port });
     const done2 = (taken) => {
       socket.destroy();
-      resolve20(taken);
+      resolve21(taken);
     };
     socket.setTimeout(300, () => done2(false));
     socket.once("connect", () => done2(true));
@@ -2729,23 +2730,23 @@ async function answersAnyPort(address) {
   const server = createServer();
   let port = 0;
   try {
-    port = await new Promise((resolve20, reject2) => {
+    port = await new Promise((resolve21, reject2) => {
       server.once("error", reject2);
-      server.listen(0, address, () => resolve20(server.address()?.port ?? 0));
+      server.listen(0, address, () => resolve21(server.address()?.port ?? 0));
     });
   } catch {
     return false;
   } finally {
-    await new Promise((resolve20) => server.close(() => resolve20()));
+    await new Promise((resolve21) => server.close(() => resolve21()));
   }
   return port > 0 && answers(address, port);
 }
 function listen(server, port, host) {
-  return new Promise((resolve20, reject2) => {
+  return new Promise((resolve21, reject2) => {
     server.once("error", reject2);
     server.listen(port, host, () => {
       server.off("error", reject2);
-      resolve20();
+      resolve21();
     });
   });
 }
@@ -3364,12 +3365,12 @@ function stopChild(child2, options) {
   if (hasExited(child2)) return Promise.resolve(true);
   const { graceMs, endStdin = false, settleMs = 1e3 } = options;
   const signal = options.signal === void 0 ? "SIGTERM" : options.signal;
-  return new Promise((resolve20) => {
+  return new Promise((resolve21) => {
     let timer;
     const finish = (exited) => {
       clearTimeout(timer);
       child2.off("exit", onExit);
-      resolve20(exited);
+      resolve21(exited);
     };
     const onExit = () => finish(true);
     child2.once("exit", onExit);
@@ -4348,7 +4349,7 @@ var init_names = __esm({
     PAGE_ONLY_COLLECTIONS = [VERSION_EDITS_COLLECTION];
     PIECES_COLLECTION = "pieces";
     PICTURE_TAG = "Open Artifacts motion sheet ";
-    LOOK_PATHS = ["look/ask", "look/seen", "look/brief", "look/notes"];
+    LOOK_PATHS = ["look/ask", "look/seen"];
     FILM_META_PATH = "film/meta";
     FILM_SCRIPT_PATH = "film/script";
     SCENES_MODULE = "scenes.json";
@@ -4821,6 +4822,19 @@ var init_split = __esm({
   }
 });
 
+// packages/motion-core/src/first-looks.ts
+var FIRST_LOOKS_MODULE, LOOK_CODE_PATTERN, isFirstLooksModule;
+var init_first_looks = __esm({
+  "packages/motion-core/src/first-looks.ts"() {
+    "use strict";
+    init_json();
+    init_names();
+    FIRST_LOOKS_MODULE = "first-looks.json";
+    LOOK_CODE_PATTERN = /^first-look-[0-9]\.txt$/;
+    isFirstLooksModule = (name) => name === FIRST_LOOKS_MODULE || LOOK_CODE_PATTERN.test(name);
+  }
+});
+
 // packages/motion-core/src/film/decode.ts
 var init_decode = __esm({
   "packages/motion-core/src/film/decode.ts"() {
@@ -4832,6 +4846,7 @@ var init_decode = __esm({
     init_tuning();
     init_scenes_file();
     init_split();
+    init_first_looks();
   }
 });
 
@@ -4851,15 +4866,6 @@ var init_controls = __esm({
     init_keyframes();
     init_spec();
     init_tuning();
-  }
-});
-
-// packages/motion-core/src/context-items.ts
-var init_context_items = __esm({
-  "packages/motion-core/src/context-items.ts"() {
-    "use strict";
-    init_json();
-    init_common();
   }
 });
 
@@ -6788,7 +6794,6 @@ var init_flags = __esm({
       "restoreLinks",
       "musicCheck",
       "media",
-      "sources",
       "controls",
       "script",
       "recording",
@@ -6797,12 +6802,13 @@ var init_flags = __esm({
       "fetchFonts",
       "colorRows",
       "storyboard",
+      "firstLooks",
       "answerLooks",
       "lookFlashes",
-      "lookNotes",
       "undoAgent",
       "smoothRestart",
       "phoneEditing",
+      "presenceEffects",
       "movExport",
       "sceneExport",
       "sourceExport"
@@ -6896,7 +6902,7 @@ var init_settings2 = __esm({
     TIMELINE_SETTINGS = {
       rows: DEFAULT_VIDEO_FLAGS.timelineRows,
       move: DEFAULT_VIDEO_FLAGS.moveScenes,
-      cards: "names",
+      cards: "beside",
       strip: DEFAULT_VIDEO_FLAGS.timelineRows,
       stripPx: 160,
       stripPxRange: [80, 360],
@@ -7026,7 +7032,7 @@ function readFilmVersions(documents) {
     if (at2 === null) continue;
     used.add(at2.version);
     if (!recorded.has(at2.version)) strays.add(at2.version);
-    if (isRecordModule(at2.name) || typeof data2.text !== "string" || !shown.has(at2.version)) continue;
+    if (isRecordModule(at2.name) || isFirstLooksModule(at2.name) || typeof data2.text !== "string" || !shown.has(at2.version)) continue;
     const list2 = modules.get(at2.version) ?? /* @__PURE__ */ new Map();
     list2.set(at2.name, data2);
     modules.set(at2.version, list2);
@@ -7090,6 +7096,7 @@ var init_versions = __esm({
     init_scenes_file();
     init_settings2();
     init_cover();
+    init_first_looks();
     VERSION_ID_PATTERN = /^[a-z][a-z0-9]{0,15}$/;
     VERSION_SCRIPT = "window.CUT = kit.scenes();";
     FILM_VERSIONS_PATH = `${FILM_COLLECTION}/versions`;
@@ -7438,8 +7445,10 @@ function checkMetaAndScript(docs, report, context) {
   if (meta === void 0) report.error(FILM_META_PATH, 'missing: write {"v":1, "title":"\u2026", "updatedAt":"\u2026"} first.');
   else if (meta.v !== 1) report.warn(FILM_META_PATH, "v is 1.");
   const script = docs.get(FILM_SCRIPT_PATH);
-  if (script === void 0) report.error(FILM_SCRIPT_PATH, 'missing: the page shows "No animation yet" until it is written (last in its batch).');
-  else if (typeof script.code === "string") {
+  const picking = script === void 0 && docs.has(`${MODULES_COLLECTION}/${FIRST_LOOKS_MODULE}`);
+  if (script === void 0) {
+    if (!picking) report.error(FILM_SCRIPT_PATH, 'missing: the page shows "No animation yet" until it is written (last in its batch).');
+  } else if (typeof script.code === "string") {
     if (script.code.trim() === "") report.error(FILM_SCRIPT_PATH, "code is empty.");
     const syntax = context.syntaxError?.(script.code, "cut.js") ?? null;
     if (syntax !== null) report.error(FILM_SCRIPT_PATH, `does not parse: ${syntax.message}`, syntax.line);
@@ -7603,6 +7612,7 @@ var init_check = __esm({
     init_limits();
     init_names();
     init_scenes_file();
+    init_first_looks();
     init_writes();
     init_versions();
     filmDocumentFile = (path22) => `db/${path22}.json`;
@@ -8013,13 +8023,28 @@ var init_move = __esm({
 });
 
 // packages/motion-core/src/video-clips/caption-files.ts
-var MAX_CAPTION_FILE_BYTES, TIME, TIMING;
+var MAX_CAPTION_FILE_BYTES, LEGACY_BY_LANGUAGE, TIME, TIMING;
 var init_caption_files = __esm({
   "packages/motion-core/src/video-clips/caption-files.ts"() {
     "use strict";
     init_captions();
     init_said();
     MAX_CAPTION_FILE_BYTES = 1024 * 1024;
+    LEGACY_BY_LANGUAGE = {
+      ...Object.fromEntries(["bs", "cs", "hr", "hu", "pl", "ro", "sk", "sl", "sq"].map((tag) => [tag, "windows-1250"])),
+      ...Object.fromEntries(["ba", "be", "bg", "kk", "ky", "mk", "mn", "ru", "sah", "tg", "tt", "uk"].map((tag) => [tag, "windows-1251"])),
+      el: "windows-1253",
+      ...Object.fromEntries(["az", "ku", "tr"].map((tag) => [tag, "windows-1254"])),
+      he: "windows-1255",
+      ...Object.fromEntries(["ar", "fa", "ur"].map((tag) => [tag, "windows-1256"])),
+      ...Object.fromEntries(["et", "lt", "lv"].map((tag) => [tag, "windows-1257"])),
+      vi: "windows-1258",
+      th: "windows-874",
+      ja: "shift_jis",
+      ko: "euc-kr",
+      zh: "gb18030",
+      ...Object.fromEntries(["zh-hant", "zh-tw", "zh-hk", "zh-mo"].map((tag) => [tag, "big5"]))
+    };
     TIME = String.raw`(?:(\d{1,3}):)?(\d{1,2}):(\d{2})[.,](\d{1,3})`;
     TIMING = new RegExp(`^\\s*${TIME}\\s*-->\\s*${TIME}`);
   }
@@ -8418,7 +8443,6 @@ var init_src3 = __esm({
     init_film();
     init_scenes_file();
     init_controls();
-    init_context_items();
     init_scene_faults();
     init_media_names();
     init_clock();
@@ -8432,6 +8456,7 @@ var init_src3 = __esm({
     init_writes();
     init_store_budget();
     init_check();
+    init_first_looks();
     init_view_context();
     init_speed();
     init_cover();
@@ -8808,11 +8833,12 @@ function inferDataFileFormat(name) {
 function inferDataFileFormatOrCsv(name) {
   return inferDataFileFormat(name) ?? "csv";
 }
-var DATA_FILE_FORMATS, EMPTY_TABLE, CSV_SEPARATORS;
+var NUMERIC_TEXT_PATTERN, DATA_FILE_FORMATS, EMPTY_TABLE, CSV_SEPARATORS;
 var init_tables = __esm({
   "packages/data-core/src/tables.ts"() {
     "use strict";
     init_text2();
+    NUMERIC_TEXT_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
     DATA_FILE_FORMATS = ["csv", "tsv", "json", "text"];
     EMPTY_TABLE = Object.freeze({ columns: [], rows: [] });
     CSV_SEPARATORS = [",", ";", "	"];
@@ -8916,9 +8942,9 @@ function tokenizeScript(script) {
   }
   return tokens;
 }
-function closingOf(tokens, open4) {
+function closingOf(tokens, open5) {
   let depth = 0;
-  for (let at2 = open4; at2 < tokens.length; at2++) {
+  for (let at2 = open5; at2 < tokens.length; at2++) {
     const token2 = tokens[at2];
     if (token2.kind !== "punct") continue;
     if (OPENERS[token2.text] !== void 0) depth++;
@@ -8966,6 +8992,9 @@ function savedRowsPathProblem(path22) {
 }
 function isSavedRowsPath(path22) {
   return savedRowsPathProblem(path22) === null;
+}
+function getSavedRowsShape(path22) {
+  return segmentsOf(path22).length % 2 === 1 ? "collection" : "document";
 }
 function isInViewerFolder(path22, viewerId) {
   if (viewerId === "" || viewerId === CURRENT_VIEWER_ALIAS) return false;
@@ -9520,7 +9549,7 @@ function scanSqlTokens(sql, quotes, withPlaceholders) {
     const ahead = sql.slice(offset2, offset2 + 256);
     let kind = "punct";
     let end = offset2 + 1;
-    let open4 = false;
+    let open5 = false;
     const space = SQL_WHITESPACE_PATTERN.exec(ahead)?.[0];
     if (space !== void 0) {
       kind = "space";
@@ -9532,14 +9561,14 @@ function scanSqlTokens(sql, quotes, withPlaceholders) {
     } else if (char === "/" && sql[offset2 + 1] === "*") {
       kind = "comment";
       const close = sql.indexOf("*/", offset2 + 2);
-      open4 = close === -1;
-      end = open4 ? length2 : close + 2;
+      open5 = close === -1;
+      end = open5 ? length2 : close + 2;
     } else if (char === "'" || char === '"' || char === "`") {
       kind = char === "`" ? "name" : "string";
       const raw = quotes === "spark" && (char === "`" || /^[rR]$/.test(tokens.at(-1)?.text ?? ""));
       const close = findSqlQuoteEnd(sql, offset2, char, quotes, raw);
-      open4 = close === -1;
-      end = open4 ? length2 : close;
+      open5 = close === -1;
+      end = open5 ? length2 : close;
     } else if (SQL_WORD_PATTERN.test(ahead)) {
       kind = "word";
       end = offset2 + 1;
@@ -9554,7 +9583,7 @@ function scanSqlTokens(sql, quotes, withPlaceholders) {
         end = placeholderEnd;
       }
     }
-    tokens.push(open4 ? { kind, text: sql.slice(offset2, end), open: open4 } : { kind, text: sql.slice(offset2, end) });
+    tokens.push(open5 ? { kind, text: sql.slice(offset2, end), open: open5 } : { kind, text: sql.slice(offset2, end) });
     offset2 = end;
   }
   return tokens;
@@ -9992,6 +10021,11 @@ var init_answers = __esm({
 });
 
 // packages/data-core/src/readers.ts
+function parseSafeDecimal(text) {
+  const trimmed = text.trim();
+  const value3 = NUMERIC_TEXT_PATTERN.test(trimmed) ? Number(trimmed) : Number.NaN;
+  return Number.isFinite(value3) && Math.abs(value3) <= Number.MAX_SAFE_INTEGER ? value3 : text;
+}
 var init_readers = __esm({
   "packages/data-core/src/readers.ts"() {
     "use strict";
@@ -10613,11 +10647,11 @@ var init_room = __esm({
 });
 
 // packages/data-core/src/calc-declarations.ts
-function entriesOf(tokens, open4) {
-  const close = closingOf(tokens, open4);
+function entriesOf(tokens, open5) {
+  const close = closingOf(tokens, open5);
   const entries = [];
-  let from2 = open4 + 1;
-  for (let at2 = open4 + 1; at2 < close; at2++) {
+  let from2 = open5 + 1;
+  for (let at2 = open5 + 1; at2 < close; at2++) {
     const token2 = tokens[at2];
     if (token2.kind === "punct" && OPENERS[token2.text] !== void 0) at2 = closingOf(tokens, at2);
     else if (token2.kind === "punct" && token2.text === ",") {
@@ -10635,9 +10669,9 @@ function listedIds(tokens, from2, to) {
     return end - start === 1 && token2?.kind === "string" ? [token2.text] : [];
   });
 }
-function declaredInputs(tokens, open4) {
+function declaredInputs(tokens, open5) {
   let inputs = [];
-  for (const [start, end] of entriesOf(tokens, open4)) {
+  for (const [start, end] of entriesOf(tokens, open5)) {
     const first = tokens[start];
     if (isPunct(first, "...")) {
       inputs = [];
@@ -10663,19 +10697,19 @@ function declaredInputs(tokens, open4) {
 }
 function calcCallAt(tokens, at2) {
   if (!isText(tokens[at2], "name", "dash") || isPunct(tokens[at2 - 1], ".")) return -1;
-  let open4 = -1;
-  if (isPunct(tokens[at2 + 1], ".") && isText(tokens[at2 + 2], "name", "calc")) open4 = at2 + 3;
-  else if (isPunct(tokens[at2 + 1], "[") && isText(tokens[at2 + 2], "string", "calc") && isPunct(tokens[at2 + 3], "]")) open4 = at2 + 4;
-  return open4 !== -1 && isPunct(tokens[open4], "(") ? open4 : -1;
+  let open5 = -1;
+  if (isPunct(tokens[at2 + 1], ".") && isText(tokens[at2 + 2], "name", "calc")) open5 = at2 + 3;
+  else if (isPunct(tokens[at2 + 1], "[") && isText(tokens[at2 + 2], "string", "calc") && isPunct(tokens[at2 + 3], "]")) open5 = at2 + 4;
+  return open5 !== -1 && isPunct(tokens[open5], "(") ? open5 : -1;
 }
 function readCalcDeclarations(script) {
   const calcs = /* @__PURE__ */ new Map();
   if (!script.includes("calc")) return calcs;
   const tokens = tokenizeScript(script);
   for (let at2 = 0; at2 < tokens.length; at2++) {
-    const open4 = calcCallAt(tokens, at2);
-    if (open4 === -1) continue;
-    const [first, second] = entriesOf(tokens, open4);
+    const open5 = calcCallAt(tokens, at2);
+    if (open5 === -1) continue;
+    const [first, second] = entriesOf(tokens, open5);
     const idToken = first !== void 0 && first[1] - first[0] === 1 ? tokens[first[0]] : void 0;
     if (idToken?.kind !== "string") continue;
     const written = second !== void 0 && isPunct(tokens[second[0]], "{") && closingOf(tokens, second[0]) === second[1] - 1;
@@ -11188,13 +11222,13 @@ function checkLookSet(value3, theme, issue, warn) {
       if (value3.charts.length > MAX_LOOK_CHARTS) warn(`${theme}.charts has ${value3.charts.length} colors; only the first ${MAX_LOOK_CHARTS} are read.`);
       const kept = [];
       value3.charts.slice(0, MAX_LOOK_CHARTS).forEach((entry, index) => {
-        const chart2 = parseLookColor(entry, card);
-        const near = chart2 === void 0 ? -1 : kept.findIndex((earlier) => earlier !== void 0 && colorDistance(earlier, chart2) < MIN_CHART_DISTANCE);
-        const ok2 = reads(chart2, CHART_CONTRAST) && near === -1;
-        kept.push(ok2 ? chart2 : void 0);
-        if (chart2 === void 0)
+        const chart3 = parseLookColor(entry, card);
+        const near = chart3 === void 0 ? -1 : kept.findIndex((earlier) => earlier !== void 0 && colorDistance(earlier, chart3) < MIN_CHART_DISTANCE);
+        const ok2 = reads(chart3, CHART_CONTRAST) && near === -1;
+        kept.push(ok2 ? chart3 : void 0);
+        if (chart3 === void 0)
           issue(`${theme}.charts[${index}] ${JSON.stringify(entry)} isn\u2019t a color the dashboard reads (${COLOR_FORM}); that slot keeps the dashboard\u2019s color.`);
-        else if (!reads(chart2, CHART_CONTRAST))
+        else if (!reads(chart3, CHART_CONTRAST))
           warn(`${theme}.charts[${index}] ${String(entry)} is under 1.5:1 on the ground or the card; that slot keeps the dashboard\u2019s color.`);
         else if (near !== -1) warn(`${theme}.charts[${index}] ${String(entry)} is too close to charts[${near}]; that slot keeps the dashboard\u2019s color.`);
       });
@@ -12663,7 +12697,7 @@ function normalizeTokens(input) {
     declaredColors.push({ name, usage: clamp(e.usage, TOKEN_LIMITS.usage), declared });
   }
   const byName = new Map(declaredColors.map((token2) => [token2.name, token2]));
-  const resolve20 = (name, theme, seen) => {
+  const resolve21 = (name, theme, seen) => {
     const token2 = byName.get(name);
     if (!token2) return null;
     const text = token2.declared[theme] ?? token2.declared[firstTheme];
@@ -12671,12 +12705,12 @@ function normalizeTokens(input) {
     const target = aliasTarget(text);
     if (!target) return text;
     if (seen.includes(target) || seen.length >= TOKEN_LIMITS.aliasDepth) return null;
-    return resolve20(target, theme, [...seen, target]);
+    return resolve21(target, theme, [...seen, target]);
   };
   for (const token2 of declaredColors) {
     const resolved = {};
     for (const theme of themeIds) {
-      const value3 = resolve20(token2.name, theme, [token2.name]);
+      const value3 = resolve21(token2.name, theme, [token2.name]);
       if (value3) {
         resolved[theme] = value3;
       } else if (token2.declared[theme] !== void 0) {
@@ -13282,11 +13316,11 @@ ${member}`;
   }
   return merged;
 }
-function braced(text, open4) {
+function braced(text, open5) {
   let depth = 0;
-  for (let i = open4; i < text.length; i++) {
+  for (let i = open5; i < text.length; i++) {
     if (text[i] === "{") depth++;
-    else if (text[i] === "}" && --depth === 0) return text.slice(open4 + 1, i);
+    else if (text[i] === "}" && --depth === 0) return text.slice(open5 + 1, i);
   }
   return null;
 }
@@ -13375,22 +13409,22 @@ var init_edit2 = __esm({
 function stripUsageBlock(readme) {
   if (!readme.includes(":usage") && !readme.includes("## Consuming this system")) return readme;
   const last = readme.trimEnd().length;
-  let open4;
+  let open5;
   let fence;
   let from2 = 0;
   const parts = [];
   for (const line2 of readme.matchAll(/^.*$/gm)) {
     const text = line2[0];
     if (text === USAGE_START || text === LEGACY_USAGE.start) {
-      open4 = { start: line2.index, close: text === USAGE_START ? USAGE_END : LEGACY_USAGE.end, quoted: !!fence };
-    } else if (open4 && text === open4.close) {
+      open5 = { start: line2.index, close: text === USAGE_START ? USAGE_END : LEGACY_USAGE.end, quoted: !!fence };
+    } else if (open5 && text === open5.close) {
       const end = line2.index + text.length;
-      if (!open4.quoted || end === last) {
-        parts.push(readme.slice(from2, open4.start));
+      if (!open5.quoted || end === last) {
+        parts.push(readme.slice(from2, open5.start));
         from2 = end;
       }
-      open4 = void 0;
-    } else if (!open4) {
+      open5 = void 0;
+    } else if (!open5) {
       const delimiter2 = /^ {0,3}(~{3,}|\x60{3,})/.exec(text)?.[1];
       if (fence) {
         if (delimiter2?.startsWith(fence) && text.trim() === delimiter2) fence = void 0;
@@ -13398,7 +13432,7 @@ function stripUsageBlock(readme) {
       }
       if (delimiter2) fence = delimiter2;
     }
-    if (!fence && !open4 && text === "---" && /^\s*## Consuming this system \(generated \u2014 do not edit\)\s*(?:\r?\n|$)/.test(readme.slice(line2.index + 3))) {
+    if (!fence && !open5 && text === "---" && /^\s*## Consuming this system \(generated \u2014 do not edit\)\s*(?:\r?\n|$)/.test(readme.slice(line2.index + 3))) {
       parts.push(readme.slice(from2, line2.index));
       from2 = readme.length;
       break;
@@ -14403,8 +14437,8 @@ function proposed(pieces2, form, around) {
     if (!suggest || form === "agent" && sameProposal(suggest, around)) out += inner;
     else if (form === "page") out += `<suggest suggestId='${escapeAttr(suggest.id)}' op='${escapeAttr(suggest.op)}'>${inner}</suggest>`;
     else {
-      const [open4, close] = proposalTags(suggest);
-      out += `${open4}${inner}${close}`;
+      const [open5, close] = proposalTags(suggest);
+      out += `${open5}${inner}${close}`;
     }
     index = end;
   }
@@ -14444,14 +14478,14 @@ function blockXml(block, options = {}, around) {
   Object.assign(attrs2, block.attrs ?? {});
   if (block.suggest && !sameProposal(block.suggest, around))
     Object.assign(attrs2, form === "page" ? { suggestId: block.suggest.id, suggestOp: block.suggest.op } : proposalBlockAttrs(block.suggest));
-  const open4 = `<${block.type}${attrString(attrs2)}`;
+  const open5 = `<${block.type}${attrString(attrs2)}`;
   const inside2 = block.suggest ?? around;
   if (block.inline) {
     const inner = options.ids === false ? inlinePlain(block.inline, inside2) : inlineXml(block.inline, form, inside2);
-    return `${open4}>${inner}</${block.type}>`;
+    return `${open5}>${inner}</${block.type}>`;
   }
-  if (block.children) return `${open4}>${block.children.map((child2) => blockXml(child2, options, inside2)).join("")}</${block.type}>`;
-  return `${open4}/>`;
+  if (block.children) return `${open5}>${block.children.map((child2) => blockXml(child2, options, inside2)).join("")}</${block.type}>`;
+  return `${open5}/>`;
 }
 function inlinePlain(inline, around) {
   return proposed(
@@ -15746,10 +15780,10 @@ function joinLines(lines) {
   });
   return out;
 }
-function parseLink(text, open4) {
+function parseLink(text, open5) {
   let depth = 0;
   let close = -1;
-  for (let index = open4; index < text.length; index++) {
+  for (let index = open5; index < text.length; index++) {
     const ch = text[index];
     if (ch === "\\") {
       index++;
@@ -15774,20 +15808,20 @@ function parseLink(text, open4) {
       if (depthParen === 0) {
         const target = text.slice(close + 2, index).trim();
         const href = /^<(.*)>$/.exec(target)?.[1] ?? target.split(/\s+/)[0] ?? "";
-        return { label: text.slice(open4 + 1, close), href, end: index + 1 };
+        return { label: text.slice(open5 + 1, close), href, end: index + 1 };
       }
     }
   }
   return null;
 }
-function findClose(text, open4, delimiter2) {
-  const after = text[open4 + delimiter2.length];
+function findClose(text, open5, delimiter2) {
+  const after = text[open5 + delimiter2.length];
   if (after === void 0 || /\s/.test(after)) return -1;
   if (delimiter2 === "_" || delimiter2 === "__") {
-    const before = text[open4 - 1];
+    const before = text[open5 - 1];
     if (before && /\w/.test(before)) return -1;
   }
-  let index = open4 + delimiter2.length + 1;
+  let index = open5 + delimiter2.length + 1;
   while (index <= text.length - delimiter2.length) {
     if (text[index] === "`") {
       const close = text.indexOf("`", index + 1);
@@ -16852,13 +16886,13 @@ function applyOps(source2, ops, session, options = {}) {
   return { doc, results, notices, changed, decisions, erased };
 }
 function syncSuggestions(doc, suggest, proposed2, author) {
-  const open4 = proposalIds(doc.blocks);
+  const open5 = proposalIds(doc.blocks);
   const records = {};
-  for (const id of open4) {
+  for (const id of open5) {
     const known = doc.suggestions?.[id] ?? (suggest?.id === id ? suggest.info : void 0);
     records[id] = known ?? { by: proposed2.has(id) ? author ?? "" : "", at: (/* @__PURE__ */ new Date()).toISOString() };
   }
-  if (open4.length) doc.suggestions = records;
+  if (open5.length) doc.suggestions = records;
   else delete doc.suggestions;
 }
 function proposalSnapshot(blocks) {
@@ -17134,14 +17168,14 @@ var init_ops = __esm({
         const id = specs[0].suggestId;
         const op = specs[0].op;
         if (!isId(id) || op !== "ins" && op !== "del" || specs.some((spec) => spec.suggestId !== id || spec.op !== op)) return null;
-        const open4 = proposalIds(this.doc.blocks).includes(id);
+        const open5 = proposalIds(this.doc.blocks).includes(id);
         if (this.bringsBack !== id) {
-          if (op !== "ins" || !open4) return null;
+          if (op !== "ins" || !open5) return null;
         } else {
           const record5 = this.options.erased?.(id);
           this.struck = op === "del";
-          if (record5 && (!open4 || this.doc.suggestions?.[id]?.at === record5.at)) this.revive(id, record5);
-          else if (!open4 || this.struck) this.notRevived = id;
+          if (record5 && (!open5 || this.doc.suggestions?.[id]?.at === record5.at)) this.revive(id, record5);
+          else if (!open5 || this.struck) this.notRevived = id;
         }
         const strip = (value3) => {
           if (Array.isArray(value3)) return value3.map(strip);
@@ -18141,10 +18175,10 @@ var init_ops = __esm({
         };
         if (proposalParts(this.doc.blocks, id).length) return notRestored("already_open");
         if (!decision || opId && decision.opId && decision.opId !== opId) return notRestored("journal_out_of_reach");
-        const open4 = new Set(proposalIds(this.doc.blocks));
+        const open5 = new Set(proposalIds(this.doc.blocks));
         const { restored, kept, removed } = undoDecision(this.doc.blocks, decision);
         if (!restored.length) return notRestored("all_written_since");
-        const reopened = proposalIds(this.doc.blocks).filter((suggestId) => !open4.has(suggestId));
+        const reopened = proposalIds(this.doc.blocks).filter((suggestId) => !open5.has(suggestId));
         const records = { ...this.doc.suggestions ?? {} };
         for (const suggestId of reopened) if (decision.infos[suggestId] && !records[suggestId]) records[suggestId] = structuredClone(decision.infos[suggestId]);
         this.doc.suggestions = records;
@@ -18806,10 +18840,10 @@ function split(value3) {
   check(word(value3.by) && (value3.title === void 0 || word(value3.title)), "A split names a column in by.");
   order(value3.order);
 }
-function axes(chart2) {
-  fields(chart2.axes, "x y", "axes");
-  count(chart2.axes.x, "axes.x", 1, 1);
-  const x = chart2.axes.x[0];
+function axes(chart3) {
+  fields(chart3.axes, "x y", "axes");
+  count(chart3.axes.x, "axes.x", 1, 1);
+  const x = chart3.axes.x[0];
   fields(x, "type column period title format order side", "x axis");
   check(word(x.column) && ["time", "band", "linear", "log"].includes(x.type), "Name an x column with a time, band, linear or log axis.");
   check((x.title === void 0 || word(x.title)) && (x.side === void 0 || x.side === "before"), "An x axis may have a title and side before.");
@@ -18818,7 +18852,7 @@ function axes(chart2) {
   check(x.type === "band" ? !x.format : !x.order, "Only a band axis takes order. Put its labels in the data itself.");
   format(x.format);
   order(x.order);
-  const y = chart2.axes.y === void 0 ? [{}] : chart2.axes.y;
+  const y = chart3.axes.y === void 0 ? [{}] : chart3.axes.y;
   count(y, "axes.y", 1, 2);
   for (const [i, axis] of y.entries()) {
     fields(axis, "type title format min max free side", "y axis");
@@ -18831,26 +18865,26 @@ function axes(chart2) {
   }
   if (y.length === 2)
     check(
-      !chart2.columns && !chart2.orient && y.every((axis) => axis.title) && JSON.stringify(y[0].format) !== JSON.stringify(y[1].format),
+      !chart3.columns && !chart3.orient && y.every((axis) => axis.title) && JSON.stringify(y[0].format) !== JSON.stringify(y[1].format),
       "Use two distinct y formats and titles in a single upright chart."
     );
 }
-function chartRules(chart2) {
-  fields(chart2, "kind source title note axes marks annotations orient columns wrap", "chart");
-  axes(chart2);
-  const x = chart2.axes.x[0];
-  const y = chart2.axes.y ?? [{}];
-  count(chart2.marks, "marks", 1, 8);
-  if (chart2.orient !== void 0)
-    check(chart2.orient === "horizontal" && x.type === "band" && !chart2.columns, "Horizontal charts need one panel and a band x axis.");
-  if (chart2.wrap !== void 0)
-    check(chart2.columns && Number.isInteger(chart2.wrap) && chart2.wrap >= 1 && chart2.wrap <= 6, "wrap takes 1\u20136 panels when columns are given.");
+function chartRules(chart3) {
+  fields(chart3, "kind source title note axes marks annotations orient columns wrap", "chart");
+  axes(chart3);
+  const x = chart3.axes.x[0];
+  const y = chart3.axes.y ?? [{}];
+  count(chart3.marks, "marks", 1, 8);
+  if (chart3.orient !== void 0)
+    check(chart3.orient === "horizontal" && x.type === "band" && !chart3.columns, "Horizontal charts need one panel and a band x axis.");
+  if (chart3.wrap !== void 0)
+    check(chart3.columns && Number.isInteger(chart3.wrap) && chart3.wrap >= 1 && chart3.wrap <= 6, "wrap takes 1\u20136 panels when columns are given.");
   const used = /* @__PURE__ */ new Set();
-  for (const mark of chart2.marks) {
+  for (const mark of chart3.marks) {
     fields(mark, "type y source title axis group stack hatch dash shade size labels tone whisker", "mark");
     const kind = mark.type;
     check(["bar", "line", "area", "point", "tile"].includes(kind), "Choose bar, line, area, point or tile.");
-    if (chart2.orient) check(kind === "bar" || kind === "point", "Use bars or points horizontally.");
+    if (chart3.orient) check(kind === "bar" || kind === "point", "Use bars or points horizontally.");
     check(word(mark.y) || (kind === "area" || kind === "bar") && pair(mark.y), "Use a y column or a pair for a bar or area.");
     check(mark.source === void 0 || word(mark.source), "Name a mark source.");
     check(mark.axis === void 0 || mark.axis === 1 && y.length === 2, "axis 1 requires a second y axis.");
@@ -18859,7 +18893,7 @@ function chartRules(chart2) {
     if (kind === "tile") {
       fields(mark, "type y shade labels source", "tile");
       check(
-        chart2.marks.length === 1 && word(mark.shade) && y.length === 1 && Object.keys(y[0]).every((key2) => key2 === "title"),
+        chart3.marks.length === 1 && word(mark.shade) && y.length === 1 && Object.keys(y[0]).every((key2) => key2 === "title"),
         "Use one tile mark, a shade column and only a title on the y axis."
       );
     } else check(mark.shade === void 0, "Only tiles take shade.");
@@ -18878,15 +18912,15 @@ function chartRules(chart2) {
       if (s !== void 0) {
         split(s);
         check(!mark.tone && !mark.title, "Name a split on the split itself and leave tone off.");
-        check(chart2.columns?.[0]?.by !== s.by, "Choose a different column for the series and the panels.");
+        check(chart3.columns?.[0]?.by !== s.by, "Choose a different column for the series and the panels.");
       }
     labels(mark.labels);
     if (kind === "tile" && mark.labels) check(mark.labels.length === 1 && mark.labels[0]?.kind === "column", "A tile takes one column label.");
     tone(mark.tone);
   }
-  if (chart2.annotations !== void 0) {
-    count(chart2.annotations, "annotations", 0, 8);
-    for (const item of chart2.annotations) {
+  if (chart3.annotations !== void 0) {
+    count(chart3.annotations, "annotations", 0, 8);
+    for (const item of chart3.annotations) {
       fields(item, item?.kind === "rule" ? "kind axis value labels source" : "kind axis range labels source", "annotation");
       check(item.axis === "x" || item.axis === "y", "Annotate on x or y.");
       check(item.kind === "rule" ? word(item.value) : item.kind === "span" && pair(item.range), "Give a rule a value column, or a span two range columns.");
@@ -19056,7 +19090,7 @@ function validAttribute(name, value3, element) {
 }
 function parse(svg) {
   if (svg.length > 262144) bad("A diagram can have at most 262144 characters.");
-  const open4 = /<([A-Za-z]+)\b/y;
+  const open5 = /<([A-Za-z]+)\b/y;
   const close = /<\/([A-Za-z]+)\s*>/y;
   const attribute2 = /\s+([a-zA-Z][a-zA-Z0-9-]*)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/y;
   const end = /\s*(\/?)>/y;
@@ -19089,7 +19123,7 @@ function parse(svg) {
       stack.pop();
       continue;
     }
-    const tag = read(open4)?.[1] ?? bad(`Expected an SVG tag at ${pos}.`);
+    const tag = read(open5)?.[1] ?? bad(`Expected an SVG tag at ${pos}.`);
     if (!(SHAPES2.has(tag) || CONTAINERS.has(tag))) bad(`Unexpected diagram element: ${tag}`);
     if (parent ? !allowedChild(parent.tag, tag) : root || tag !== "svg") bad(`Unexpected ${tag}. A drawing has one svg root.`);
     if (++elements2 > 3e3 || stack.length >= 32) bad("Use fewer than 3001 elements and at most 32 levels in one diagram.");
@@ -21776,13 +21810,13 @@ import { createInterface } from "node:readline";
 function raceSignal(promise, signal) {
   if (!signal) return promise;
   if (signal.aborted) return Promise.reject(signal.reason);
-  return new Promise((resolve20, reject2) => {
+  return new Promise((resolve21, reject2) => {
     const onAbort = () => reject2(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     promise.then(
       (value3) => {
         signal.removeEventListener("abort", onAbort);
-        resolve20(value3);
+        resolve21(value3);
       },
       (error) => {
         signal.removeEventListener("abort", onAbort);
@@ -22007,8 +22041,8 @@ var init_mcp_client = __esm({
         });
         this.child = child2;
         try {
-          await new Promise((resolve20, reject2) => {
-            child2.once("spawn", resolve20);
+          await new Promise((resolve21, reject2) => {
+            child2.once("spawn", resolve21);
             child2.once("error", reject2);
           });
         } catch (error) {
@@ -22667,7 +22701,7 @@ var init_comments = __esm({
           })
         );
       }
-      addMessage(threadId, author, text, { resolve: resolve20 = false, to, assignee, send: send2, annotation: given } = {}) {
+      addMessage(threadId, author, text, { resolve: resolve21 = false, to, assignee, send: send2, annotation: given } = {}) {
         const prepared = prepareAnnotation(given);
         const body = checkText(text, marksSomething(prepared));
         const recipients = checkTo(to);
@@ -22697,7 +22731,7 @@ var init_comments = __esm({
               const { unaskedAt: _answered, ...agent } = thread.agent ?? { status: "replied" };
               thread.agent = { ...agent, status: "replied", repliedAt: at2 };
               if (thread.delivery) thread.delivery.state = "delivered";
-              if (resolve20) setStatus(thread, "resolved", at2, author);
+              if (resolve21) setStatus(thread, "resolved", at2, author);
             } else if (thread.status === "resolved") {
               setStatus(thread, "open", at2);
             }
@@ -23342,7 +23376,7 @@ var init_db_host = __esm({
             const failure = error;
             const sharingViolation = process.platform === "win32" && failure?.syscall === "rename" && failure.dest === this.comments.file && (failure.code === "EPERM" || failure.code === "EACCES" || failure.code === "EBUSY");
             if (!sharingViolation || delay > 320) throw toHttpError(error);
-            await new Promise((resolve20) => setTimeout(resolve20, delay));
+            await new Promise((resolve21) => setTimeout(resolve21, delay));
           }
         }
       }
@@ -37239,24 +37273,24 @@ function runOf2(id) {
 function chartEdits(host) {
   const reader = (sheets2) => new ChartReader(host.context.read(), sheets2, host.undeleted);
   const versionOf = (placement) => placement?.offsetFromAnchorCell ? OFFSET_FORMAT_VERSION : CHART_FORMAT_VERSION;
-  function parts(chart2, sheets2, now2) {
-    const { name, caption } = chart2;
+  function parts(chart3, sheets2, now2) {
+    const { name, caption } = chart3;
     if (typeof name !== "string" || name.trim() === "") throw new AgentError("viewHasNoName", 'name is what a screen reader calls the chart: some words, not "".');
     if (typeof caption !== "string") throw new AgentError("unreadableEdit", 'caption is a string, "" for none.');
     if (name.length > MAX_NAME) throw new AgentError("nameOfViewTooLong", `name is at most ${MAX_NAME} characters: a short title, with the rest in caption.`);
     if (caption.length > MAX_CAPTION) throw new AgentError("captionInViewTooLong", `caption is at most ${MAX_CAPTION} characters.`);
     if (CONTROL2.test(name) || CONTROL2.test(caption)) throw new AgentError("textOfViewHoldsControlCharacter", "name and caption are one line of text: no line breaks, tabs or other control characters.");
-    const widget = typeof chart2.widget === "string" ? widgetOf(chart2.widget) : "";
-    if (!host.widgets.get(widget)) throw new AgentError("unknownWidget", `This Sheet has no widget ${JSON.stringify(chart2.widget)}: widget is the id that creating the widget gave.`);
+    const widget = typeof chart3.widget === "string" ? widgetOf(chart3.widget) : "";
+    if (!host.widgets.get(widget)) throw new AgentError("unknownWidget", `This Sheet has no widget ${JSON.stringify(chart3.widget)}: widget is the id that creating the widget gave.`);
     const views = reader(sheets2).views();
     const other = views.find((v) => v.viewId !== now2?.viewId && v.view.elements.some((e) => widgetOf(e.embed.ref) === widget));
     if (other) throw new AgentError("widgetOfAnotherChart", `Widget ${widget} is chart ${other.viewId}'s: a second chart drawn alike takes a widget of its own with the same code.`, { chartId: other.viewId });
-    if (!Array.isArray(chart2.inputs)) throw new AgentError("unreadableEdit", 'inputs is a list: [{"name": "rows", "cells": {"sheet": "Sheet1", "range": "A1:C30"}}].');
-    if (chart2.inputs.length > MAX_INPUTS) throw new AgentError("tooManyInputsOfElement", `A chart has up to ${MAX_INPUTS} inputs.`);
+    if (!Array.isArray(chart3.inputs)) throw new AgentError("unreadableEdit", 'inputs is a list: [{"name": "rows", "cells": {"sheet": "Sheet1", "range": "A1:C30"}}].');
+    if (chart3.inputs.length > MAX_INPUTS) throw new AgentError("tooManyInputsOfElement", `A chart has up to ${MAX_INPUTS} inputs.`);
     const stored = new Map((now2?.view.elements[0]?.inputs ?? []).map((input) => [input.name, input]));
     const readInputs = new Map((now2?.read.inputs ?? []).map((input) => [input.name, JSON.stringify(input.cells)]));
     const names = /* @__PURE__ */ new Set();
-    const inputs = chart2.inputs.map((input, i) => {
+    const inputs = chart3.inputs.map((input, i) => {
       if (!isObject2(input)) throw new AgentError("unreadableEdit", `inputs[${i}] is {"name", "cells": {"sheet", "range"}}.`);
       checkKeys({ ...input, kind: `inputs[${i}]` }, ["name", "cells"]);
       const inputName = input.name;
@@ -37274,26 +37308,26 @@ function chartEdits(host) {
     });
     return { name, caption, widget, inputs };
   }
-  function made(chart2, sheets2, now2) {
-    if (!isObject2(chart2)) throw new AgentError("unreadableEdit", `chart is {${CHART_KEYS.join(", ")}, offsetFromAnchorCell?}.`);
-    checkKeys({ ...chart2, kind: "chart" }, CHART_KEYS, ["offsetFromAnchorCell"]);
-    const { name, caption, widget, inputs } = parts(chart2, sheets2, now2);
-    const sheet = pickSheet(sheets2, chart2.sheet);
-    const corner = sheet.range(chart2.topLeft, "topLeft");
+  function made(chart3, sheets2, now2) {
+    if (!isObject2(chart3)) throw new AgentError("unreadableEdit", `chart is {${CHART_KEYS.join(", ")}, offsetFromAnchorCell?}.`);
+    checkKeys({ ...chart3, kind: "chart" }, CHART_KEYS, ["offsetFromAnchorCell"]);
+    const { name, caption, widget, inputs } = parts(chart3, sheets2, now2);
+    const sheet = pickSheet(sheets2, chart3.sheet);
+    const corner = sheet.range(chart3.topLeft, "topLeft");
     if (corner.top !== corner.bottom || corner.left !== corner.right) throw new AgentError("unreadableEdit", 'topLeft is one cell, such as "E1".');
     const side2 = (key2) => {
-      const n2 = chart2[key2];
+      const n2 = chart3[key2];
       if (!Number.isInteger(n2) || n2 < MIN_SIDE || n2 > MAX_SIDE) throw new AgentError("sizeOfPlacementNotAllowed", `${key2} is a whole number of pixels from ${MIN_SIDE} to ${MAX_SIDE}.`);
       return n2;
     };
     const widthInPixels = side2("widthInPixels");
     const heightInPixels = side2("heightInPixels");
-    const stays = now2 !== null && now2.sheet.sheetId === sheet.sheetId && now2.read.topLeft === chart2.topLeft;
+    const stays = now2 !== null && now2.sheet.sheetId === sheet.sheetId && now2.read.topLeft === chart3.topLeft;
     const topLeft = stays ? now2.entry.placement.topLeft : { r: sheet.rowIds[corner.top], c: sheet.columnIds[corner.left] };
     let offset2;
-    if (chart2.offsetFromAnchorCell === void 0) offset2 = stays ? now2.entry.placement.offsetFromAnchorCell : void 0;
+    if (chart3.offsetFromAnchorCell === void 0) offset2 = stays ? now2.entry.placement.offsetFromAnchorCell : void 0;
     else {
-      const given = chart2.offsetFromAnchorCell;
+      const given = chart3.offsetFromAnchorCell;
       if (!isObject2(given)) throw new AgentError("offsetOfPlacementNotAllowed", `offsetFromAnchorCell is {"xInPixels", "yInPixels"}: whole numbers of pixels right of and below the cell's corner.`);
       checkKeys({ ...given, kind: "offsetFromAnchorCell" }, ["xInPixels", "yInPixels"]);
       const { xInPixels, yInPixels } = given;
@@ -37383,10 +37417,10 @@ function chartEdits(host) {
         INTERACTIVE_FORMAT_VERSION
       );
     },
-    add(chart2, sheets2) {
+    add(chart3, sheets2) {
       const charts = reader(sheets2).views().length;
       if (charts >= MAX_CHARTS) throw new AgentError("tooManyViews", `A workbook holds ${MAX_CHARTS} charts.`);
-      const m = made(chart2, sheets2, null);
+      const m = made(chart3, sheets2, null);
       const code = host.newIdCode();
       const viewId = `viw_${code}.0`;
       const placement = { ...m.placement, shows: { kind: "view", viewId } };
@@ -37398,7 +37432,7 @@ function chartEdits(host) {
         versionOf(placement)
       );
     },
-    set(chartId, chart2, sheets2) {
+    set(chartId, chart3, sheets2) {
       const found = find(chartId, sheets2);
       if (found.view.elements.some((e) => e.kind === "interactive")) {
         throw new AgentError("unknownChart", `${found.viewId} is an interactive panel, not a chart: setChart leaves it alone.`);
@@ -37406,7 +37440,7 @@ function chartEdits(host) {
       if (!found.at) throw new AgentError("unknownChart", `Chart ${String(chartId)} lies over no sheet.`);
       const { sheet, entry } = found.at;
       const read = found.reader.chart(found.view, sheet, entry);
-      const m = made(chart2, sheets2, { viewId: found.viewId, view: found.view, sheet, entry, read, reader: found.reader });
+      const m = made(chart3, sheets2, { viewId: found.viewId, view: found.view, sheet, entry, read, reader: found.reader });
       const placement = { ...m.placement, shows: { kind: "view", viewId: found.viewId } };
       const ops = [];
       if (JSON.stringify(m.view) !== JSON.stringify(found.view)) ops.push({ kind: "setViews", views: [{ viewId: found.viewId, view: m.view }] });
@@ -42466,8 +42500,8 @@ function parseHtml(source2, options = {}) {
       for (let depth = stack.length - 1; depth >= 0; depth--) {
         if (stack[depth].tag !== tag2) continue;
         while (stack.length - 1 > depth) {
-          const open4 = stack.pop();
-          open4.end = base + lt;
+          const open5 = stack.pop();
+          open5.end = base + lt;
         }
         const element2 = stack.pop();
         element2.closeStart = base + lt;
@@ -42900,16 +42934,16 @@ function readsWithoutClose(source2, openAt, markup, scriptAt) {
   return RAW_TEXT_TAGS.every((tag) => tagCount(markup, `<${tag}`) === tagCount(markup, `</${tag}`));
 }
 function findTemplate(source2) {
-  const open4 = /<x-dc(\s[^>]*)?>/i.exec(source2);
-  if (!open4) return null;
-  const start = open4.index + open4[0].length;
+  const open5 = /<x-dc(\s[^>]*)?>/i.exec(source2);
+  if (!open5) return null;
+  const start = open5.index + open5[0].length;
   const last = source2.toLowerCase().lastIndexOf("</x-dc>");
   const toLast = () => last < start ? null : { start, end: last, text: source2.slice(start, last), closed: true };
   const script = closingLogicScript(source2, start);
   if (script < 0 || last >= start && last < script) return toLast();
   const markup = source2.slice(start, script);
   const closes = tagCount(markup, "</x-dc");
-  if (closes === 0 && readsWithoutClose(source2, open4.index, markup, script)) return { start, end: script, text: markup, closed: false };
+  if (closes === 0 && readsWithoutClose(source2, open5.index, markup, script)) return { start, end: script, text: markup, closed: false };
   const own = closes === 1 ? markup.toLowerCase().indexOf("</x-dc>") : -1;
   if (own >= 0) return { start, end: start + own, text: markup.slice(0, own), closed: true };
   return toLast();
@@ -44069,6 +44103,43 @@ var init_text3 = __esm({
 });
 
 // packages/slides-core/src/ids.ts
+function truncate(text, max = 60) {
+  if (text.length <= max) return text;
+  let cut = text.slice(0, max - 1);
+  if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+  return `${cut}\u2026`;
+}
+function squash(text) {
+  return text.replace(/\s+/g, " ").trim();
+}
+function slideTitle(slide, max = 60) {
+  let heading;
+  let any;
+  const visit = (nodes) => {
+    for (const node of nodes) {
+      if (heading) return;
+      if (node.kind === "text") {
+        const text = squash(runsText(node.runs));
+        if (!text) continue;
+        if (node.tag !== "p") heading = text;
+        else any ??= text;
+      } else if (node.kind === "textbox") {
+        for (const block of node.blocks) {
+          const text = squash(nodeText(block));
+          if (!text) continue;
+          if (block.kind === "text" && block.tag !== "p" && !heading) heading = text;
+          else any ??= text;
+        }
+      } else if (node.kind === "list" || node.kind === "table") {
+        const text = squash(nodeText(node));
+        if (text) any ??= text;
+      } else if (node.kind === "box") visit(node.children);
+    }
+  };
+  visit(slide.children);
+  const title = heading ?? any;
+  return title ? truncate(title, max) : void 0;
+}
 var CONTEXT_ID_PATTERN;
 var init_ids = __esm({
   "packages/slides-core/src/ids.ts"() {
@@ -48005,6 +48076,14 @@ var init_table_format = __esm({
 });
 
 // packages/slides-core/src/deck.ts
+function slidePath(id) {
+  return `${SLIDES_DIR}${id}.html`;
+}
+function slideIdFromPath(path22) {
+  if (!path22.startsWith(SLIDES_DIR) || !path22.endsWith(".html")) return void 0;
+  const id = path22.slice(SLIDES_DIR.length, -5);
+  return ID_PATTERN2.test(id) ? id : void 0;
+}
 function isObject3(value3) {
   return typeof value3 === "object" && value3 !== null && !Array.isArray(value3);
 }
@@ -48102,8 +48181,8 @@ function serializeDeckIndex(index) {
   return `${JSON.stringify(out, null, 2)}
 `;
 }
-function resolveOrder(order2, slideIds) {
-  const existing = new Set(slideIds);
+function resolveOrder(order2, slideIds2) {
+  const existing = new Set(slideIds2);
   const listed2 = order2.filter((id, i) => existing.has(id) && order2.indexOf(id) === i);
   const seen = new Set(listed2);
   return [...listed2, ...[...existing].filter((id) => !seen.has(id)).sort()];
@@ -48114,7 +48193,7 @@ function isFontHref(href) {
 function isFontSrc(src) {
   return BLOB_PATTERN.test(src) || /^project\/ds\/[a-z0-9][a-z0-9_-]{0,63}\/(?:[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/){0,8}[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(?:woff2|woff|ttf|otf)$/.test(src);
 }
-function checkDeckIndex(index, slideIds) {
+function checkDeckIndex(index, slideIds2) {
   const problems = [];
   const add = (level, message) => {
     problems.push({ level, message: `project/deck.json: ${message}` });
@@ -48125,10 +48204,10 @@ function checkDeckIndex(index, slideIds) {
   }
   for (const id of index.order) {
     if (!ID_PATTERN2.test(id)) add("error", `order lists "${id.slice(0, 40)}" \u2014 slide ids are 1\u201364 letters, digits, _ or -`);
-    else if (!slideIds.has(id)) add("warning", `order lists "${id}" but project/slides/${id}.html does not exist (not shown)`);
+    else if (!slideIds2.has(id)) add("warning", `order lists "${id}" but project/slides/${id}.html does not exist (not shown)`);
   }
-  if (slideIds.size > LIMITS.slides) add("error", `${slideIds.size} slides \u2014 at most ${LIMITS.slides} in one deck`);
-  if (index.cover !== void 0 && !slideIds.has(index.cover)) add("warning", `cover "${index.cover}" is not a slide`);
+  if (slideIds2.size > LIMITS.slides) add("error", `${slideIds2.size} slides \u2014 at most ${LIMITS.slides} in one deck`);
+  if (index.cover !== void 0 && !slideIds2.has(index.cover)) add("warning", `cover "${index.cover}" is not a slide`);
   const sectionKeys = Object.keys(index.sections);
   if (sectionKeys.length > LIMITS.sections) add("error", `${sectionKeys.length} sections \u2014 at most ${LIMITS.sections}`);
   const starts = /* @__PURE__ */ new Set();
@@ -48136,7 +48215,7 @@ function checkDeckIndex(index, slideIds) {
     if (!ID_PATTERN2.test(key2)) add("error", `section key "${key2.slice(0, 40)}" \u2014 1\u201364 letters, digits, _ or -`);
     if (section.description.length > LIMITS.sectionDescription) add("warning", `section "${key2}" description is over ${LIMITS.sectionDescription} characters`);
     if (section.start !== void 0) {
-      if (!slideIds.has(section.start)) add("warning", `section "${key2}" starts at "${section.start}", which is not a slide`);
+      if (!slideIds2.has(section.start)) add("warning", `section "${key2}" starts at "${section.start}", which is not a slide`);
       if (starts.has(section.start)) add("warning", `two sections start at "${section.start}"`);
       starts.add(section.start);
     } else if (section.before === void 0) add("warning", `section "${key2}" has neither start nor before`);
@@ -48160,11 +48239,13 @@ function checkDeckIndex(index, slideIds) {
   }
   return problems;
 }
-var DECK_VERSION, SOURCE_DECK_VERSION, KEY_ORDER;
+var DECK_PATH, SLIDES_DIR, DECK_VERSION, SOURCE_DECK_VERSION, KEY_ORDER;
 var init_deck = __esm({
   "packages/slides-core/src/deck.ts"() {
     "use strict";
     init_limits2();
+    DECK_PATH = "project/deck.json";
+    SLIDES_DIR = "project/slides/";
     DECK_VERSION = 4;
     SOURCE_DECK_VERSION = 5;
     KEY_ORDER = ["v", "createdOnFiles", "lists", "format", "title", "size", "cover", "order", "sections", "faces", "designSystems", "attachments", "style"];
@@ -49652,26 +49733,26 @@ section {
           } else dropped.push(name);
         }
         if (dropped.length) this.report("unsupported", `<${tag}> ${dropped.join(", ")}: a phrase keeps only colour, bold, italic and underline`, el.start);
-        let open4 = "";
+        let open5 = "";
         let close = "";
         if (href !== void 0) {
-          open4 += `<a href="${escapeAttribute(href)}">`;
+          open5 += `<a href="${escapeAttribute(href)}">`;
           close = "</a>" + close;
         }
         for (const w of wrap) {
-          open4 += `<${w}>`;
+          open5 += `<${w}>`;
           close = `</${w}>` + close;
         }
         if (words3) {
-          open4 += look.length ? `<span data-words style="${escapeAttribute(look.join(";"))}">` : "<span data-words>";
+          open5 += look.length ? `<span data-words style="${escapeAttribute(look.join(";"))}">` : "<span data-words>";
           close = "</span>" + close;
         }
         const span = [color2 !== void 0 ? `color:${escapeAttribute(color2)}` : "", regular ? "font-weight:400" : ""].filter(Boolean);
         if (span.length) {
-          open4 += `<span style="${span.join(";")}">`;
+          open5 += `<span style="${span.join(";")}">`;
           close = "</span>" + close;
         }
-        this.write(open4);
+        this.write(open5);
         this.inlineChildren(el, element);
         this.write(close);
       }
@@ -49777,11 +49858,11 @@ function checkSlidesProject(files, options = {}) {
   const add = (file, level, message, line2) => {
     out.push(line2 === void 0 ? { file, level, message } : { file, level, message, line: line2 });
   };
-  const slideIds = /* @__PURE__ */ new Set();
+  const slideIds2 = /* @__PURE__ */ new Set();
   for (const path22 of files.keys()) {
     if (!path22.startsWith(SLIDES_FOLDER)) continue;
     const id = slideIdOfFile(path22);
-    if (id) slideIds.add(id);
+    if (id) slideIds2.add(id);
     else if (path22.endsWith(".html")) add(path22, "warning", `${path22} is not a slide: a slide file is slides/<id>.html with an id of 1\u201364 letters, digits, _ or -`);
   }
   const deckText = files.get(DECK_FILE);
@@ -49794,7 +49875,7 @@ function checkSlidesProject(files, options = {}) {
     else index = parsed3.index;
   }
   if (index) {
-    for (const problem of checkDeckIndex(index, slideIds)) {
+    for (const problem of checkDeckIndex(index, slideIds2)) {
       add(DECK_FILE, problem.level === "note" ? "info" : problem.level, problem.message.replace(/^project\/deck\.json: /, ""));
     }
     for (const face of Object.values(index.faces)) {
@@ -49810,11 +49891,11 @@ function checkSlidesProject(files, options = {}) {
   } else if (files.has(DECK_CSS_FILE)) {
     add(DECK_CSS_FILE, "info", 'project/deck.css does nothing in a deck without a "format" key.');
   }
-  const places = new Map((index ? resolveOrder(index.order, slideIds) : [...slideIds].sort()).map((id, i) => [id, i]));
+  const places = new Map((index ? resolveOrder(index.order, slideIds2) : [...slideIds2].sort()).map((id, i) => [id, i]));
   const faces = index ? Object.values(index.faces).map((face) => face.family) : [];
   let cells = 0;
   const lints = options.lints ?? true;
-  for (const id of [...slideIds].sort()) {
+  for (const id of [...slideIds2].sort()) {
     const file = `${SLIDES_FOLDER}${id}.html`;
     const source2 = files.get(file) ?? "";
     const bytes = new TextEncoder().encode(source2).length;
@@ -49840,7 +49921,7 @@ function checkSlidesProject(files, options = {}) {
     cells += result.cells;
   }
   if (cells > LIMITS.deckCells) add(DECK_FILE, "error", `${cells} table cells across the deck \u2014 at most ${LIMITS.deckCells}`);
-  if (slideIds.size === 0 && index) add(DECK_FILE, "info", "The deck has no slides yet: write project/slides/<id>.html.");
+  if (slideIds2.size === 0 && index) add(DECK_FILE, "info", "The deck has no slides yet: write project/slides/<id>.html.");
   return out;
 }
 var DECK_FILE, DECK_CSS_FILE, SLIDES_FOLDER;
@@ -50462,18 +50543,18 @@ function readPathRuns(path22, limit2) {
   const tokens = tokensOf(path22);
   if (tokens === void 0) return void 0;
   const runs = [];
-  let open4 = [];
+  let open5 = [];
   let pen = [0, 0];
   let start = [0, 0];
   let command = "";
   let lastCommand = "";
   let lastControl;
   const finish = () => {
-    if (open4.length >= 2) runs.push(runOf3(open4));
-    open4 = [];
+    if (open5.length >= 2) runs.push(runOf3(open5));
+    open5 = [];
   };
   const lineTo = (to) => {
-    open4.push({ x: to[0], y: to[1], curve: false });
+    open5.push({ x: to[0], y: to[1], curve: false });
     pen = to;
   };
   for (let i = 0; i < tokens.length; ) {
@@ -50498,7 +50579,7 @@ function readPathRuns(path22, limit2) {
       case "M":
         finish();
         pen = start = at2(0);
-        open4.push({ x: pen[0], y: pen[1], curve: false });
+        open5.push({ x: pen[0], y: pen[1], curve: false });
         command = relative5 ? "l" : "L";
         break;
       case "L":
@@ -50512,12 +50593,12 @@ function readPathRuns(path22, limit2) {
         break;
       case "Z": {
         if (distance(pen, start) > 1e-6) lineTo(start);
-        const first = open4[0];
-        const second = open4[1];
-        const beforeLast = open4[open4.length - 2];
-        if (first && second && beforeLast && open4.length > 3 && turnAt(beforeLast, first, second) <= CORNER_TURN) open4.push({ ...second, curve: false });
+        const first = open5[0];
+        const second = open5[1];
+        const beforeLast = open5[open5.length - 2];
+        if (first && second && beforeLast && open5.length > 3 && turnAt(beforeLast, first, second) <= CORNER_TURN) open5.push({ ...second, curve: false });
         finish();
-        open4.push({ x: start[0], y: start[1], curve: false });
+        open5.push({ x: start[0], y: start[1], curve: false });
         pen = start;
         break;
       }
@@ -50528,7 +50609,7 @@ function readPathRuns(path22, limit2) {
         const first = smooth ? reflected : at2(0);
         const second = smooth ? at2(0) : at2(2);
         const end = smooth ? at2(2) : at2(4);
-        addCubic(open4, pen, first, second, end);
+        addCubic(open5, pen, first, second, end);
         control = second;
         pen = end;
         break;
@@ -50537,14 +50618,14 @@ function readPathRuns(path22, limit2) {
       case "T": {
         const quad = upper === "Q" ? at2(0) : lastControl && (lastCommand === "Q" || lastCommand === "T") ? [2 * pen[0] - lastControl[0], 2 * pen[1] - lastControl[1]] : pen;
         const end = upper === "Q" ? at2(2) : at2(0);
-        addCubic(open4, pen, mix(pen, quad, 2 / 3), mix(end, quad, 2 / 3), end);
+        addCubic(open5, pen, mix(pen, quad, 2 / 3), mix(end, quad, 2 / 3), end);
         control = quad;
         pen = end;
         break;
       }
       case "A": {
         const end = at2(5);
-        addArc(open4, pen, [n2[0], n2[1]], n2[2], n2[3] !== 0, n2[4] !== 0, end);
+        addArc(open5, pen, [n2[0], n2[1]], n2[2], n2[3] !== 0, n2[4] !== 0, end);
         pen = end;
         break;
       }
@@ -53615,8 +53696,8 @@ function parseXml(source2) {
       const name = readName2();
       skipWhitespace();
       expect(">");
-      const open4 = stack.pop();
-      if (open4 === void 0 || open4.name !== name) fail7(`Mismatched end tag </${name}>`);
+      const open5 = stack.pop();
+      if (open5 === void 0 || open5.name !== name) fail7(`Mismatched end tag </${name}>`);
       continue;
     }
     const pending3 = { name: "", attributes: [], start: index };
@@ -54218,11 +54299,11 @@ function inlineDeclarations(style) {
 function readSketchMarkup(markup, width2, work, spacing) {
   work.spend(markup.length);
   const root = { tag: "main", attrs: /* @__PURE__ */ new Map(), css: /* @__PURE__ */ new Map(), kids: [], start: -1 };
-  const open4 = [root];
+  const open5 = [root];
   let texts = 0;
   let tags = 0;
   let at2 = 0;
-  const top = () => open4[open4.length - 1];
+  const top = () => open5[open5.length - 1];
   const addText = (raw) => {
     const parent = top();
     const index = parent.kids.length;
@@ -54262,8 +54343,8 @@ function readSketchMarkup(markup, width2, work, spacing) {
     if (next === "/") {
       const gt = markup.indexOf(">", lt);
       const name = markup.slice(lt + 2, gt < 0 ? void 0 : gt).trim().toLowerCase();
-      const depth = open4.findLastIndex((node2) => node2.tag === name);
-      if (depth > 0) open4.length = depth;
+      const depth = open5.findLastIndex((node2) => node2.tag === name);
+      if (depth > 0) open5.length = depth;
       at2 = gt < 0 ? markup.length : gt + 1;
       continue;
     }
@@ -54285,8 +54366,8 @@ function readSketchMarkup(markup, width2, work, spacing) {
       continue;
     }
     const closes = CLOSED_BY[tag.name];
-    if (closes !== void 0) while (open4.length > 1 && closes.includes(top().tag)) open4.pop();
-    if (open4.length > SCREEN_SKETCH_LIMITS.depth) return { over: overLimitReason(`${SCREEN_SKETCH_LIMITS.depth} levels of nesting`) };
+    if (closes !== void 0) while (open5.length > 1 && closes.includes(top().tag)) open5.pop();
+    if (open5.length > SCREEN_SKETCH_LIMITS.depth) return { over: overLimitReason(`${SCREEN_SKETCH_LIMITS.depth} levels of nesting`) };
     const parent = top();
     const css = new Map([
       ...utilityDeclarations((tag.attrs.get("class") ?? "").toLowerCase(), width2),
@@ -54301,7 +54382,7 @@ function readSketchMarkup(markup, width2, work, spacing) {
     if (align !== void 0 && !css.has("text-align")) css.set("text-align", align);
     const node = { tag: tag.name, attrs: tag.attrs, css, kids: [], start: lt };
     if (css.get("display") !== "none") parent.kids.push(node);
-    if (!EMPTY.has(tag.name) && !tag.selfClosing) open4.push(node);
+    if (!EMPTY.has(tag.name) && !tag.selfClosing) open5.push(node);
   }
   return { root };
 }
@@ -61266,7 +61347,7 @@ function activePortEndpoint(profile) {
 function waitForDevTools(wait) {
   const { child: child2, profile, stderr, timeoutMs, relaunchMs = Infinity, name = "Chrome" } = wait;
   const started = Date.now();
-  return new Promise((resolve20, reject2) => {
+  return new Promise((resolve21, reject2) => {
     let exitedAt = null;
     let poll;
     let settled = false;
@@ -61280,7 +61361,7 @@ function waitForDevTools(wait) {
     const check2 = () => {
       const said = stderr();
       const endpoint = /DevTools listening on (ws:\/\/\S+)/.exec(said)?.[1] ?? activePortEndpoint(profile);
-      if (endpoint) return settle(() => resolve20(endpoint));
+      if (endpoint) return settle(() => resolve21(endpoint));
       const last = said.trim().slice(-400);
       const failed = (message) => settle(() => reject2(new Error(last ? `${message}: ${last}` : `${message}.`)));
       if (child2.signalCode !== null || child2.exitCode !== null && child2.exitCode !== 0) {
@@ -61297,7 +61378,7 @@ function waitForDevTools(wait) {
   });
 }
 function closeBrowserAt(endpoint, waitMs = 3e3, exitMs = 5e3) {
-  return new Promise((resolve20) => {
+  return new Promise((resolve21) => {
     let socket;
     let pid = null;
     let closing = false;
@@ -61318,8 +61399,8 @@ function closeBrowserAt(endpoint, waitMs = 3e3, exitMs = 5e3) {
         socket?.close();
       } catch {
       }
-      if (pid === null) resolve20();
-      else void waitForExit(pid, exitMs).then(resolve20);
+      if (pid === null) resolve21();
+      else void waitForExit(pid, exitMs).then(resolve21);
     };
     try {
       socket = new WebSocket(endpoint);
@@ -61439,6 +61520,19 @@ async function snapshotPage(chrome, request) {
   return (await snapshotPageAndRead(chrome, request)).png;
 }
 async function snapshotPageAndRead(chrome, request) {
+  const { data: data2, read } = await capturePage(chrome, request, "png");
+  return { png: Buffer.from(data2, "base64"), read };
+}
+async function snapshotPreview(request, frameCapture = false) {
+  const chrome = findChrome();
+  if (!chrome) throw new OpenArtifactsError("unsupported", "Preview needs Chrome, Chromium or Edge on this computer.", { status: 400 });
+  const timeoutMs = Math.min(request.timeoutMs ?? 25e3, 25e3);
+  const { data: data2, read } = await capturePage(chrome, { ...request, timeoutMs }, "jpeg", frameCapture);
+  const image = `data:image/jpeg;base64,${data2}`;
+  if (image.length > 1024 * 1024) throw new OpenArtifactsError("too_large", "Preview exceeds 1 MiB.", { status: 413 });
+  return { image, read };
+}
+async function capturePage(chrome, request, format2, frameCapture = false) {
   const profile = mkdtempSync(join22(tmpdir(), "open-artifacts-snapshot-"));
   const stderr = join22(profile, "chrome-stderr.log");
   const fd = openSync2(stderr, "a");
@@ -61486,7 +61580,7 @@ async function snapshotPageAndRead(chrome, request) {
         return "";
       }
     };
-    endpoint = await waitForDevTools({ child: child2, profile, stderr: readStderr, timeoutMs: CHROME_START_MS });
+    endpoint = await waitForDevTools({ child: child2, profile, stderr: readStderr, timeoutMs: Math.min(CHROME_START_MS, request.timeoutMs ?? CHROME_START_MS) });
     const socket = new WebSocket(endpoint);
     ws = socket;
     await new Promise((opened, failed) => {
@@ -61516,6 +61610,13 @@ async function snapshotPageAndRead(chrome, request) {
     const { targetId } = await send2("Target.createTarget", { url: "about:blank" });
     const { sessionId: sessionId2 } = await send2("Target.attachToTarget", { targetId, flatten: true });
     await send2("Page.enable", {}, sessionId2);
+    if (frameCapture) {
+      await send2("Page.addScriptToEvaluateOnNewDocument", {
+        source: `if (window === window.top) document.addEventListener('readystatechange', () => {
+          document.documentElement?.setAttribute('data-frame-capture', '');
+        }, { once: true });`
+      }, sessionId2);
+    }
     await send2("Emulation.setDeviceMetricsOverride", { width: request.width, height: request.height, deviceScaleFactor: 1, mobile: false }, sessionId2);
     if (request.scheme) await send2("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: request.scheme }] }, sessionId2);
     await send2("Browser.setDownloadBehavior", { behavior: "deny" }).catch(() => void 0);
@@ -61548,14 +61649,17 @@ async function snapshotPageAndRead(chrome, request) {
     }
     await sleep(request.settleMs ?? 1500);
     if (clip2 && request.area) clip2 = areaIn(await evaluate(request.area), request) ?? clip2;
-    const shot = await send2("Page.captureScreenshot", { format: "png", ...clip2 ? { clip: { ...clip2, scale: 1 } } : {} }, sessionId2);
-    const png = Buffer.from(shot.data, "base64");
-    if (!request.read) return { png, read: void 0 };
+    const { data: data2 } = await send2("Page.captureScreenshot", {
+      format: format2,
+      ...format2 === "jpeg" ? { quality: 84 } : {},
+      ...clip2 ? { clip: { ...clip2, scale: 1 } } : {}
+    }, sessionId2);
+    if (!request.read) return { data: data2, read: void 0 };
     const read = await Promise.race([
       send2("Runtime.evaluate", { expression: request.read, returnByValue: true, awaitPromise: true }, sessionId2).catch(() => null),
       sleep(1e4).then(() => null)
     ]);
-    return { png, read: read?.result?.value };
+    return { data: data2, read: read?.result?.value };
   };
   try {
     return await Promise.race([
@@ -61572,6 +61676,7 @@ var WINDOWS_BROWSERS, CANDIDATES, DEFAULT_READY, sleep, CHROME_START_MS;
 var init_snapshot = __esm({
   "packages/server-sdk/src/snapshot.ts"() {
     "use strict";
+    init_src();
     init_child();
     init_chrome();
     WINDOWS_BROWSERS = [
@@ -61601,6 +61706,190 @@ var init_snapshot2 = __esm({
   "packages/type-server/src/snapshot.ts"() {
     "use strict";
     init_snapshot();
+  }
+});
+
+// packages/type-server/src/preview-data.ts
+import { lstat as lstat4, readFile as readFile8, readdir as readdir6 } from "node:fs/promises";
+import { dirname as dirname8, join as join23 } from "node:path";
+function metricValue(cell2) {
+  const value3 = typeof cell2 === "string" ? parseSafeDecimal(cell2) : cell2;
+  return typeof value3 === "number" && Math.abs(value3) <= Number.MAX_SAFE_INTEGER ? value3 : null;
+}
+function chart2(name, rows, total, declared = []) {
+  const found = new Set(rows.flatMap(Object.keys));
+  const ordered2 = declared.filter((key2) => typeof key2 === "string" && found.has(key2));
+  const columns = [.../* @__PURE__ */ new Set([...ordered2, ...found])].slice(0, MAX_COLUMNS);
+  const series = [];
+  let labels2;
+  for (const key2 of columns) {
+    const cells = rows.map((row) => {
+      const cell2 = Object.hasOwn(row, key2) ? row[key2] : null;
+      return isPlainObject2(cell2) ? cell2.value : cell2;
+    });
+    const values = cells.map(metricValue);
+    if (!/^id$/i.test(key2) && values.some((value3) => value3 !== null)) {
+      if (series.length < MAX_METRICS) series.push({ name: sanitizeSingleLine(key2, 64) || String(series.length + 1), values });
+    } else if (!labels2 && cells.some((cell2) => typeof cell2 === "string" || typeof cell2 === "number")) {
+      labels2 = cells.map((cell2, index) => sanitizeSingleLine(typeof cell2 === "number" ? String(cell2) : cell2, 64) || String(index + 1));
+    }
+    if (labels2 && series.length === MAX_METRICS) break;
+  }
+  return series.length ? { name, labels: labels2 ?? rows.map((_, index) => String(index + 1)), series, total } : null;
+}
+function fileChart(name, text, format2) {
+  if (format2 === "text") return null;
+  if (format2 === "json") {
+    const payload = parseFileJson(text);
+    const raw = isPlainObject2(payload) ? [payload.rows, payload.data, payload.results].find(Array.isArray) : payload;
+    if (!Array.isArray(raw)) return null;
+    const rows2 = raw.filter(isPlainObject2);
+    const columns2 = isPlainObject2(payload) && Array.isArray(payload.columns) ? payload.columns : [];
+    return chart2(name, rows2.slice(0, MAX_ROWS), rows2.length, columns2);
+  }
+  const lines = parseDelimitedRows(text, format2 === "tsv" ? "	" : detectCsvSeparator(text)).filter((cells) => cells.length !== 1 || cells[0].trim() !== "");
+  const header2 = lines.shift();
+  if (!header2) return null;
+  const columns = normalizeColumnNames(header2.slice(0, MAX_COLUMNS));
+  const rows = lines.slice(0, MAX_ROWS).map((cells) => Object.fromEntries(columns.map((column, index) => [column, cells[index]?.trim() || null])));
+  return chart2(name, rows, lines.length, columns);
+}
+function localPath(store, path22) {
+  const actual = store.resolve(path22);
+  if (actual !== join23(store.resolve("."), path22)) throw new Error("Linked data is not previewed.");
+  return actual;
+}
+async function documentIds(store, collection) {
+  const entries = await readdir6(localPath(store, `db/${collection}`), { withFileTypes: true });
+  return entries.filter((item) => item.isFile() && !item.name.startsWith(".") && item.name.endsWith(".json")).map((item) => item.name.slice(0, -5)).sort();
+}
+async function savedChart(host, store, name, path22) {
+  if (!isSavedRowsPath(path22) || /^data\/(users|live)(\/|$)/i.test(path22)) return null;
+  const paths = getSavedRowsShape(path22) === "document" ? [path22] : (await documentIds(store, path22)).map((id) => `${path22}/${id}`).filter(isSavedRowsPath);
+  const rows = [];
+  let bytes = 0;
+  for (const key2 of paths.slice(0, MAX_ROWS)) {
+    const file = await lstat4(localPath(store, `db/${key2}.json`));
+    bytes += file.size;
+    if (!file.isFile() || bytes > MAX_SOURCE_BYTES) return null;
+    const data2 = host.get(key2);
+    if (data2) rows.push({ ...data2, id: getDocumentId(key2) });
+  }
+  return chart2(name, rows, paths.length);
+}
+async function previewData(host, store) {
+  const datasets = [];
+  const seen = /* @__PURE__ */ new Set();
+  const ids = await documentIds(store, DATASETS_COLLECTION).catch(() => []);
+  for (const id of ids.filter(isValidDatasetId).slice(0, MAX_DECLARATIONS)) {
+    if (datasets.length === MAX_DATASETS) break;
+    try {
+      const path22 = `${DATASETS_COLLECTION}/${id}`;
+      const file = await lstat4(localPath(store, `db/${path22}.json`));
+      if (!file.isFile() || file.size > MAX_DECLARATION_BYTES) continue;
+      const doc = host.get(path22);
+      if (!doc || isSnapshotOptedOut(doc) || !isPlainObject2(doc.source)) continue;
+      const source2 = parseDatasetSource(doc.source);
+      const name = sanitizeSingleLine(doc.title, 80) || id;
+      let result;
+      let key2;
+      if (source2?.kind === "file" && STORED_BLOB_PATH_PATTERN.test(source2.url) && source2.format !== "text") {
+        key2 = getDocumentId(source2.url);
+        if (seen.has(key2)) continue;
+        const blob = await store.findBlob(key2);
+        if (!blob || blob.size > MAX_SOURCE_BYTES || dirname8(blob.file) !== localPath(store, "_blobs")) continue;
+        result = fileChart(name, await readFile8(blob.file, "utf8"), source2.format);
+      } else if (source2?.kind === "store") {
+        key2 = source2.path;
+        if (seen.has(key2)) continue;
+        result = await savedChart(host, store, name, source2.path);
+      } else continue;
+      if (result) {
+        seen.add(key2);
+        datasets.push(result);
+      }
+    } catch {
+    }
+  }
+  return datasets;
+}
+var MAX_DATASETS, MAX_METRICS, MAX_ROWS, MAX_COLUMNS, MAX_SOURCE_BYTES, MAX_DECLARATIONS, MAX_DECLARATION_BYTES;
+var init_preview_data = __esm({
+  "packages/type-server/src/preview-data.ts"() {
+    "use strict";
+    init_src5();
+    MAX_DATASETS = 6;
+    MAX_METRICS = 6;
+    MAX_ROWS = 50;
+    MAX_COLUMNS = 64;
+    MAX_SOURCE_BYTES = 256 * 1024;
+    MAX_DECLARATIONS = 24;
+    MAX_DECLARATION_BYTES = 32 * 1024;
+  }
+});
+
+// packages/type-server/src/preview-slides.ts
+import { open as open4, readdir as readdir7 } from "node:fs/promises";
+import { resolve as resolve9 } from "node:path";
+async function optionalText(store, path22) {
+  try {
+    if (store.resolve(path22) !== resolve9(store.resolve("."), path22)) return void 0;
+    return (await store.read(path22)).bytes.toString("utf8");
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return void 0;
+    throw error;
+  }
+}
+async function slideIds(store) {
+  const ids = [];
+  try {
+    const dir = store.resolve(SLIDES_DIR);
+    if (dir !== resolve9(store.resolve("."), SLIDES_DIR)) return [];
+    for (const entry of await readdir7(dir, { withFileTypes: true })) {
+      const id = entry.isFile() && slideIdFromPath(SLIDES_DIR + entry.name);
+      if (id) ids.push(id);
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  return ids;
+}
+async function slideText(store, id, headerOnly) {
+  const file = await open4(store.resolve(slidePath(id)), "r");
+  try {
+    if ((await file.stat()).size > LIMITS.slideFileBytes) return `<section id="${id}"></section>`;
+    if (headerOnly) {
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(1024), 0, 1024, 0);
+      const start = /^\s*<section\b(?:[^>"']|"[^"]*"|'[^']*')*>/i.exec(buffer.toString("utf8", 0, bytesRead));
+      if (start) return start[0] + "</section>";
+    }
+    return await file.readFile("utf8");
+  } finally {
+    await file.close();
+  }
+}
+async function previewSlide(store, page2) {
+  if (!Number.isSafeInteger(page2) || page2 < 1) throw new HttpError(400, "invalid_argument", "Slide page must be a positive integer.");
+  const { index } = parseDeckIndex(await optionalText(store, DECK_PATH));
+  const order2 = resolveOrder(index.order, await slideIds(store));
+  const source2 = deckFormatKind(index) === "source" ? createSourceDeck(await optionalText(store, DECK_STYLESHEET_PATH), index.size) : void 0;
+  const parse6 = (id2, html, position) => source2 && !isFlatSlideHtml(html) ? readSourceSlide(html, source2, { id: id2, index: position, lints: false }).slide : compileSlide(html, { id: id2, lints: false }).slide;
+  const visible = [];
+  for (const [position, id2] of order2.entries()) {
+    const header2 = await slideText(store, id2, true);
+    if (!/hidden|data-deck-skip/i.test(header2) || !parse6(id2, header2, position).hidden) visible.push(id2);
+  }
+  const pages = visible.length ? visible : order2;
+  const id = pages[page2 - 1];
+  if (!id) throw new HttpError(400, "invalid_argument", `No page ${page2} in a deck with ${pages.length} pages.`);
+  const title = slideTitle(parse6(id, await slideText(store, id, false), order2.indexOf(id)));
+  return { id, count: pages.length, ...title ? { title } : {} };
+}
+var init_preview_slides = __esm({
+  "packages/type-server/src/preview-slides.ts"() {
+    "use strict";
+    init_src13();
+    init_http();
   }
 });
 
@@ -61660,7 +61949,7 @@ var init_roles = __esm({
 
 // packages/type-server/src/sharing.ts
 import { createHash as createHash7, randomBytes as randomBytes13, timingSafeEqual } from "node:crypto";
-import { resolve as resolve9 } from "node:path";
+import { resolve as resolve10 } from "node:path";
 function fresh() {
   return { lan: false, links: { editor: { token: token(), on: true }, commenter: { token: token(), on: true }, viewer: { token: token(), on: true } }, guests: [] };
 }
@@ -61709,7 +61998,7 @@ var init_sharing = __esm({
       const y = Buffer.from(b);
       return x.length === y.length && timingSafeEqual(x, y);
     };
-    guestCookieName = (root) => `oa_guest_${createHash7("sha256").update(resolve9(root)).digest("hex").slice(0, 12)}`;
+    guestCookieName = (root) => `oa_guest_${createHash7("sha256").update(resolve10(root)).digest("hex").slice(0, 12)}`;
     guestViewer = (guest) => ({ id: `guest-${guest.id}`, name: guest.name, role: guest.role });
     SharingFile = class _SharingFile {
       files;
@@ -62213,7 +62502,7 @@ var init_daemon_connectors = __esm({
 
 // packages/type-server/src/connector-shares.ts
 import { mkdirSync as mkdirSync6, readFileSync as readFileSync17, renameSync as renameSync7, writeFileSync as writeFileSync7 } from "node:fs";
-import { dirname as dirname8 } from "node:path";
+import { dirname as dirname9 } from "node:path";
 function sharedCallKey(call) {
   return canonicalJson({
     connector: call.connector,
@@ -62304,7 +62593,7 @@ var init_connector_shares = __esm({
       }
       #save() {
         const data2 = this.#load();
-        mkdirSync6(dirname8(this.#file), { recursive: true });
+        mkdirSync6(dirname9(this.#file), { recursive: true });
         const temp = `${this.#file}.${process.pid}.tmp`;
         writeFileSync7(temp, `${JSON.stringify(data2, null, 2)}
 `, { mode: 384 });
@@ -62433,8 +62722,8 @@ var init_mcp_client2 = __esm({
 
 // packages/type-server/src/upgrade-cli.ts
 import { existsSync as existsSync13 } from "node:fs";
-import { readdir as readdir6 } from "node:fs/promises";
-import { join as join23, resolve as resolve10 } from "node:path";
+import { readdir as readdir8 } from "node:fs/promises";
+import { join as join24, resolve as resolve11 } from "node:path";
 async function writeOnDisk(root, writes) {
   const history = new History(root);
   const tracks = historyTracksOf("motion");
@@ -62477,16 +62766,16 @@ async function upgradeFilm(root, { dryRun = false, write } = {}) {
 }
 async function filmsUnder(root) {
   if (await detectType(root) === "motion") return [root];
-  if (existsSync13(join23(root, "db"))) return [];
+  if (existsSync13(join24(root, "db"))) return [];
   let entries;
   try {
-    entries = (await readdir6(root, { withFileTypes: true })).filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name);
+    entries = (await readdir8(root, { withFileTypes: true })).filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name);
   } catch {
     return [];
   }
   const films = [];
   for (const name of entries.sort((a, b) => a.localeCompare(b, "en", { numeric: true }))) {
-    const dir = join23(root, name);
+    const dir = join24(root, name);
     if (await detectType(dir) === "motion") films.push(dir);
   }
   return films;
@@ -62523,7 +62812,7 @@ async function cmdUpgrade(positional, flags) {
     console.error(`Unexpected argument: ${extra}`);
     return 1;
   }
-  const root = resolve10(dir);
+  const root = resolve11(dir);
   const dryRun = flags.has("dry-run");
   const films = await filmsUnder(root);
   if (films.length === 0) {
@@ -63309,8 +63598,8 @@ function outlineText(block) {
   }
   const shown = runs.map(({ suggest, text }) => {
     if (!suggest) return text;
-    const [open4, close] = proposalTags(suggest);
-    return `${open4}${text}${close}`;
+    const [open5, close] = proposalTags(suggest);
+    return `${open5}${text}${close}`;
   });
   return shown.join("") + (words3.length > OUTLINE_TEXT ? "\u2026" : "");
 }
@@ -63925,15 +64214,15 @@ ${blocks.map((block) => blockXml(block, { hashes: true, form: "agent" })).join("
         for (const key2 of ["ifHash", "force"])
           if (payload[key2] !== void 0) throw new CallRefusal("bad_request", `a suggestion takes no ${key2}; ifRev is its only guard`, {}, 400);
         const doc = this.store.doc(tabId);
-        const open4 = proposalIds(doc.blocks);
+        const open5 = proposalIds(doc.blocks);
         let id;
         if (payload.suggest === true) {
           do
             id = `sg_${randomBytes14(6).toString("hex")}`;
-          while (open4.includes(id));
+          while (open5.includes(id));
         } else if (typeof payload.suggest === "string" && SUGGEST_ID.test(payload.suggest)) {
           id = payload.suggest;
-          if (!open4.includes(id)) return { rev: doc.rev, session: this.session.sess, noop: true, notices: [{ code: "nothing_open", suggestId: id }] };
+          if (!open5.includes(id)) return { rev: doc.rev, session: this.session.sess, noop: true, notices: [{ code: "nothing_open", suggestId: id }] };
           const info = doc.suggestions?.[id];
           if (info?.via !== "agent" || info.by !== this.user.id)
             throw new CallRefusal("not_yours", `${id} is not a suggestion this agent made; make a new one with "suggest": true`, { suggestId: id });
@@ -64689,8 +64978,8 @@ async function launchChrome(chrome, args = []) {
   try {
     endpoint = await waitForDevTools({ child: child2, profile, stderr: () => said, timeoutMs: 3e4 });
     ws = new WebSocket(endpoint);
-    await new Promise((resolve20, reject2) => {
-      ws.addEventListener("open", () => resolve20(), { once: true });
+    await new Promise((resolve21, reject2) => {
+      ws.addEventListener("open", () => resolve21(), { once: true });
       ws.addEventListener("error", () => reject2(new Error("could not connect to Chrome")), { once: true });
     });
   } catch (error) {
@@ -64717,9 +65006,9 @@ async function launchChrome(chrome, args = []) {
     for (const waiting of pending3.values()) waiting.reject(new Error("Chrome closed"));
     pending3.clear();
   });
-  const send2 = (method, params = {}, sessionId2) => new Promise((resolve20, reject2) => {
+  const send2 = (method, params = {}, sessionId2) => new Promise((resolve21, reject2) => {
     const id = nextId++;
-    pending3.set(id, { resolve: resolve20, reject: reject2, method });
+    pending3.set(id, { resolve: resolve21, reject: reject2, method });
     ws.send(JSON.stringify({ id, method, params, ...sessionId2 ? { sessionId: sessionId2 } : {} }));
   });
   async function page2() {
@@ -66003,10 +66292,10 @@ function outsideFences(lines, outside) {
       if (new RegExp(`^ {0,3}${fence[0] === "`" ? "`" : "~"}{${fence.length},}\\s*$`).test(line2)) fence = null;
       continue;
     }
-    const open4 = FENCE_OPEN.exec(line2);
-    if (open4) {
+    const open5 = FENCE_OPEN.exec(line2);
+    if (open5) {
       flush();
-      fence = open4[1];
+      fence = open5[1];
       out.push(line2);
       continue;
     }
@@ -66120,7 +66409,7 @@ function inlineLocalImages(bytes, file) {
   const text = decodeText4(bytes);
   const folder2 = fs16.realpathSync(path16.dirname(file));
   let changed = false;
-  const out = text.replace(IMAGE, (whole, open4, angled, bare, close) => {
+  const out = text.replace(IMAGE, (whole, open5, angled, bare, close) => {
     const src = angled ?? bare ?? "";
     if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("//") || src.startsWith("blob/")) return whole;
     try {
@@ -66130,7 +66419,7 @@ function inlineLocalImages(bytes, file) {
       const info = imageInfo(image);
       if (!info) return whole;
       changed = true;
-      return `${open4}data:${info.mime};base64,${image.toString("base64")}${close}`;
+      return `${open5}data:${info.mime};base64,${image.toString("base64")}${close}`;
     } catch {
       return whole;
     }
@@ -66193,28 +66482,28 @@ function parseXml2(text) {
     return known ? `${known}:${local}` : qualified;
   };
   while (at2 < text.length) {
-    const open4 = text.indexOf("<", at2);
+    const open5 = text.indexOf("<", at2);
     const top = stack[stack.length - 1];
-    if (open4 < 0) break;
-    if (open4 > at2) top.node.children.push(decodeXml(text.slice(at2, open4)));
-    if (text.startsWith("<!--", open4)) {
-      const close = text.indexOf("-->", open4);
+    if (open5 < 0) break;
+    if (open5 > at2) top.node.children.push(decodeXml(text.slice(at2, open5)));
+    if (text.startsWith("<!--", open5)) {
+      const close = text.indexOf("-->", open5);
       at2 = close < 0 ? text.length : close + 3;
-    } else if (text.startsWith("<![CDATA[", open4)) {
-      const close = text.indexOf("]]>", open4);
-      top.node.children.push(text.slice(open4 + 9, close < 0 ? text.length : close));
+    } else if (text.startsWith("<![CDATA[", open5)) {
+      const close = text.indexOf("]]>", open5);
+      top.node.children.push(text.slice(open5 + 9, close < 0 ? text.length : close));
       at2 = close < 0 ? text.length : close + 3;
-    } else if (text.startsWith("<?", open4) || text.startsWith("<!", open4)) {
-      const close = text.indexOf(">", open4);
+    } else if (text.startsWith("<?", open5) || text.startsWith("<!", open5)) {
+      const close = text.indexOf(">", open5);
       at2 = close < 0 ? text.length : close + 1;
-    } else if (text.startsWith("</", open4)) {
+    } else if (text.startsWith("</", open5)) {
       if (stack.length > 1) stack.pop();
-      const close = text.indexOf(">", open4);
+      const close = text.indexOf(">", open5);
       at2 = close < 0 ? text.length : close + 1;
     } else {
-      const tag = /^<([^\s/>]+)((?:\s+[^\s=>/]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/.exec(text.slice(open4, open4 + 65536));
+      const tag = /^<([^\s/>]+)((?:\s+[^\s=>/]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/.exec(text.slice(open5, open5 + 65536));
       if (!tag) {
-        at2 = open4 + 1;
+        at2 = open5 + 1;
         continue;
       }
       const raw = [...tag[2].matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((match) => [match[1], decodeXml(match[2] ?? match[3] ?? "")]);
@@ -66226,7 +66515,7 @@ function parseXml2(text) {
       const node = { name: canonical2(tag[1], spaces, false), attrs: attrs2, children: [] };
       top.node.children.push(node);
       if (!tag[3]) stack.push({ node, spaces });
-      at2 = open4 + tag[0].length;
+      at2 = open5 + tag[0].length;
     }
   }
   return root;
@@ -66645,11 +66934,11 @@ var init_import_docx = __esm({
       /** Blocks in the order they stand; lists and code lines are gathered across the paragraphs that make them. */
       blocks(nodes) {
         const out = [];
-        let open4 = [];
+        let open5 = [];
         let code = null;
         let quote2 = null;
         const closeList = () => {
-          open4 = [];
+          open5 = [];
         };
         const closeCode = () => {
           code = null;
@@ -66659,12 +66948,12 @@ var init_import_docx = __esm({
         };
         const stream = () => quote2 ?? out;
         const addItem = (place, paragraph, extras) => {
-          while (open4.length && open4[open4.length - 1].place.level > place.level) open4.pop();
-          let top = open4[open4.length - 1];
+          while (open5.length && open5[open5.length - 1].place.level > place.level) open5.pop();
+          let top = open5[open5.length - 1];
           const same2 = top && top.place.level === place.level && top.place.kind === place.kind && (place.kind !== "ordered" || top.place.numId === place.numId);
           if (top && top.place.level === place.level && !same2) {
-            open4.pop();
-            top = open4[open4.length - 1];
+            open5.pop();
+            top = open5[open5.length - 1];
           }
           if (!same2) {
             const attrs2 = { kind: place.kind };
@@ -66673,8 +66962,8 @@ var init_import_docx = __esm({
             const parentItems = top?.items;
             if (parentItems?.length) parentItems[parentItems.length - 1].content.push(node);
             else stream().push(node);
-            open4.push({ node, items: node.content, place });
-            top = open4[open4.length - 1];
+            open5.push({ node, items: node.content, place });
+            top = open5[open5.length - 1];
           }
           top.items.push({ type: "listItem", ...place.kind === "check" ? { attrs: { checked: !!place.checked } } : {}, content: [paragraph, ...extras] });
         };
@@ -66779,8 +67068,8 @@ var init_import_docx = __esm({
             addItem({ kind: "bullet", level: 0, numId: "" }, paragraph, inline.extras);
             continue;
           }
-          if (!heading && open4.length && this.styleMatches(styleId, /list ?paragraph|list ?continue/i)) {
-            const items = open4[open4.length - 1].items;
+          if (!heading && open5.length && this.styleMatches(styleId, /list ?paragraph|list ?continue/i)) {
+            const items = open5[open5.length - 1].items;
             items[items.length - 1].content.push(paragraph, ...inline.extras);
             continue;
           }
@@ -67436,16 +67725,16 @@ var init_import_pdf = __esm({
       }
       async pixels(id) {
         const store = id.startsWith("g_") ? this.page.commonObjs : this.page.objs;
-        return await new Promise((resolve20) => {
-          const timer = setTimeout(() => resolve20(null), 5e3);
+        return await new Promise((resolve21) => {
+          const timer = setTimeout(() => resolve21(null), 5e3);
           try {
             store.get(id, (image) => {
               clearTimeout(timer);
-              resolve20(image);
+              resolve21(image);
             });
           } catch {
             clearTimeout(timer);
-            resolve20(null);
+            resolve21(null);
           }
         });
       }
@@ -67839,16 +68128,16 @@ var init_import_pdf = __esm({
             }
             continue;
           }
-          const open4 = list2;
-          if (open4 && line2.x > open4.x + line2.size * 0.5 && gap2 <= lineHeight2 && gap2 > 0) {
-            const items = open4.items;
+          const open5 = list2;
+          if (open5 && line2.x > open5.x + line2.size * 0.5 && gap2 <= lineHeight2 && gap2 > 0) {
+            const items = open5.items;
             const target = items[items.length - 1].content[0];
             const content = target.content ?? [];
             const more = inlineFrom(this.withLinks(line2));
             if (wantsSpace(wordsOf2(content), wordsOf2(more))) content.push({ type: "text", text: " " });
             content.push(...more);
             target.content = content;
-            open4.lastLine = line2;
+            open5.lastLine = line2;
             continue;
           }
           list2 = null;
@@ -68774,10 +69063,10 @@ var init_sample2 = __esm({
 // packages/type-server/src/server.ts
 import { randomBytes as randomBytes15 } from "node:crypto";
 import { watch as watch2 } from "node:fs";
-import { mkdir as mkdir5, readFile as readFile8, readdir as readdir7, rm as rm7, stat as stat7, writeFile as writeFile4 } from "node:fs/promises";
+import { mkdir as mkdir5, readFile as readFile9, readdir as readdir9, rm as rm7, stat as stat7, writeFile as writeFile4 } from "node:fs/promises";
 import { createServer as createServer2 } from "node:http";
 import { homedir as homedir3 } from "node:os";
-import { basename as basename7, dirname as dirname9, isAbsolute as isAbsolute5, join as join24, normalize, relative as relative3, resolve as resolve11, sep as sep6 } from "node:path";
+import { basename as basename7, dirname as dirname10, isAbsolute as isAbsolute5, join as join25, normalize, relative as relative3, resolve as resolve12, sep as sep6 } from "node:path";
 function uploadLimitOf(type, hosted) {
   if (hosted) return MAX_UPLOAD;
   return type === "design" ? LOCAL_DESIGN_MAX_UPLOAD : type === "whiteboard" || type === "slides" ? LOCAL_WHITEBOARD_MAX_UPLOAD : MAX_UPLOAD;
@@ -68828,12 +69117,12 @@ function pinReferrerPolicy(res) {
   };
 }
 function folderId(root) {
-  return sha256(resolve11(root)).slice(0, 16);
+  return sha256(resolve12(root)).slice(0, 16);
 }
 async function readArtifactMeta(root, files) {
   try {
-    const path22 = join24(root, ".artifact.json");
-    const meta = JSON.parse(await readFile8(files?.resolve(path22) ?? path22, "utf8"));
+    const path22 = join25(root, ".artifact.json");
+    const meta = JSON.parse(await readFile9(files?.resolve(path22) ?? path22, "utf8"));
     return {
       id: typeof meta.id === "string" ? meta.id : void 0,
       title: typeof meta.title === "string" ? meta.title : void 0,
@@ -68845,8 +69134,8 @@ async function readArtifactMeta(root, files) {
 }
 async function indexTitle(root, type, files) {
   try {
-    const path22 = join24(root, contentDirOf(type), TYPES[type].marker);
-    const index = JSON.parse(await readFile8(files?.resolve(path22) ?? path22, "utf8"));
+    const path22 = join25(root, contentDirOf(type), TYPES[type].marker);
+    const index = JSON.parse(await readFile9(files?.resolve(path22) ?? path22, "utf8"));
     const title = type === "docs" ? index.name : index.title;
     return typeof title === "string" && title.trim() ? title.trim() : void 0;
   } catch {
@@ -68858,7 +69147,7 @@ async function detectType(root, files) {
   if (isTypeName(meta.type)) return meta.type;
   for (const type of Object.values(TYPES)) {
     try {
-      const path22 = join24(root, contentDirOf(type.name), type.marker);
+      const path22 = join25(root, contentDirOf(type.name), type.marker);
       await stat7(files?.resolve(path22) ?? path22);
       return type.name;
     } catch {
@@ -68867,7 +69156,7 @@ async function detectType(root, files) {
   for (const type of Object.values(TYPES)) {
     if (type.store !== "db" || !type.marker.includes("/")) continue;
     try {
-      const path22 = join24(root, contentDirOf(type.name), dirname9(type.marker));
+      const path22 = join25(root, contentDirOf(type.name), dirname10(type.marker));
       if ((await stat7(files?.resolve(path22) ?? path22)).isDirectory()) return type.name;
     } catch {
     }
@@ -68915,7 +69204,7 @@ function createTypeServer(options) {
   const connectors = () => options.connectors ?? viaDaemon ?? ownHost();
   let ownShares = null;
   const connectorShares = () => ownShares ??= new ConnectorShares({
-    file: join24(dirname9(connectors().file), "connector-shares.json"),
+    file: join25(dirname10(connectors().file), "connector-shares.json"),
     call: async (server2, tool, callArgs, timeoutMs) => ({ ...await connectors().callTool(server2, tool, callArgs, { timeoutMs }) }),
     log
   });
@@ -69190,7 +69479,7 @@ function createTypeServer(options) {
       return;
     }
     artifact.listing = await artifact.store.list();
-    const project = join24(artifact.root, PROJECT_DIR);
+    const project = join25(artifact.root, PROJECT_DIR);
     await mkdir5(project, { recursive: true });
     if (artifact.watcher || artifact.statusTimer || artifact.watching || artifact.clients.size === 0) return;
     try {
@@ -69237,11 +69526,11 @@ function createTypeServer(options) {
     if (at2.protocol !== "http:" && at2.protocol !== "https:" || at2.username || at2.password || at2.origin !== shell) return null;
     return at2.origin + at2.pathname;
   };
-  const open4 = async (request, forRename = false) => {
+  const open5 = async (request, forRename = false) => {
     if (!request || typeof request.root !== "string" || !request.root) throw new HttpError(400, "invalid", "root is required.");
     const identity = request.workspaceDirectory;
     const workspace = identity ? new WorkspaceDirectory(identity.root, identity) : request.id ? byId.get(request.id)?.workspace : void 0;
-    const root = workspace?.resolve(request.root) ?? resolve11(request.root);
+    const root = workspace?.resolve(request.root) ?? resolve12(request.root);
     const files = workspace || forRename ? new WorkspaceDirectory(root) : void 0;
     const meta = await readArtifactMeta(root, files);
     const type = request.type ?? await detectType(root, files) ?? (hosted.size === 1 ? [...hosted][0] : null);
@@ -69260,14 +69549,14 @@ function createTypeServer(options) {
         throw new HttpError(400, "invalid", "shell must be an origin.");
       }
     }
-    const dir = join24(root, contentDirOf(type));
-    const marker2 = join24(dir, TYPES[type].marker);
+    const dir = join25(root, contentDirOf(type));
+    const marker2 = join25(dir, TYPES[type].marker);
     try {
       await stat7(files?.resolve(marker2) ?? marker2);
     } catch (error) {
       if (forRename) {
         if (error.code !== "ENOENT") throw error;
-        const entries = await readdir7(files.resolve(dir)).catch((e) => {
+        const entries = await readdir9(files.resolve(dir)).catch((e) => {
           if (e.code !== "ENOENT") throw e;
           return [];
         });
@@ -69275,7 +69564,7 @@ function createTypeServer(options) {
       }
       const title2 = request.title?.trim() || meta.title || basename7(root);
       for (const [path22, content] of Object.entries(TYPES[type].scaffold(title2, dir))) {
-        const target = join24(dir, path22);
+        const target = join25(dir, path22);
         await writeAtomic(files?.resolve(target, false) ?? target, content);
       }
     }
@@ -69321,7 +69610,7 @@ function createTypeServer(options) {
       if (expectedTitle !== void 0 && current3?.trim() !== expectedTitle) throw conflict();
       return true;
     };
-    await open4({ id, root, type, workspaceDirectory, title }, true);
+    await open5({ id, root, type, workspaceDirectory, title }, true);
     const artifact = byId.get(id);
     if (!artifact) throw conflict();
     return artifact.run(async () => {
@@ -69454,18 +69743,18 @@ function createTypeServer(options) {
   const serveFile = async (res, file, headers = {}) => {
     let bytes;
     try {
-      bytes = await readFile8(file);
+      bytes = await readFile9(file);
     } catch {
       throw new HttpError(404, "not_found", "Not found.");
     }
     send(res, 200, bytes, mimeOf(file), headers);
   };
   const inside2 = (dir, rel) => {
-    const target = normalize(join24(dir, rel));
+    const target = normalize(join25(dir, rel));
     if (target !== dir && !target.startsWith(dir.endsWith(sep6) ? dir : dir + sep6)) throw new HttpError(404, "not_found", "Not found.");
     return target;
   };
-  const editorDir = (type) => resolve11(options.assetsDir, "editors", type);
+  const editorDir = (type) => resolve12(options.assetsDir, "editors", type);
   const shellOriginOf = (artifact, req) => {
     const origin2 = req.headers.origin;
     return origin2 && artifact.shells.has(origin2) ? origin2 : null;
@@ -69853,7 +70142,7 @@ data: ${JSON.stringify(payload)}
       }
       case API.downloads: {
         if (method !== "POST") throw new HttpError(405, "invalid", "POST only.");
-        const dir = options.downloadsDir ?? join24(homedir3(), "Downloads");
+        const dir = options.downloadsDir ?? join25(homedir3(), "Downloads");
         const savedTo = await saveDownload(req, dir, downloadName(url.searchParams.get("name")), options.maxDownloadBytes);
         return sendJson(res, 200, { savedTo });
       }
@@ -69911,33 +70200,38 @@ data: ${JSON.stringify(payload)}
     }
   };
   const runReserved = async (name, body, res) => {
+    if (name === PREVIEW_ACTION && hosting) throw unsupported("Preview");
     const opened = typeof body.id === "string" ? byId.get(body.id) : void 0;
-    const root = typeof body.root === "string" && isAbsolute5(body.root) ? resolve11(body.root) : opened?.root;
+    const root = typeof body.root === "string" && isAbsolute5(body.root) ? resolve12(body.root) : opened?.root;
     if (!root) throw new HttpError(400, "invalid_argument", "root (an absolute path) is required.");
-    const open5 = opened?.root === root ? opened : [...byId.values()].find((a) => a.root === root);
-    if (open5) requireAuthorized(open5);
-    const type = open5?.type ?? await detectType(root);
+    const open6 = opened?.root === root ? opened : [...byId.values()].find((a) => a.root === root);
+    if (open6) requireAuthorized(open6);
+    const args = body.args && typeof body.args === "object" ? body.args : {};
+    if (name === PREVIEW_ACTION) {
+      if (!open6 || body.id !== void 0 && open6 !== opened) throw new HttpError(409, "not_open", "Open the artifact before previewing it.");
+      return sendJson(res, 200, await preview(open6, args));
+    }
+    const type = open6?.type ?? await detectType(root);
     if (!type || !hosted.has(type)) throw new HttpError(404, "unknown_action", `No action ${name}: this type keeps no document store.`);
     if (name.startsWith("open-artifacts.comments.") && !TYPES[type].comments) throw new HttpError(404, "unknown_action", `No action ${name}: this type has no comments.`);
     if (!name.startsWith("open-artifacts.comments.") && TYPES[type].store !== "db") throw new HttpError(404, "unknown_action", `No action ${name}: this type keeps no document store.`);
-    const args = body.args && typeof body.args === "object" ? body.args : {};
-    const host = open5?.db ?? new DbHost({ root, documents: TYPES[type].store === "db", ...TYPES[type].documentProblem ? { documentProblem: TYPES[type].documentProblem } : {}, ...TYPES[type].writesProblem ? { writesProblem: TYPES[type].writesProblem } : {}, viewerName: ownerOf(open5?.id ?? opened?.id).name, commentLock, localAgent: !hosting, emit: () => void 0, log });
-    if (name === DATA_REFRESH_ACTION) return sendJson(res, 200, await refreshData(type, host, open5, args));
+    const host = open6?.db ?? new DbHost({ root, documents: TYPES[type].store === "db", ...TYPES[type].documentProblem ? { documentProblem: TYPES[type].documentProblem } : {}, ...TYPES[type].writesProblem ? { writesProblem: TYPES[type].writesProblem } : {}, viewerName: ownerOf(open6?.id ?? opened?.id).name, commentLock, localAgent: !hosting, emit: () => void 0, log });
+    if (name === DATA_REFRESH_ACTION) return sendJson(res, 200, await refreshData(type, host, open6, args));
     const run3 = () => host.runReserved(name, args);
     try {
-      return sendJson(res, 200, await (open5 ? open5.run(run3) : run3()));
+      return sendJson(res, 200, await (open6 ? open6.run(run3) : run3()));
     } catch (error) {
       if (error instanceof HttpError) throw error;
       throw toHttpError(error);
     }
   };
-  const refreshData = async (type, host, open5, args) => {
+  const refreshData = async (type, host, open6, args) => {
     if (hosting) throw unsupported("Refreshing live data");
     if (type !== "data") throw new HttpError(404, "unknown_action", `No action ${DATA_REFRESH_ACTION}: only a Data dashboard has live data.`);
     const write = async (writes) => {
       const run3 = () => host.runReserved("open-artifacts.db.write", { writes });
       try {
-        await (open5 ? open5.run(run3) : run3());
+        await (open6 ? open6.run(run3) : run3());
       } catch (error) {
         if (error instanceof HttpError) throw error;
         throw toHttpError(error);
@@ -69965,6 +70259,51 @@ data: ${JSON.stringify(payload)}
       args
     );
   };
+  const withSnapshotPage = async (artifact, capture) => {
+    const token2 = randomBytes15(16).toString("hex");
+    byToken.set(token2, artifact);
+    snapshotTokens.add(token2);
+    try {
+      const sheets2 = artifact.sheet?.agentRead({ kind: "readSheets" }, artifact.sheet.revision).sheets;
+      return await capture({
+        url: new URL(`${artifact.type}/${token2}/`, baseUrl).href,
+        ...Array.isArray(sheets2) && sheets2.length > 0 && { ready: "document.querySelector('[role=gridcell]') !== null" }
+      });
+    } catch (error) {
+      if (error instanceof OpenArtifactsError) throw new HttpError(error.status ?? 500, error.code, error.message);
+      throw new HttpError(500, "failed", `snapshot: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      byToken.delete(token2);
+      snapshotTokens.delete(token2);
+    }
+  };
+  const preview = async (artifact, args) => {
+    const page2 = args.page === void 0 ? 1 : args.page;
+    if (typeof page2 !== "number" || !Number.isSafeInteger(page2) || page2 < 1)
+      throw new HttpError(400, "invalid_argument", "Preview page must be a positive integer.");
+    if (artifact.type === "slides") {
+      const { id, count: count2, title } = await previewSlide(artifact.store, page2);
+      const { image, read } = await withSnapshotPage(artifact, ({ url }) => snapshotPreview({
+        url: `${url}#slide-~${id}`,
+        width: 1152,
+        height: 648,
+        settleMs: 50,
+        ready: "document.documentElement.hasAttribute('data-thumb-ready')",
+        area: "document.querySelector('[data-open-artifacts-thumbnail] > div')?.getBoundingClientRect().toJSON()",
+        read: "document.documentElement.dataset.thumbPlace"
+      }, true));
+      if (read !== JSON.stringify({ slide: id })) throw new HttpError(500, "failed", "The requested slide did not render.");
+      return { image, page: page2, count: count2, title, slideId: id };
+    }
+    const charts = artifact.type === "data" && artifact.db ? await previewData(artifact.db, artifact.store) : [];
+    try {
+      const { image } = await withSnapshotPage(artifact, (target) => snapshotPreview({ ...target, width: 1100, height: 680, settleMs: 450 }));
+      return charts.length ? { image, charts } : { image };
+    } catch (error) {
+      if (charts.length) return { charts };
+      throw error;
+    }
+  };
   const snapshot = async (root, type, opened, args) => {
     const size3 = (value3, min, max, fallback) => {
       if (value3 === void 0) return fallback;
@@ -69981,43 +70320,26 @@ data: ${JSON.stringify(payload)}
         fix: "Install Google Chrome, or set OPEN_ARTIFACTS_CHROME to a Chromium-based browser's path. Until then, ask the person to look at the page."
       });
     }
-    const artifact = opened?.root === root ? opened : byId.get((await open4({ root, type })).id);
+    const artifact = opened?.root === root ? opened : byId.get((await open5({ root, type })).id);
     if (!artifact) throw new HttpError(500, "failed", "snapshot: the artifact did not open.");
-    const token2 = randomBytes15(16).toString("hex");
-    byToken.set(token2, artifact);
-    snapshotTokens.add(token2);
-    let png;
-    try {
-      const sheets2 = artifact.sheet?.agentRead({ kind: "readSheets" }, artifact.sheet.revision).sheets;
-      png = await snapshotPage(chrome, {
-        url: new URL(`${artifact.type}/${token2}/`, baseUrl).href,
-        width: width2,
-        height: height2,
-        ...Array.isArray(sheets2) && sheets2.length > 0 && { ready: "document.querySelector('[role=gridcell]') !== null" }
-      });
-    } catch (error) {
-      throw new HttpError(500, "failed", `snapshot: ${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      byToken.delete(token2);
-      snapshotTokens.delete(token2);
-    }
+    const png = await withSnapshotPage(artifact, (target) => snapshotPage(chrome, { ...target, width: width2, height: height2 }));
     const files = new WorkspaceDirectory(root);
     const dir = files.resolve("_agent/snapshots");
     await mkdir5(dir, { recursive: true });
-    const image = files.resolve(join24(dir, `snapshot-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}.png`), false);
+    const image = files.resolve(join25(dir, `snapshot-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}.png`), false);
     await writeFile4(image, png, { flag: "wx" });
-    const old = (await readdir7(dir)).filter((name) => /^snapshot-.*\.png$/.test(name)).sort();
-    for (const name of old.slice(0, Math.max(0, old.length - SNAPSHOTS_KEPT))) await rm7(files.resolve(join24(dir, name), false), { force: true });
-    return { image: join24(root, relative3(files.root, image)), width: width2, height: height2, bytes: png.length, note: SNAPSHOT_NOTE };
+    const old = (await readdir9(dir)).filter((name) => /^snapshot-.*\.png$/.test(name)).sort();
+    for (const name of old.slice(0, Math.max(0, old.length - SNAPSHOTS_KEPT))) await rm7(files.resolve(join25(dir, name), false), { force: true });
+    return { image: join25(root, relative3(files.root, image)), width: width2, height: height2, bytes: png.length, note: SNAPSHOT_NOTE };
   };
   const callTargetOf = async (body) => {
     const opened = typeof body.id === "string" ? byId.get(body.id) : void 0;
-    const root = typeof body.root === "string" && isAbsolute5(body.root) ? resolve11(body.root) : opened?.root;
+    const root = typeof body.root === "string" && isAbsolute5(body.root) ? resolve12(body.root) : opened?.root;
     if (!root) throw new HttpError(400, "invalid_argument", "root (an absolute path) is required.");
-    const open5 = opened?.root === root ? opened : [...byId.values()].find((a) => a.root === root);
-    if (open5) requireAuthorized(open5);
-    const type = open5?.type ?? await detectType(root) ?? (hosted.size === 1 ? [...hosted][0] : null);
-    return { root, open: open5, type };
+    const open6 = opened?.root === root ? opened : [...byId.values()].find((a) => a.root === root);
+    if (open6) requireAuthorized(open6);
+    const type = open6?.type ?? await detectType(root) ?? (hosted.size === 1 ? [...hosted][0] : null);
+    return { root, open: open6, type };
   };
   const showWalkthrough = (artifact, walkthrough) => {
     let chosen;
@@ -70034,27 +70356,27 @@ data: ${JSON.stringify(payload)}
     return chosen !== void 0;
   };
   const runSheetAction = async (name, body, res) => {
-    const { root, open: open5, type } = await callTargetOf(body);
+    const { root, open: open6, type } = await callTargetOf(body);
     if (type !== "sheets" || !hosted.has(type)) throw new HttpError(404, "unknown_action", `No action ${name}: ${root} is not a Sheet.`);
     const call = { name, args: body.args && typeof body.args === "object" ? body.args : {} };
     if (hosting && (name === "export" && call.args.file !== void 0 || JSON.stringify(call.args).includes('"codeFile"'))) {
       throw unsupported("A file path in a Sheet call");
     }
-    const host = open5 ? { artifactUrl: pageUrl(open5), workspace: open5.workspace, showWalkthrough: (walkthrough) => showWalkthrough(open5, walkthrough) } : {};
+    const host = open6 ? { artifactUrl: pageUrl(open6), workspace: open6.workspace, showWalkthrough: (walkthrough) => showWalkthrough(open6, walkthrough) } : {};
     const run3 = (store) => runSheetCall(store, call, host);
     try {
       assertSheetFor(root, call);
-      if (open5?.sheet) {
-        const sheet = open5.sheet;
-        const answer = await open5.run(async () => run3(sheet));
+      if (open6?.sheet) {
+        const sheet = open6.sheet;
+        const answer = await open6.run(async () => run3(sheet));
         if (name === "update" || name === "batch") {
-          open5.externalAt = Date.now();
-          void refreshStatus(open5).catch(() => void 0);
-          open5.title = sheet.title;
+          open6.externalAt = Date.now();
+          void refreshStatus(open6).catch(() => void 0);
+          open6.title = sheet.title;
         }
         return sendJson(res, 200, answer);
       }
-      const store = new SheetStore({ root, ownerId: viewer.id, ownerName: ownerOf(open5?.id ?? (typeof body.id === "string" ? body.id : void 0)).name, log });
+      const store = new SheetStore({ root, ownerId: viewer.id, ownerName: ownerOf(open6?.id ?? (typeof body.id === "string" ? body.id : void 0)).name, log });
       try {
         return sendJson(res, 200, run3(store));
       } finally {
@@ -70067,7 +70389,7 @@ data: ${JSON.stringify(payload)}
     }
   };
   const runDocCall = async (name, body, res) => {
-    const { root, open: open5, type } = await callTargetOf(body);
+    const { root, open: open6, type } = await callTargetOf(body);
     if (type !== "docs" || !hosted.has(type)) throw new HttpError(404, "unknown_action", `No action ${name}: ${root} is not a doc.`);
     const args = body.args && typeof body.args === "object" ? body.args : {};
     if (hosting) {
@@ -70077,33 +70399,33 @@ data: ${JSON.stringify(payload)}
       if (name === "read" && call?.engine === "widget" && call.payload?.kind === "screenshot") throw unsupported("A drawing screenshot");
       if (name === "duplicate") throw unsupported("The doc's duplicate");
     }
-    const named = ownerOf(open5?.id ?? (typeof body.id === "string" ? body.id : void 0));
+    const named = ownerOf(open6?.id ?? (typeof body.id === "string" ? body.id : void 0));
     const owner = { id: named.id, name: named.name };
-    const answer = open5?.doc ? await open5.run(async () => runDocAction(name, args, { root, owner, host: open5.doc, workspace: open5.workspace, hosted: !!hosting })) : await runDocAction(name, args, { root, owner, workspace: open5?.workspace, hosted: !!hosting });
-    if (open5?.doc) {
-      open5.externalAt = Date.now();
-      void refreshStatus(open5).catch(() => void 0);
-      open5.title = open5.doc.title;
+    const answer = open6?.doc ? await open6.run(async () => runDocAction(name, args, { root, owner, host: open6.doc, workspace: open6.workspace, hosted: !!hosting })) : await runDocAction(name, args, { root, owner, workspace: open6?.workspace, hosted: !!hosting });
+    if (open6?.doc) {
+      open6.externalAt = Date.now();
+      void refreshStatus(open6).catch(() => void 0);
+      open6.title = open6.doc.title;
     }
     return sendJson(res, answer.status, answer.body);
   };
   const runShow = async (body, res) => {
-    const { root, open: open5, type } = await callTargetOf(body);
+    const { root, open: open6, type } = await callTargetOf(body);
     if (type !== "design" && type !== "data" || !hosted.has(type))
       throw new HttpError(404, "unknown_action", `No action show for ${root}.`);
-    if (!open5) throw new HttpError(409, "not_open", `${root} is not open here: open it first, then show.`);
+    if (!open6) throw new HttpError(409, "not_open", `${root} is not open here: open it first, then show.`);
     const args = body.args && typeof body.args === "object" ? body.args : {};
-    if (args.done === true) open5.shown.set(null);
+    if (args.done === true) open6.shown.set(null);
     else {
       try {
-        open5.shown.set(type === "data" ? dashboardPlaceOf(args) : showPlaceOf(args));
+        open6.shown.set(type === "data" ? dashboardPlaceOf(args) : showPlaceOf(args));
       } catch (error) {
         if (error instanceof ShowArgsError) throw new HttpError(400, "invalid_argument", `show: ${error.message}`);
         throw error;
       }
     }
-    await refreshStatus(open5);
-    return sendJson(res, 200, { shows: open5.shown.current() ?? null, pages: open5.clients.size });
+    await refreshStatus(open6);
+    return sendJson(res, 200, { shows: open6.shown.current() ?? null, pages: open6.clients.size });
   };
   const runAction = async (name, req, res) => {
     const body = await readJson(req, 64 * 1024 * 1024);
@@ -70118,7 +70440,7 @@ data: ${JSON.stringify(payload)}
     const motionAction = MOTION_ACTIONS.some((action) => action.name === name);
     if (!motionAction && !SERVER_ACTIONS.some((action) => action.name === name)) throw new HttpError(404, "unknown_action", `No action ${name}.`);
     const opened = typeof body.id === "string" ? byId.get(body.id) : void 0;
-    const root = typeof body.root === "string" && isAbsolute5(body.root) ? resolve11(body.root) : opened?.root;
+    const root = typeof body.root === "string" && isAbsolute5(body.root) ? resolve12(body.root) : opened?.root;
     if (!root) throw new HttpError(400, "invalid_argument", "root (an absolute path) is required.");
     const type = (opened?.root === root ? opened.type : null) ?? await detectType(root) ?? (hosted.size === 1 ? [...hosted][0] : null);
     if (!type || !hosted.has(type)) throw new HttpError(400, "invalid_argument", `${root} is not a ${[...hosted].join(" or ")} artifact.`);
@@ -70126,7 +70448,7 @@ data: ${JSON.stringify(payload)}
     const store = new ArtifactStore(root);
     if (name === "context") {
       try {
-        const record5 = JSON.parse(await readFile8(agentPaths(root).viewContext, "utf8"));
+        const record5 = JSON.parse(await readFile9(agentPaths(root).viewContext, "utf8"));
         const edits = TYPES[type].store === "db" ? { edits: readEdits(root) } : {};
         return sendJson(res, 200, { at: record5.at ?? null, context: record5.context ?? null, ...edits, note: CONTEXT_NOTE });
       } catch {
@@ -70145,11 +70467,11 @@ data: ${JSON.stringify(payload)}
     }
     if (motionAction) {
       if (type !== "motion") throw new HttpError(404, "unknown_action", `No action ${name}: only a motion film has it.`);
-      const open5 = opened?.root === root ? opened : [...byId.values()].find((a) => a.root === root);
-      if (open5) requireAuthorized(open5);
-      const write = open5?.db ? async (writes) => {
-        const db = open5.db;
-        await open5.run(() => db.runReserved("open-artifacts.db.write", { writes: [...writes] }));
+      const open6 = opened?.root === root ? opened : [...byId.values()].find((a) => a.root === root);
+      if (open6) requireAuthorized(open6);
+      const write = open6?.db ? async (writes) => {
+        const db = open6.db;
+        await open6.run(() => db.runReserved("open-artifacts.db.write", { writes: [...writes] }));
       } : void 0;
       if (hosting && !write) throw unsupported("upgrade of a film that is not open");
       const { root: _root, failed: _failed, ...report } = await upgradeFilm(root, { dryRun: args.dry_run === true, ...write ? { write } : {} });
@@ -70164,7 +70486,7 @@ data: ${JSON.stringify(payload)}
     if (typeof file !== "string" || !isAbsolute5(file)) throw new HttpError(400, "invalid_argument", "upload: args.file is an absolute path.");
     let bytes;
     try {
-      bytes = await readFile8(file);
+      bytes = await readFile9(file);
     } catch {
       throw new HttpError(404, "not_found", `upload: cannot read ${file}.`);
     }
@@ -70227,7 +70549,7 @@ data: ${JSON.stringify(payload)}
       }
       case "open": {
         const body = await readJson(req);
-        const result = await open4(body);
+        const result = await open5(body);
         const answer = { url: result.url, page_url: result.pageUrl };
         return sendJson(res, 200, { ...answer, id: result.id, type: result.type });
       }
@@ -70260,7 +70582,7 @@ data: ${JSON.stringify(payload)}
       pending3 = (async () => {
         const folderType = await detectType(root) ?? type;
         if (!folderType || type && folderType !== type || !hosted.has(folderType)) return void 0;
-        await open4({ id, root, type: folderType, title });
+        await open5({ id, root, type: folderType, title });
         return byId.get(id);
       })().finally(() => opening.delete(id));
       opening.set(id, pending3);
@@ -70272,7 +70594,7 @@ data: ${JSON.stringify(payload)}
     const answer = await hosting.resolve(token2, type, req, use);
     if (!answer) return null;
     const { id, viewer: holder } = answer;
-    const root = resolve11(answer.root);
+    const root = resolve12(answer.root);
     let artifact = byId.get(id);
     if (artifact && artifact.type !== type) return null;
     if (!artifact || artifact.root !== root) {
@@ -70360,7 +70682,7 @@ data: ${JSON.stringify(payload)}
     }
     if (!artifact && hosting?.locate) {
       const located = await hosting.locate(hostId);
-      if (located) artifact = await openHosted(hostId, resolve11(located.root), located.title);
+      if (located) artifact = await openHosted(hostId, resolve12(located.root), located.title);
     }
     if (!artifact) throw new HttpError(404, "not_found", "No such upload.");
     const legacy = [];
@@ -70416,14 +70738,14 @@ data: ${JSON.stringify(payload)}
     }
     if (url.pathname.startsWith("/_open-artifacts/shell/assets/")) {
       const file2 = segments.slice(3).join("/");
-      return serveFile(res, inside2(resolve11(options.assetsDir, "shell/assets"), file2), assetHeaders(file2));
+      return serveFile(res, inside2(resolve12(options.assetsDir, "shell/assets"), file2), assetHeaders(file2));
     }
     if (segments[0] === "_open-artifacts" && segments[1] === "editors" && segments[3] === "assets") {
       const type2 = segments[2];
       if (!isTypeName(type2) || !hosted.has(type2)) throw new HttpError(404, "not_found", "Not found.");
       if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "invalid", "GET required.");
       const file2 = segments.slice(4).join("/");
-      return serveFile(res, inside2(resolve11(editorDir(type2), "assets"), file2), assetHeaders(file2));
+      return serveFile(res, inside2(resolve12(editorDir(type2), "assets"), file2), assetHeaders(file2));
     }
     if (segments[0] === "__open-artifacts") return handleOpenArtifacts(segments.slice(1).join("/"), req, res);
     if (segments[0] === "s" && segments.length === 2) {
@@ -70501,7 +70823,7 @@ data: ${JSON.stringify(payload)}
       const args = await readJson(req, 2048);
       const answer = await artifact.run(() => runDocAction("duplicate", args, { root: artifact.root, owner: viewer, host: artifact.doc, workspace: artifact.workspace }));
       if (answer.status !== 201) return sendJson(res, answer.status, answer.body);
-      const copy = await open4({
+      const copy = await open5({
         root: String(answer.body.root),
         type: "docs",
         title: String(answer.body.name),
@@ -70522,7 +70844,7 @@ data: ${JSON.stringify(payload)}
       return sendJson(res, 200, await artifact.run(() => sharing.change(artifact.id, change)));
     }
     if (rel.startsWith("_api/")) return handleApi(artifact, rel, req, res, url, who2);
-    if (rest[rest.length - 1] === "support.js") return serveFile(res, resolve11(options.assetsDir, "support.js"));
+    if (rest[rest.length - 1] === "support.js") return serveFile(res, resolve12(options.assetsDir, "support.js"));
     if (rest[0] === PROJECT_DIR) {
       const { bytes, sha256: hash } = await artifact.store.read(rel).catch(async (error) => {
         if (artifact.type !== "design-system" || !(error instanceof HttpError) || error.status !== 404 || !/^project\/(?:fonts|assets)\//.test(rel)) throw error;
@@ -70531,7 +70853,7 @@ data: ${JSON.stringify(payload)}
         if (!record5) throw error;
         const blob = await artifact.store.findBlob(record5.blob) ?? await new ArtifactStore(artifact.store.resolve(PROJECT_DIR)).findBlob(record5.blob);
         if (!blob) throw error;
-        const bytes2 = await readFile8(blob.file);
+        const bytes2 = await readFile9(blob.file);
         return { bytes: bytes2, sha256: sha256(bytes2) };
       });
       const type2 = mimeOf(rel, bytes);
@@ -70541,7 +70863,7 @@ data: ${JSON.stringify(payload)}
       return send(res, 200, bytes, type2, headers);
     }
     if (OWN_SHELL_TYPES.has(artifact.type) && !rel && !url.searchParams.has(SHELL_PARAMS.shell) && !snapshot2) {
-      const template = await readFile8(resolve11(options.assetsDir, "shell/index.html"), "utf8");
+      const template = await readFile9(resolve12(options.assetsDir, "shell/index.html"), "utf8");
       const page2 = hosting ? new URL(`${artifact.type}/${encodeURIComponent(token2)}/index.html`, hosting.pageBase(artifact.id)).href : new URL("./index.html", "http://" + req.headers.host + url.pathname).href;
       const roleLink = who2.role === "owner" || hosting ? void 0 : sharing.view(artifact.id).links[who2.role]?.url;
       const invite = roleLink && new URL(new URL(roleLink).pathname, page2).href;
@@ -70578,7 +70900,7 @@ data: ${JSON.stringify(payload)}
     const dir = editorDir(artifact.type);
     if (file === "index.html") {
       const indexFile = inside2(dir, file);
-      const html = await readFile8(indexFile, "utf8").catch(() => null);
+      const html = await readFile9(indexFile, "utf8").catch(() => null);
       if (html === null) {
         log(`missing editor page for ${artifact.type}: ${indexFile}`);
         throw new HttpError(
@@ -70716,7 +71038,7 @@ Content-Length: 0\r
         });
       });
     },
-    open: open4,
+    open: open5,
     close,
     handle(req, res) {
       onRequest(req, res, "external");
@@ -70782,6 +71104,8 @@ var init_server = __esm({
     init_db_host();
     init_history_host();
     init_snapshot2();
+    init_preview_data();
+    init_preview_slides();
     init_sharing();
     init_src6();
     init_archive();
@@ -70973,9 +71297,9 @@ init_types2();
 import { spawn as spawn6 } from "node:child_process";
 import { randomBytes as randomBytes16 } from "node:crypto";
 import { existsSync as existsSync18, openSync as openSync3 } from "node:fs";
-import { mkdir as mkdir7, readdir as readdir8, readFile as readFile11, rm as rm8, writeFile as writeFile6 } from "node:fs/promises";
+import { mkdir as mkdir7, readdir as readdir10, readFile as readFile12, rm as rm8, writeFile as writeFile6 } from "node:fs/promises";
 import { homedir as homedir5 } from "node:os";
-import { basename as basename9, delimiter, dirname as dirname11, join as join28, relative as relative4, resolve as resolve19 } from "node:path";
+import { basename as basename9, delimiter, dirname as dirname12, join as join29, relative as relative4, resolve as resolve20 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // packages/type-server/src/db-cli.ts
@@ -70984,7 +71308,7 @@ init_agent();
 init_server();
 init_types2();
 import { existsSync as existsSync14, readFileSync as readFileSync18 } from "node:fs";
-import { isAbsolute as isAbsolute6, resolve as resolve12 } from "node:path";
+import { isAbsolute as isAbsolute6, resolve as resolve13 } from "node:path";
 function fail3(message) {
   console.error(message);
   return 1;
@@ -71001,7 +71325,7 @@ function typeWrittenBy(writes) {
 }
 async function dbRoot(dir, writes) {
   if (!dir) return "Pass the artifact folder.";
-  const root = resolve12(dir);
+  const root = resolve13(dir);
   const type = await detectType(root) ?? typeWrittenBy(writes);
   if (!type || TYPES[type].store !== "db") {
     const kinds = Object.values(TYPES).filter((t) => t.store === "db").map((t) => `${t.name} (${contentDirOf(t.name)}/${t.marker})`);
@@ -71056,7 +71380,7 @@ function resolveFileRefs(value3, where) {
   const keys = Object.keys(value3);
   if (keys.length === 1 && keys[0] === "$file") {
     if (typeof value3.$file !== "string" || !value3.$file) throw new Refusal3("INVALID_FILE_REF", `${where}: {"$file": \u2026} names a file path.`);
-    const file = resolve12(value3.$file);
+    const file = resolve13(value3.$file);
     try {
       return readFileSync18(file, "utf8");
     } catch {
@@ -71084,7 +71408,7 @@ async function cmdWriteDb(positional) {
     if (Array.isArray(writes)) {
       for (const [index, write] of writes.entries()) {
         if (!isPlain4(write)) continue;
-        if (typeof write.file_path === "string" && write.file_path && !isAbsolute6(write.file_path)) write.file_path = resolve12(write.file_path);
+        if (typeof write.file_path === "string" && write.file_path && !isAbsolute6(write.file_path)) write.file_path = resolve13(write.file_path);
         if (write.data !== void 0) write.data = resolveFileRefs(write.data, `writes[${index}].data`);
       }
       const problem = TYPES[type].writesProblem?.(
@@ -71195,7 +71519,7 @@ init_history_host();
 init_history4();
 init_server();
 init_types2();
-import { resolve as resolve13 } from "node:path";
+import { resolve as resolve14 } from "node:path";
 var SHOWN = 30;
 function fail4(message) {
   console.error(message);
@@ -71221,7 +71545,7 @@ function historyPath(path22, state, known) {
 async function cmdHistory(positional, flags) {
   const dir = positional[0];
   if (!dir) return fail4("Pass the artifact folder.");
-  const root = resolve13(dir);
+  const root = resolve14(dir);
   const type = await detectType(root);
   if (!type) return fail4(`${root} is not an artifact folder.`);
   const documents = TYPES[type].store === "db";
@@ -71302,7 +71626,7 @@ ${result.changed.map((p) => `  ${p}`).join("\n")}`);
 init_src();
 init_comments();
 import { readFileSync as readFileSync19 } from "node:fs";
-import { resolve as resolve14 } from "node:path";
+import { resolve as resolve15 } from "node:path";
 
 // packages/type-server/src/docs/comment-target.ts
 init_src8();
@@ -71468,7 +71792,7 @@ function fail5(message) {
 }
 async function commentsRoot(dir) {
   if (!dir) return { error: "Pass the artifact folder." };
-  const root = resolve14(dir);
+  const root = resolve15(dir);
   const type = await detectType(root);
   if (!type) return { error: `${root} is not an artifact folder.` };
   const def = TYPES[type];
@@ -71608,7 +71932,7 @@ init_archive();
 init_artifact_files();
 init_ds_sync();
 init_server();
-import { resolve as resolve15 } from "node:path";
+import { resolve as resolve16 } from "node:path";
 function fail6(message) {
   console.error(message);
   return 1;
@@ -71619,7 +71943,7 @@ var value2 = (flags, name) => {
 };
 async function folderOf(dir) {
   if (!dir) return { error: "Pass the artifact folder." };
-  const root = resolve15(dir);
+  const root = resolve16(dir);
   const type = await detectType(root);
   return type ? { root, type } : { error: `${root} is not an artifact folder.` };
 }
@@ -71686,8 +72010,8 @@ init_project_check();
 // packages/type-server/src/stills-cli.ts
 init_src3();
 import { existsSync as existsSync16 } from "node:fs";
-import { readFile as readFile9 } from "node:fs/promises";
-import { dirname as dirname10, join as join26, resolve as resolve17 } from "node:path";
+import { readFile as readFile10 } from "node:fs/promises";
+import { dirname as dirname11, join as join27, resolve as resolve18 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // packages/motion-stage/src/stills.ts
@@ -71697,7 +72021,7 @@ init_src3();
 import { spawn as spawn4 } from "node:child_process";
 import { existsSync as existsSync15, lstatSync as lstatSync6, mkdirSync as mkdirSync7, mkdtempSync as mkdtempSync2, readFileSync as readFileSync20, readdirSync as readdirSync9, writeFileSync as writeFileSync8 } from "node:fs";
 import { homedir as homedir4, tmpdir as tmpdir2 } from "node:os";
-import { join as join25, resolve as resolve16 } from "node:path";
+import { join as join26, resolve as resolve17 } from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 
 // packages/motion-stage/src/tools/flash-spans.ts
@@ -71724,15 +72048,15 @@ function parseStillScale(text) {
 var stillFileName = (t) => "t_" + t.toFixed(3) + ".png";
 var plainFile = (path22) => lstatSync6(path22, { throwIfNoEntry: false })?.isFile() === true;
 function readStillsFilm(root, warn = () => void 0) {
-  const db = join25(root, "db");
-  if (!plainFile(join25(db, "film", "meta.json"))) throw new StillsError(root + " is not a motion artifact: it has no db/film/meta.json.");
+  const db = join26(root, "db");
+  if (!plainFile(join26(db, "film", "meta.json"))) throw new StillsError(root + " is not a motion artifact: it has no db/film/meta.json.");
   const documents = {};
   for (const collection of [...FILM_COLLECTIONS, ...VERSION_COLLECTIONS]) {
-    const folder2 = join25(db, collection);
+    const folder2 = join26(db, collection);
     if (!existsSync15(folder2)) continue;
     for (const name of readdirSync9(folder2)) {
       if (!name.endsWith(".json")) continue;
-      const path22 = join25(folder2, name);
+      const path22 = join26(folder2, name);
       if (!plainFile(path22)) {
         warn("skipped " + path22 + ": not a plain file");
         continue;
@@ -71741,7 +72065,7 @@ function readStillsFilm(root, warn = () => void 0) {
     }
   }
   const blobs2 = {};
-  const uploads = join25(root, "_blobs");
+  const uploads = join26(root, "_blobs");
   const stored = existsSync15(uploads) ? readdirSync9(uploads) : [];
   for (const [path22, text] of Object.entries(documents)) {
     if (!path22.startsWith("assets/")) continue;
@@ -71759,7 +72083,7 @@ function readStillsFilm(root, warn = () => void 0) {
     const id = /^\/?_blob\/([0-9a-f]{32})$/.exec(ref2)?.[1];
     if (id === void 0 || id in blobs2) continue;
     const file = stored.find((name) => name === id || name.startsWith(id + "."));
-    if (file !== void 0 && plainFile(join25(uploads, file))) blobs2[id] = readFileSync20(join25(uploads, file)).toString("base64");
+    if (file !== void 0 && plainFile(join26(uploads, file))) blobs2[id] = readFileSync20(join26(uploads, file)).toString("base64");
   }
   return { documents, blobs: blobs2 };
 }
@@ -71810,17 +72134,17 @@ function findChromium(env = process.env) {
     if (existsSync15(env.CHROME_PATH)) return env.CHROME_PATH;
     throw new StillsError("CHROME_PATH does not exist: " + env.CHROME_PATH);
   }
-  const caches = [env.PLAYWRIGHT_BROWSERS_PATH, join25(homedir4(), "Library", "Caches", "ms-playwright"), join25(homedir4(), ".cache", "ms-playwright"), "/opt/pw-browsers"].filter(
+  const caches = [env.PLAYWRIGHT_BROWSERS_PATH, join26(homedir4(), "Library", "Caches", "ms-playwright"), join26(homedir4(), ".cache", "ms-playwright"), "/opt/pw-browsers"].filter(
     (path22) => path22 !== void 0 && path22 !== "" && existsSync15(path22)
   );
   const found = [];
   for (const cache of caches) {
     for (const build of safeList(cache).sort().reverse()) {
-      const home = join25(cache, build);
-      if (build.startsWith("chromium_headless_shell-")) for (const sub of safeList(home)) found.push(join25(home, sub, "chrome-headless-shell"));
+      const home = join26(cache, build);
+      if (build.startsWith("chromium_headless_shell-")) for (const sub of safeList(home)) found.push(join26(home, sub, "chrome-headless-shell"));
       else if (build.startsWith("chromium-")) {
-        found.push(join25(home, "chrome-linux", "chrome"), join25(home, "chrome-linux64", "chrome"));
-        for (const sub of safeList(home)) found.push(join25(home, sub, "Chromium.app", "Contents", "MacOS", "Chromium"));
+        found.push(join26(home, "chrome-linux", "chrome"), join26(home, "chrome-linux64", "chrome"));
+        for (const sub of safeList(home)) found.push(join26(home, sub, "Chromium.app", "Contents", "MacOS", "Chromium"));
       }
     }
   }
@@ -71954,15 +72278,15 @@ function levelsLine(scene) {
   return "levels " + scene.scene + " " + seconds(scene.at) + "-" + seconds(scene.at + scene.dur) + "s: all " + signed(scene.all) + " dB; " + (tracks.length === 0 ? "no track heard" : tracks.join(", "));
 }
 async function drawStills(request, toolsPage2, say = (line2) => console.log(line2)) {
-  const root = resolve16(request.root);
+  const root = resolve17(request.root);
   const film = readStillsFilm(root, (line3) => console.warn(line3));
   const view2 = { ...request.version !== void 0 ? { version: request.version } : {}, ...request.ratio !== void 0 ? { ratio: request.ratio } : {} };
   const files = { documents: stillsDocumentsFor(film.documents, view2), blobs: film.blobs, mode: request.mode };
   const binary = findChromium();
-  const work = mkdtempSync2(join25(tmpdir2(), "film-tools-"));
-  const out = request.out === null ? mkdtempSync2(join25(tmpdir2(), "film-stills-")) : resolve16(request.out);
+  const work = mkdtempSync2(join26(tmpdir2(), "film-tools-"));
+  const out = request.out === null ? mkdtempSync2(join26(tmpdir2(), "film-stills-")) : resolve17(request.out);
   mkdirSync7(out, { recursive: true });
-  const page2 = join25(work, "tools.html");
+  const page2 = join26(work, "tools.html");
   writeFileSync8(page2, toolsPage2);
   const json = request.json === true;
   const report = { problems: [], film: null, view: { version: request.version ?? null, ratio: request.ratio ?? null }, stills: [], score: null, levels: null, log: [] };
@@ -71973,7 +72297,7 @@ async function drawStills(request, toolsPage2, say = (line2) => console.log(line
   let url = null;
   let browser = null;
   try {
-    const launched = launch(binary, join25(work, "profile"));
+    const launched = launch(binary, join26(work, "profile"));
     child2 = launched.child;
     url = await launched.url;
     browser = await connect2(url);
@@ -71990,7 +72314,7 @@ async function drawStills(request, toolsPage2, say = (line2) => console.log(line
       try {
         const ask = { scale: request.scale, check: true, toDraw: request.times.slice(index + 1) };
         const png = await browser.evaluate("window.filmTools.frame(" + String(t) + ", " + JSON.stringify(ask) + ")");
-        const file = join25(out, stillFileName(t));
+        const file = join26(out, stillFileName(t));
         writeFileSync8(file, Buffer.from(png.slice(png.indexOf(",") + 1), "base64"));
         report.stills.push({ t, file });
         line2(file);
@@ -72059,19 +72383,19 @@ function stillsRequest(positional, flags) {
   const ratio = flags.get("ratio");
   if (ratio === true || ratio !== void 0 && readRatioName(ratio) === null) throw new StillsError("--ratio takes an aspect ratio the film lists, as w:h: --ratio 9:16, --ratio 2.39:1");
   return {
-    root: resolve17(root),
+    root: resolve18(root),
     times: times2,
     scale: scale2,
     mode: flags.has("rough") ? "rough" : "final",
-    out: out === void 0 ? null : resolve17(out),
+    out: out === void 0 ? null : resolve18(out),
     ...version2 !== void 0 ? { version: version2 } : {},
     ...ratio !== void 0 ? { ratio } : {},
     ...flags.has("json") ? { json: true } : {}
   };
 }
 async function toolsPage() {
-  const beside = join26(dirname10(fileURLToPath3(import.meta.url)), STILLS_TOOLS_PAGE);
-  if (existsSync16(beside)) return readFile9(beside, "utf8");
+  const beside = join27(dirname11(fileURLToPath3(import.meta.url)), STILLS_TOOLS_PAGE);
+  if (existsSync16(beside)) return readFile10(beside, "utf8");
   const build = "@openartifactsai/motion-stage/build";
   try {
     const { buildToolsPage } = await import(build);
@@ -72094,8 +72418,8 @@ async function cmdStills(positional, flags) {
 // packages/type-server/src/measure-cli.ts
 import { spawn as spawn5 } from "node:child_process";
 import { existsSync as existsSync17, statSync as statSync11 } from "node:fs";
-import { mkdir as mkdir6, readFile as readFile10, writeFile as writeFile5 } from "node:fs/promises";
-import { basename as basename8, join as join27, resolve as resolve18 } from "node:path";
+import { mkdir as mkdir6, readFile as readFile11, writeFile as writeFile5 } from "node:fs/promises";
+import { basename as basename8, join as join28, resolve as resolve19 } from "node:path";
 
 // packages/motion-core/src/measure/image.ts
 function rgbImage(w, h, fill2 = [255, 255, 255]) {
@@ -73128,7 +73452,7 @@ function createTimeline(o) {
   const settleFrames = Math.max(2, Math.round(0.3 / o.step));
   const mostStates = o.mostStates ?? 60;
   const events = [];
-  const open4 = [];
+  const open5 = [];
   const kept = [];
   const scrollSteps = [];
   const shapes = [];
@@ -73297,12 +73621,12 @@ function createTimeline(o) {
             scrollSteps.push({ t, dy, box: r.box });
           }
         }
-        const touching = open4.filter((e) => e.lastIndex >= index - 2 && overlaps(e.frames[e.frames.length - 1] ?? e.box, r.box, 16));
+        const touching = open5.filter((e) => e.lastIndex >= index - 2 && overlaps(e.frames[e.frames.length - 1] ?? e.box, r.box, 16));
         const into = touching[0];
         for (const other of touching.slice(1)) {
           if (!into) break;
           mergeInto(into, other);
-          open4.splice(open4.indexOf(other), 1);
+          open5.splice(open5.indexOf(other), 1);
         }
         const tip = now2 ? tipOf(now2) : null;
         if (into) {
@@ -73322,7 +73646,7 @@ function createTimeline(o) {
             into.scrollFrames++;
           }
         } else {
-          open4.push({
+          open5.push({
             t0: prevT,
             last: t,
             lastIndex: index,
@@ -73335,11 +73659,11 @@ function createTimeline(o) {
           });
         }
       }
-      for (let i = open4.length - 1; i >= 0; i--) {
-        const e = open4[i];
+      for (let i = open5.length - 1; i >= 0; i--) {
+        const e = open5[i];
         if (e && e.lastIndex < index - 2) {
           close(e);
-          open4.splice(i, 1);
+          open5.splice(i, 1);
         }
       }
       if (changedHere) {
@@ -73356,7 +73680,7 @@ function createTimeline(o) {
       index++;
     },
     finish() {
-      for (const e of open4) close(e);
+      for (const e of open5) close(e);
       if (pending3 && prev) keepState(lastT, prev, changeFrom ?? lastT);
       const last = kept[kept.length - 1];
       if (last) last.until = lastT;
@@ -73584,12 +73908,12 @@ function measureRequest(positional, flags) {
   if (video === void 0 || out === void 0) throw new MeasureError(`Pass the recording and a folder for what it finds: ${MEASURE_USAGE}`);
   if (extra !== void 0) throw new MeasureError(`Unexpected argument: ${extra}`);
   if (isLink(video)) throw new MeasureError("measure reads a file on this computer: save the recording first, then pass its path.");
-  const file = resolve18(video);
+  const file = resolve19(video);
   if (!existsSync17(file) || !statSync11(file).isFile()) throw new MeasureError(`${file} is not a file.`);
   const d = flags.get("density");
   const density = d === void 0 ? null : d === true ? NaN : Number(d);
   if (density !== null && !(density >= 1 && density <= 4)) throw new MeasureError("--density takes the recording pixels to one pixel of the page, from 1 to 4: --density 2");
-  return { video: file, out: resolve18(out), from: seconds2(flags, "from"), to: seconds2(flags, "to"), density };
+  return { video: file, out: resolve19(out), from: seconds2(flags, "from"), to: seconds2(flags, "to"), density };
 }
 async function measure2(req) {
   const p = await probe(req.video);
@@ -73622,7 +73946,7 @@ async function measure2(req) {
   const tl = timeline.finish();
   const written = [];
   const save = async (name, img) => {
-    await writeJpeg(join27(req.out, name), img);
+    await writeJpeg(join28(req.out, name), img);
     written.push(name);
   };
   for (const [i, page2] of sheets(cells, SHEET_W, 2400).entries()) await save(`sheet-${i + 1}.jpg`, page2);
@@ -73680,7 +74004,7 @@ async function measure2(req) {
       const cover = [covered[0] / density, covered[1] / density, covered[2] / density, covered[3] / density];
       look = { ...look, lines: look.lines.filter((l) => !overlaps(l.box, cover, 0)), boxes: look.boxes.filter((x) => !overlaps(x.box, cover, 0) || x.box[2] > cover[2] * 2) };
     }
-    const words3 = await readWords(join27(req.out, name), look.lines);
+    const words3 = await readWords(join28(req.out, name), look.lines);
     if (words3) {
       read = true;
       look = { ...look, lines: words3 };
@@ -73736,7 +74060,7 @@ async function measure2(req) {
   let report = writeReport(facts, tl, looks, scrolls);
   if (cut) report = `ONLY ${MOST_SECONDS} s were measured: run again with --from ${secs2(to)} into another folder for the rest.
 ` + report;
-  await writeFile5(join27(req.out, "report.txt"), report);
+  await writeFile5(join28(req.out, "report.txt"), report);
   const json = {
     recording: facts,
     build: { w: bw, h: bh },
@@ -73753,7 +74077,7 @@ async function measure2(req) {
     },
     scrolls: scrolls.map((s) => ({ ...s, box: toBuild(tl.scrolls[s.run]?.box ?? [0, 0, 0, 0]).map((v) => Math.round(v)) }))
   };
-  await writeFile5(join27(req.out, "recording.json"), JSON.stringify(json, null, 1) + "\n");
+  await writeFile5(join28(req.out, "recording.json"), JSON.stringify(json, null, 1) + "\n");
   const pics = written.filter((f) => f.endsWith(".jpg"));
   const count2 = (prefix) => pics.filter((f) => f.startsWith(prefix));
   const named = [`report.txt (${report.length} characters)`, "recording.json"];
@@ -73781,9 +74105,9 @@ async function compare2(positional, flags) {
   if (extra !== void 0) throw new MeasureError(`Unexpected argument: ${extra}`);
   const t = Number(second);
   if (!Number.isFinite(t)) throw new MeasureError(`The second is a number of seconds of the recording: ${COMPARE_USAGE}`);
-  const jsonPath = join27(resolve18(folder2), "recording.json");
+  const jsonPath = join28(resolve19(folder2), "recording.json");
   if (!existsSync17(jsonPath)) throw new MeasureError(`${jsonPath} is missing: run measure first.`);
-  const data2 = record4(JSON.parse(await readFile10(jsonPath, "utf8")));
+  const data2 = record4(JSON.parse(await readFile11(jsonPath, "utf8")));
   const build = record4(data2.build);
   const bw = num3(build.w);
   const bh = num3(build.h);
@@ -73802,8 +74126,8 @@ async function compare2(positional, flags) {
     }
   }
   if (!shown || !shown.look) throw new MeasureError(`Nothing was measured at ${t} s.`);
-  const sp = await probe(resolve18(still), true);
-  const out = await run2(program("ffmpeg"), ["-v", "error", "-nostdin", "-protocol_whitelist", "file", "-i", resolve18(still), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]).catch(() => {
+  const sp = await probe(resolve19(still), true);
+  const out = await run2(program("ffmpeg"), ["-v", "error", "-nostdin", "-protocol_whitelist", "file", "-i", resolve19(still), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]).catch(() => {
     throw new MeasureError(`${still} could not be read as a picture.`);
   });
   const picture = { w: sp.w, h: sp.h, px: new Uint8Array(out.buffer, out.byteOffset, sp.w * sp.h * 3) };
@@ -73821,7 +74145,7 @@ async function compare2(positional, flags) {
   const page2 = resize(cut, bw, bh);
   const n2 = num3(shown.n);
   const sharp = cut.w >= bw * 1.8;
-  const screenFile = join27(resolve18(folder2), `screen-${String(n2).padStart(2, "0")}.jpg`);
+  const screenFile = join28(resolve19(folder2), `screen-${String(n2).padStart(2, "0")}.jpg`);
   const recorded = sharp || !existsSync17(screenFile) ? lookFromJson(shown.look) : describeScreen(await readPicture(screenFile, bw, bh));
   const seenNow = sharp ? describeScreen(page2, cut) : describeScreen(page2);
   const lines = compareLooks(recorded, seenNow, sharp);
@@ -73830,7 +74154,7 @@ async function compare2(positional, flags) {
   marked.px.set(page2.px);
   for (const b of recorded.boxes) outline(marked, b.box, [40, 120, 255], 1);
   for (const l of recorded.lines) outline(marked, l.box, [255, 60, 140], 1);
-  const pictureOut = join27(resolve18(folder2), `compare-${String(t).replace(/[^0-9.]/g, "")}.jpg`);
+  const pictureOut = join28(resolve19(folder2), `compare-${String(t).replace(/[^0-9.]/g, "")}.jpg`);
   await writeJpeg(pictureOut, marked);
   return [`Against ${shown.big === true ? "screen" : "part"} ${n2} (from ${secs2(num3(shown.since))} s), at ${bw} x ${bh}:`, ...lines, `${pictureOut}: the recording's lines (pink) and boxes (blue) over the still.`].join("\n");
 }
@@ -74052,11 +74376,11 @@ var flag = (args, name) => {
 var UsageError = class extends Error {
 };
 function stateDir() {
-  return process.env.OPEN_ARTIFACTS_TYPE_SERVER_HOME || join28(homedir5(), ".open-artifacts");
+  return process.env.OPEN_ARTIFACTS_TYPE_SERVER_HOME || join29(homedir5(), ".open-artifacts");
 }
 async function readRecord2() {
   try {
-    return JSON.parse(await readFile11(join28(stateDir(), "server.json"), "utf8"));
+    return JSON.parse(await readFile12(join29(stateDir(), "server.json"), "utf8"));
   } catch {
     return null;
   }
@@ -74085,7 +74409,7 @@ async function liveServer() {
 async function startServer(port) {
   const dir = stateDir();
   await mkdir7(dir, { recursive: true });
-  const logFile = openSync3(join28(dir, "server.log"), "a");
+  const logFile = openSync3(join29(dir, "server.log"), "a");
   const child2 = spawn6(process.execPath, [SELF, "serve", "--record", ...port ? ["--port", String(port)] : []], {
     detached: true,
     stdio: ["ignore", logFile, logFile],
@@ -74097,12 +74421,12 @@ async function startServer(port) {
     const record5 = await liveServer();
     if (record5 && record5.pid === child2.pid) return record5;
   }
-  throw new UsageError(`The server did not start; see ${join28(dir, "server.log")}.`);
+  throw new UsageError(`The server did not start; see ${join29(dir, "server.log")}.`);
 }
 function artifactRoot(args) {
   const dir = args.positional[1];
   if (!dir) throw new UsageError("Pass the artifact folder.");
-  return resolve19(dir);
+  return resolve20(dir);
 }
 async function typeOf(root, args) {
   const given = flag(args, "type");
@@ -74168,7 +74492,7 @@ async function cmdGenerate(args) {
   let changed = 0;
   for (const [path22, content] of Object.entries(out)) {
     if (content === (files.get(path22) ?? null)) continue;
-    const file = join28(root, "project", ...path22.split("/"));
+    const file = join29(root, "project", ...path22.split("/"));
     if (content === null) await rm8(file, { force: true });
     else await writeAtomic(file, content);
     console.log(`${content === null ? "removed" : "wrote  "} project/${path22}`);
@@ -74209,8 +74533,8 @@ async function cmdUpload(args) {
     throw new UsageError("--name names one uploaded file: a file name, without slashes.");
   const store = new ArtifactStore(root);
   for (const file of files) {
-    const bytes = await readFile11(file).catch((error) => {
-      throw error.code === "ENOENT" || error.code === "EISDIR" ? new UsageError(`No such file: ${resolve19(file)}`) : error;
+    const bytes = await readFile12(file).catch((error) => {
+      throw error.code === "ENOENT" || error.code === "EISDIR" ? new UsageError(`No such file: ${resolve20(file)}`) : error;
     });
     const name = named ?? basename9(file);
     const tooLarge2 = detected === "motion" ? motionUploadProblem(name, mimeOf(name), bytes.length) : null;
@@ -74233,13 +74557,13 @@ function installFolder(namespace) {
 }
 var SKIP_DIRS = /* @__PURE__ */ new Set(["node_modules", ".git", "dist", "build", "_blobs", "_agent", "history"]);
 async function findSystems(dir, depth, out) {
-  const index = join28(dir, "project", "design-system.json");
+  const index = join29(dir, "project", "design-system.json");
   if (existsSync18(index)) {
     try {
-      const raw = JSON.parse(await readFile11(index, "utf8"));
+      const raw = JSON.parse(await readFile12(index, "utf8"));
       if (hasMarker(raw)) {
         const system = normalizeSystemIndex(raw);
-        const at2 = (path22) => existsSync18(join28(dir, "project", path22)) ? join28(dir, "project", path22) : null;
+        const at2 = (path22) => existsSync18(join29(dir, "project", path22)) ? join29(dir, "project", path22) : null;
         const shown = relative4(process.cwd(), dir);
         out.set(dir, {
           title: system.title,
@@ -74257,20 +74581,20 @@ async function findSystems(dir, depth, out) {
   if (depth <= 0) return;
   let entries;
   try {
-    entries = await readdir8(dir, { withFileTypes: true });
+    entries = await readdir10(dir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name.startsWith(".") || SKIP_DIRS.has(entry.name)) continue;
-    await findSystems(join28(dir, entry.name), depth - 1, out);
+    await findSystems(join29(dir, entry.name), depth - 1, out);
   }
 }
 async function cmdList(args) {
   const dirs = args.positional.slice(1);
   const extra = (process.env.OPEN_ARTIFACTS_DESIGN_SYSTEMS ?? "").split(delimiter).filter(Boolean);
   const found = /* @__PURE__ */ new Map();
-  for (const dir of [...dirs.length ? dirs : [process.cwd()], ...extra]) await findSystems(resolve19(dir), 4, found);
+  for (const dir of [...dirs.length ? dirs : [process.cwd()], ...extra]) await findSystems(resolve20(dir), 4, found);
   console.log(JSON.stringify({ systems: [...found.values()] }, null, 2));
 }
 async function cmdWait(args) {
@@ -74324,22 +74648,22 @@ async function cmdShow(argv) {
     if (error instanceof ShowArgsError) throw new UsageError(error.message);
     throw error;
   }
-  const root = resolve19(call.dir);
+  const root = resolve20(call.dir);
   const record5 = await liveServer();
   const { artifacts } = record5 ? await openArtifacts(record5, "list") : { artifacts: [] };
-  const open4 = artifacts.find((a) => a.root === root);
-  if (!record5 || !open4) {
+  const open5 = artifacts.find((a) => a.root === root);
+  if (!record5 || !open5) {
     console.error(`No page of ${root} is open: open it first, then show.`);
     return 2;
   }
-  const answer = await openArtifacts(record5, "actions/show", { id: open4.id, root, args: call.args });
+  const answer = await openArtifacts(record5, "actions/show", { id: open5.id, root, args: call.args });
   console.log(JSON.stringify(answer));
   return 0;
 }
 async function cmdContext(args) {
   const root = artifactRoot(args);
   try {
-    const text = await readFile11(agentPaths(root).viewContext, "utf8");
+    const text = await readFile12(agentPaths(root).viewContext, "utf8");
     const record5 = JSON.parse(text);
     const type = await detectType(root);
     if (type && TYPES[type].store === "db") record5.edits = readEdits(root);
@@ -74354,12 +74678,12 @@ async function cmdContext(args) {
 }
 async function sheetCallThrough(record5, root, call) {
   const { artifacts } = await openArtifacts(record5, "list");
-  const open4 = artifacts.find((a) => a.root === root);
-  if (!open4) return null;
+  const open5 = artifacts.find((a) => a.root === root);
+  if (!open5) return null;
   const response = await fetch(new URL(`__open-artifacts/actions/${call.name}`, record5.url), {
     method: "POST",
     headers: { authorization: `Bearer ${record5.secret}`, "content-type": "application/json" },
-    body: JSON.stringify({ id: open4.id, root, args: call.args }),
+    body: JSON.stringify({ id: open5.id, root, args: call.args }),
     signal: AbortSignal.timeout(12e4)
   });
   const body = await response.json();
@@ -74382,7 +74706,7 @@ async function cmdSheet(command, argv) {
   try {
     const dir = argv[0];
     if (!dir) throw new SheetsCommandError("MISSING_FOLDER", `Pass the Sheet's folder: ${command} <dir>.`);
-    const root = resolve19(dir);
+    const root = resolve20(dir);
     const call = sheetCallOf(root, command, argv.slice(1).filter((arg) => arg !== "--json"));
     const record5 = await liveServer();
     const through = record5 ? await sheetCallThrough(record5, root, call) : null;
@@ -74414,12 +74738,12 @@ async function cmdSheet(command, argv) {
 }
 async function docActionThrough(record5, root, command) {
   const { artifacts } = await openArtifacts(record5, "list");
-  const open4 = artifacts.find((a) => a.root === root);
-  if (!open4) return null;
+  const open5 = artifacts.find((a) => a.root === root);
+  if (!open5) return null;
   const response = await fetch(new URL(`__open-artifacts/actions/${command.name}`, record5.url), {
     method: "POST",
     headers: { authorization: `Bearer ${record5.secret}`, "content-type": "application/json" },
-    body: JSON.stringify({ id: open4.id, root, args: command.args }),
+    body: JSON.stringify({ id: open5.id, root, args: command.args }),
     signal: AbortSignal.timeout(3e5)
   });
   return await response.json();
@@ -74428,7 +74752,7 @@ async function cmdDoc(name, argv) {
   try {
     const dir = argv[0];
     if (!dir || dir.startsWith("--")) throw new DocsCommandError("MISSING_FOLDER", `Pass the doc's folder: ${name} <dir>.`);
-    const root = resolve19(dir);
+    const root = resolve20(dir);
     const command = docCommandOf(name, argv.slice(1));
     const record5 = await liveServer();
     let body = record5 ? await docActionThrough(record5, root, command) : null;
@@ -74468,12 +74792,12 @@ async function cmdStop() {
   } catch {
     console.log("The recorded server was not running.");
   }
-  await rm8(join28(stateDir(), "server.json"), { force: true });
+  await rm8(join29(stateDir(), "server.json"), { force: true });
 }
 function defaultAssets() {
-  const here = dirname11(SELF);
-  if (existsSync18(join28(here, "editors"))) return here;
-  return resolve19(here, "../../../dist/server");
+  const here = dirname12(SELF);
+  if (existsSync18(join29(here, "editors"))) return here;
+  return resolve20(here, "../../../dist/server");
 }
 async function cmdServe(args) {
   const env = typeServerEnv();
@@ -74487,12 +74811,12 @@ async function cmdServe(args) {
     await server?.stop().catch(() => void 0);
     if (record5) {
       const current3 = await readRecord2();
-      if (current3?.pid === process.pid) await rm8(join28(stateDir(), "server.json"), { force: true });
+      if (current3?.pid === process.pid) await rm8(join29(stateDir(), "server.json"), { force: true });
     }
     process.exit(code);
   };
   server = createTypeServer({
-    assetsDir: resolve19(flag(args, "assets") ?? process.env.OPEN_ARTIFACTS_ASSETS ?? defaultAssets()),
+    assetsDir: resolve20(flag(args, "assets") ?? process.env.OPEN_ARTIFACTS_ASSETS ?? defaultAssets()),
     types: typeFlag ? [typeFlag] : void 0,
     secret,
     daemon: daemonFromEnv(env),
@@ -74510,7 +74834,7 @@ async function cmdServe(args) {
   if (record5) {
     await mkdir7(stateDir(), { recursive: true });
     const value3 = { pid: process.pid, url, secret, version: 1 };
-    await writeFile6(join28(stateDir(), "server.json"), `${JSON.stringify(value3, null, 2)}
+    await writeFile6(join29(stateDir(), "server.json"), `${JSON.stringify(value3, null, 2)}
 `, { mode: 384 });
   }
   const ready3 = { openArtifacts: "ready", url, localNames: true };
@@ -74639,7 +74963,7 @@ async function main(argv) {
     }
   }
   if (call !== void 0 && (isSheetsCommand(call) || isDocsCommand(call))) {
-    const toDoc = isDocsCommand(call) && (!isSheetsCommand(call) || argv[1] !== void 0 && await detectType(resolve19(argv[1])) === "docs");
+    const toDoc = isDocsCommand(call) && (!isSheetsCommand(call) || argv[1] !== void 0 && await detectType(resolve20(argv[1])) === "docs");
     return toDoc ? cmdDoc(call, argv.slice(1)) : cmdSheet(call, argv.slice(1));
   }
   const args = parseArgs(argv);
@@ -74724,7 +75048,7 @@ ${USAGE}`);
     throw error;
   }
 }
-if (process.argv[1] && resolve19(process.argv[1]) === SELF) {
+if (process.argv[1] && resolve20(process.argv[1]) === SELF) {
   main(process.argv.slice(2)).then(
     (code) => {
       if (code >= 0) endProcess(code);

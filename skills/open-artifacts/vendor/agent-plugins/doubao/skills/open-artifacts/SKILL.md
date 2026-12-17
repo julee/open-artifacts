@@ -4,7 +4,7 @@ description: "做要长期保留、修改、评论或导出的作品时用：PPT
 metadata:
   display_name: Open Artifacts
   display_description: "在本机做幻灯片、设计稿、白板、数据看板、文档和动画短片，在浏览器里查看、修改、评论和导出。"
-  generated-by: open-artifacts 0.29.0
+  generated-by: open-artifacts 0.30.0
 ---
 
 # Make an artifact: `/open-artifacts <type> <what to make>`
@@ -147,10 +147,12 @@ that alone is no reason to refuse an artifact they asked for.
 5. **Show it.** If the create result says `open: "after_first_write"` (the default when your app shows pages), the
    page opens by itself in your app once you write. Otherwise, once the content is written — or right after the first
    playable batch when the type's instructions ask to show progress live (never while it is empty) — open `view_url` in
-   your app's built-in browser (its browser panel, tab, or browser subagent) by default whenever you have one: that is
-   where the person is. Do not use `ShowArtifact` in place of the built-in browser (`ShowArtifact` only renders an
-   inline card in the chat, does not open a browser tab, and can collapse or scroll out of view in multi-step builds).
-   When you have no built-in browser — use `ShowArtifact {url}` if your app visibly renders MCP Apps inline, or call
+   your app's built-in browser (its browser panel, tab, or browser subagent) whenever available, even if you
+   show a card. Cards can scroll out of view and do not open a browser tab.
+   In Claude Desktop, Codex Desktop, GitHub Copilot desktop and OpenCode Desktop, call `ShowArtifact {url}`
+   (`open_artifacts_ShowArtifact` in the OpenCode plugin) when available after creating or updating an artifact.
+   The card is read-only. Give `view_url` for editing and comments.
+   Without a built-in browser, use `ShowArtifact {url}` if your app displays MCP Apps inline, or call
    `Artifact {action: "open", url}` once (if no preview opened visibly),
    which opens it in the computer's browser (with the command line, `node "<skill>/scripts/open-artifacts.mjs" open <url> --browser`).
    The page refreshes by itself after later changes.

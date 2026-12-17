@@ -619,6 +619,7 @@ var TYPE_SERVER_ROUTES = {
   summary: "/__open-artifacts/summary",
   archive: "/__open-artifacts/archive"
 };
+var PREVIEW_ACTION = "open-artifacts.preview";
 var TYPE_API_ROUTES = {
   artifact: "artifact",
   wake: "wake",
@@ -6262,6 +6263,19 @@ function areaIn(value, view) {
   return right - left >= 2 && bottom - top >= 2 ? { x: left, y: top, width: right - left, height: bottom - top } : null;
 }
 async function snapshotPageAndRead(chrome, request) {
+  const { data, read } = await capturePage(chrome, request, "png");
+  return { png: Buffer.from(data, "base64"), read };
+}
+async function snapshotPreview(request, frameCapture = false) {
+  const chrome = findChrome();
+  if (!chrome) throw new OpenArtifactsError("unsupported", "Preview needs Chrome, Chromium or Edge on this computer.", { status: 400 });
+  const timeoutMs = Math.min(request.timeoutMs ?? 25e3, 25e3);
+  const { data, read } = await capturePage(chrome, { ...request, timeoutMs }, "jpeg", frameCapture);
+  const image = `data:image/jpeg;base64,${data}`;
+  if (image.length > 1024 * 1024) throw new OpenArtifactsError("too_large", "Preview exceeds 1 MiB.", { status: 413 });
+  return { image, read };
+}
+async function capturePage(chrome, request, format, frameCapture = false) {
   const profile = mkdtempSync(join8(tmpdir(), "open-artifacts-snapshot-"));
   const stderr = join8(profile, "chrome-stderr.log");
   const fd = openSync2(stderr, "a");
@@ -6309,7 +6323,7 @@ async function snapshotPageAndRead(chrome, request) {
         return "";
       }
     };
-    endpoint = await waitForDevTools({ child, profile, stderr: readStderr, timeoutMs: CHROME_START_MS });
+    endpoint = await waitForDevTools({ child, profile, stderr: readStderr, timeoutMs: Math.min(CHROME_START_MS, request.timeoutMs ?? CHROME_START_MS) });
     const socket = new WebSocket(endpoint);
     ws = socket;
     await new Promise((opened, failed) => {
@@ -6339,6 +6353,13 @@ async function snapshotPageAndRead(chrome, request) {
     const { targetId } = await send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     await send("Page.enable", {}, sessionId);
+    if (frameCapture) {
+      await send("Page.addScriptToEvaluateOnNewDocument", {
+        source: `if (window === window.top) document.addEventListener('readystatechange', () => {
+          document.documentElement?.setAttribute('data-frame-capture', '');
+        }, { once: true });`
+      }, sessionId);
+    }
     await send("Emulation.setDeviceMetricsOverride", { width: request.width, height: request.height, deviceScaleFactor: 1, mobile: false }, sessionId);
     if (request.scheme) await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: request.scheme }] }, sessionId);
     await send("Browser.setDownloadBehavior", { behavior: "deny" }).catch(() => void 0);
@@ -6371,14 +6392,17 @@ async function snapshotPageAndRead(chrome, request) {
     }
     await sleep(request.settleMs ?? 1500);
     if (clip && request.area) clip = areaIn(await evaluate(request.area), request) ?? clip;
-    const shot = await send("Page.captureScreenshot", { format: "png", ...clip ? { clip: { ...clip, scale: 1 } } : {} }, sessionId);
-    const png = Buffer.from(shot.data, "base64");
-    if (!request.read) return { png, read: void 0 };
+    const { data } = await send("Page.captureScreenshot", {
+      format,
+      ...format === "jpeg" ? { quality: 84 } : {},
+      ...clip ? { clip: { ...clip, scale: 1 } } : {}
+    }, sessionId);
+    if (!request.read) return { data, read: void 0 };
     const read = await Promise.race([
       send("Runtime.evaluate", { expression: request.read, returnByValue: true, awaitPromise: true }, sessionId).catch(() => null),
       sleep(1e4).then(() => null)
     ]);
-    return { png, read: read?.result?.value };
+    return { data, read: read?.result?.value };
   };
   try {
     return await Promise.race([
@@ -6457,7 +6481,22 @@ var snapshotAction = {
     return { image, width, height, scheme, bytes: png.length, ...look ?? {}, note: look ? SNAPSHOT_NOTE + LOOK_NOTE : SNAPSHOT_NOTE };
   }
 };
-var localFrameActions = { ...frameActions, snapshot: snapshotAction };
+var previewAction = {
+  hidden: true,
+  effect: "read",
+  run: async (artifact) => {
+    const site = artifact.site;
+    if (!(site instanceof FrameSite)) throw new FrameError("not_found", `${artifact.id} is not open here.`, 404);
+    const visit = site.beginSnapshot();
+    try {
+      const { image } = await snapshotPreview({ url: visit.url, width: 1100, height: 680, ready: SHELL_READY });
+      return { image };
+    } finally {
+      visit.end();
+    }
+  }
+};
+var localFrameActions = { ...frameActions, snapshot: snapshotAction, [PREVIEW_ACTION]: previewAction };
 
 // packages/server-sdk/src/serve.ts
 import { randomBytes as randomBytes7 } from "node:crypto";

@@ -1037,10 +1037,12 @@ var STEP_FILL = `**Fill it.** The result carries the artifact's \`url\`, its \`r
 var SHOW_HEAD = `**Show it.** If the create result says \`open: "after_first_write"\` (the default when your app shows pages), the
    page opens by itself in your app once you write. Otherwise, once the content is written \u2014 or right after the first
    playable batch when the type's instructions ask to show progress live (never while it is empty) \u2014 open \`view_url\` in
-   your app's built-in browser (its browser panel, tab, or browser subagent) by default whenever you have one: that is
-   where the person is. Do not use \`ShowArtifact\` in place of the built-in browser (\`ShowArtifact\` only renders an
-   inline card in the chat, does not open a browser tab, and can collapse or scroll out of view in multi-step builds).
-   When you have no built-in browser \u2014 use \`ShowArtifact {url}\` if your app visibly renders MCP Apps inline, or call
+   your app's built-in browser (its browser panel, tab, or browser subagent) whenever available, even if you
+   show a card. Cards can scroll out of view and do not open a browser tab.
+   In Claude Desktop, Codex Desktop, GitHub Copilot desktop and OpenCode Desktop, call \`ShowArtifact {url}\`
+   (\`open_artifacts_ShowArtifact\` in the OpenCode plugin) when available after creating or updating an artifact.
+   The card is read-only. Give \`view_url\` for editing and comments.
+   Without a built-in browser, use \`ShowArtifact {url}\` if your app displays MCP Apps inline, or call
    \`Artifact {action: "open", url}\` once (if no preview opened visibly),`;
 var SHOW_CLI = `   which opens it in the computer's browser (with the command line, \`{{cli}} open <url> --browser\`).
    The page refreshes by itself after later changes.`;
@@ -2585,7 +2587,7 @@ import { join as join5, resolve as resolve3 } from "node:path";
 // packages/harness-kit/package.json
 var package_default = {
   name: "@openartifactsai/harness-kit",
-  version: "0.29.0",
+  version: "0.30.0",
   private: true,
   type: "module",
   description: "The SDK an agent app uses to integrate Open Artifacts: find or start the local daemon, hold a Harness API connection that reconnects, register the tools, take comment wakes and page opens, and follow the artifacts its sessions make.",
@@ -2596,7 +2598,7 @@ var package_default = {
     "./legacy": "./src/legacy.ts"
   },
   dependencies: {
-    "@openartifactsai/protocol": "0.29.0"
+    "@openartifactsai/protocol": "0.30.0"
   },
   sideEffects: false,
   engines: {
