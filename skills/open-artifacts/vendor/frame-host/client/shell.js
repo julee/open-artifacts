@@ -515,7 +515,7 @@
       }
       if (m.__frame_comments_request === true) return commentsRequest(m);
       if (m.__open_artifacts_comments_placed === true) {
-        if (session?.grants.includes("comments") && (m.registration === void 0 || m.registration === comments.registration?.id)) onPlaced(m.map);
+        if (session?.comments?.available && (m.registration === void 0 || m.registration === comments.registration?.id)) onPlaced(m.map);
         return;
       }
       if (m.__frame_escape === true) return onEscape();
@@ -615,7 +615,8 @@
         return reply({ error: { code: ["db", "downloads", "files", "paste", "reads"].includes(capName) ? "unavailable" : "upstream_error", message: STALE_MESSAGE } });
       }
       if (capName === "analytics") return reply({ result: null });
-      if (session && !session.grants.includes(capName) && !(capName in session.stubs)) {
+      const modeClick = capName === "comments" && m.method === "compose" && !!session?.comments?.available;
+      if (session && !modeClick && !session.grants.includes(capName) && !(capName in session.stubs)) {
         return reply({ error: { code: "not_granted", message: `${capName}: ${UNDECLARED_MESSAGE}` } });
       }
       if (capName === "sample" && session?.grants.includes("sample")) return answerSample(m, reply);

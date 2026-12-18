@@ -4073,6 +4073,14 @@ var FrameCore = class _FrameCore {
       return true;
     });
   }
+  /**
+   * Whether a viewer gets the shell's own comment mode (click or Tab to an element, pins, the list): on a page, every
+   * viewer who may comment, whatever the page declares; on a type's page, where the type declares `comments`. The
+   * declaration still decides the page's own `comments` API ({@link grantsFor}).
+   */
+  commentsOpenTo(viewer) {
+    return viewer.canComment && (this.pageMode || this.grants.includes("comments"));
+  }
   /** Whether a viewer may read / write a db path (`segs`): the declared rules, else the defaults. */
   mayDb(viewer, segs, action) {
     return dbAllows(this.dbRules, viewer, segs, action);
@@ -4556,7 +4564,7 @@ var FrameCore = class _FrameCore {
       ...this.env.outsideLinks === false ? { outsideLinks: false } : {},
       me: wireUser(viewer, this.scopes),
       canExport: viewer.level === "owner" || viewer.canExport === true,
-      comments: { available: this.grantsFor(viewer).includes("comments"), count: viewer.canComment ? this.comments.openCount() : 0 },
+      comments: { available: this.commentsOpenTo(viewer), count: viewer.canComment ? this.comments.openCount() : 0 },
       agent: {
         available: _FrameCore.reachesAgent(viewer) && !!this.env.daemon?.available,
         name: this.env.agentName ?? null,
@@ -4682,7 +4690,8 @@ var FrameCore = class _FrameCore {
   }
   async capability(cap, method, a, client, viewer, forShell = false) {
     if (this.stubs[cap]) throw new FrameError(this.stubs[cap], `${cap} is not available on this computer.`);
-    if (!this.grantsFor(viewer).includes(cap)) throw new FrameError("not_granted", `${cap}: ${UNDECLARED_MESSAGE}`);
+    const shellComments = forShell && cap === "comments" && this.commentsOpenTo(viewer);
+    if (!shellComments && !this.grantsFor(viewer).includes(cap)) throw new FrameError("not_granted", `${cap}: ${UNDECLARED_MESSAGE}`);
     if (cap === "sample") throw new FrameError("invalid_request", `sample calls are streamed: POST ${FRAME_SAMPLE_ROUTES.call}.`);
     if (cap === "mcp") throw new FrameError("invalid_request", `mcp calls go through ${FRAME_MCP_ROUTES.call}.`);
     const path = () => String(a.path ?? "");

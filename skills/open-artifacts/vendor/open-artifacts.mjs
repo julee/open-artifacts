@@ -2751,6 +2751,13 @@ function withAccountCaps(caps, account, siteUrl) {
   if (upgrade) next.upgrade = upgrade;
   return next;
 }
+function accountLiveApi(account, siteUrl) {
+  const origin = siteOrigin(siteUrl);
+  if (!origin || !isRecord2(account) || !isRecord2(account.live) || !readSyncCaps(account.live)) return null;
+  const api2 = onOrigin(account.live.api, origin);
+  const protocol = Number(account.live.protocol);
+  return api2 && Number.isInteger(protocol) && protocol >= 1 ? { protocol, api: api2 } : null;
+}
 function lockedStanding(caps, has6) {
   if (caps.upgrade && has6(caps.upgrade)) return "upgrade";
   if (caps.upcoming && has6(caps.upcoming)) return "upcoming";
@@ -2812,19 +2819,23 @@ function sharingOf(settings3) {
     sites
   };
 }
-function siteNameFor(address2, taken) {
+function siteNameFor(address2, taken, siteName) {
   let base = "site";
-  try {
-    const host = new URL(address2).hostname;
-    const label = (host.split(".").find((part) => part && part !== "www") ?? host).toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 24);
-    if (label) base = label;
-  } catch {
+  const own = typeof siteName === "string" ? nameSlugOf(siteName) : "";
+  if (own.length >= 2) base = own;
+  else {
+    try {
+      const host = new URL(address2).hostname;
+      const label = (host.split(".").find((part) => part && part !== "www") ?? host).toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 24);
+      if (label) base = label;
+    } catch {
+    }
   }
   const used = new Set([...taken, ...RESERVED_SITE_NAMES].map((name) => name.toLowerCase()));
   if (!used.has(base)) return base;
   for (let n2 = 2; ; n2++) if (!used.has(`${base}-${n2}`)) return `${base}-${n2}`;
 }
-var LOCAL_SITE, OFFICIAL_SITE, OFFICIAL_SITE_URL, SITE_NAME, RESERVED_SITE_NAMES, SYNC_MODES, SHARE_ROLES_WIDEST_FIRST, GENERAL_ACCESSES, SHARE_ROLES, PEOPLE_KINDS, SITE_DISCOVERY_PATH, SITE_DISCOVERY_VERSION, SITE_DISCOVERY_MAX_BYTES, FALLBACK_SNAPSHOT_CAPS, FALLBACK_LIVE_CAPS, isRecord2, SITES_ROUTES, SITE_DISABLED, SITE_UNKNOWN, SHARES_ROUTES;
+var LOCAL_SITE, OFFICIAL_SITE, OFFICIAL_SITE_URL, SITE_NAME, RESERVED_SITE_NAMES, SYNC_MODES, SHARE_ROLES_WIDEST_FIRST, GENERAL_ACCESSES, SHARE_ROLES, PEOPLE_KINDS, SITE_DISCOVERY_PATH, SITE_DISCOVERY_VERSION, SITE_DISCOVERY_MAX_BYTES, FALLBACK_SNAPSHOT_CAPS, FALLBACK_LIVE_CAPS, isRecord2, CLIENT_FEATURES_HEADER, ACCOUNT_LIVE_FEATURE, nameSlugOf, SITES_ROUTES, SITE_DISABLED, SITE_UNKNOWN, SHARES_ROUTES;
 var init_sites = __esm({
   "packages/protocol/src/sites.ts"() {
     "use strict";
@@ -2850,6 +2861,9 @@ var init_sites = __esm({
       people: ["email", "domain", "group"]
     };
     isRecord2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+    CLIENT_FEATURES_HEADER = "X-Open-Artifacts-Features";
+    ACCOUNT_LIVE_FEATURE = "account-live";
+    nameSlugOf = (text5) => text5.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 24).replace(/-+$/, "");
     SITES_ROUTES = {
       /** `GET [?fresh=1]` → {@link SitesView}; `fresh=1` reads each site's discovery document again. */
       list: "sites",
@@ -6667,7 +6681,7 @@ var init_package = __esm({
   "packages/daemon/package.json"() {
     package_default = {
       name: "@openartifactsai/daemon",
-      version: "0.31.100",
+      version: "0.31.200",
       private: true,
       type: "module",
       description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -6681,12 +6695,12 @@ var init_package = __esm({
         "./light-launcher": "./src/light-launcher.ts"
       },
       dependencies: {
-        "@openartifactsai/harness-kit": "0.31.100",
-        "@openartifactsai/library-page": "0.31.100",
-        "@openartifactsai/model-gateway": "0.31.100",
-        "@openartifactsai/motion-core": "0.31.100",
-        "@openartifactsai/protocol": "0.31.100",
-        "@openartifactsai/server-sdk": "0.31.100"
+        "@openartifactsai/harness-kit": "0.31.200",
+        "@openartifactsai/library-page": "0.31.200",
+        "@openartifactsai/model-gateway": "0.31.200",
+        "@openartifactsai/motion-core": "0.31.200",
+        "@openartifactsai/protocol": "0.31.200",
+        "@openartifactsai/server-sdk": "0.31.200"
       },
       license: "Apache-2.0"
     };
@@ -50633,8 +50647,9 @@ var init_web_share_client = __esm({
       deviceToken(deviceCode) {
         return this.json("/device/token", { auth: false, json: { device_code: deviceCode }, timeoutMs: 15e3 });
       }
+      /** `GET /me`, saying that this client reads the Link address in the account's capabilities (`account-live`). */
       me() {
-        return this.json("/me");
+        return this.json("/me", { headers: { [CLIENT_FEATURES_HEADER]: ACCOUNT_LIVE_FEATURE } });
       }
       revoke() {
         return this.done("/device/revoke", { method: "POST" });
@@ -59114,6 +59129,8 @@ var init_sites2 = __esm({
       signIns = /* @__PURE__ */ new Map();
       /** Sites connected through Link whose first read was started (never more than once per run). */
       firstReads = /* @__PURE__ */ new Set();
+      /** A site and an account signed in there that the site was asked about in the background (once per run). */
+      accountReads = /* @__PURE__ */ new Set();
       /** {@link entries}, kept a second for lists, which ask once per artifact; a change here forgets it. */
       recent = null;
       constructor(options) {
@@ -59164,7 +59181,8 @@ var init_sites2 = __esm({
           } catch {
             continue;
           }
-          if ((origin === this.officialUrl || origin === officialLive) && !official.remote) {
+          const officialRemote = name === OFFICIAL_SITE && keptLiveOrigin(this.officialUrl, origin) === origin;
+          if ((origin === this.officialUrl || origin === officialLive || officialRemote) && !official.remote) {
             official.remote = name;
             official.liveUrl = origin;
             continue;
@@ -59300,9 +59318,28 @@ var init_sites2 = __esm({
       siteIdOfRemote(name) {
         return this.recentEntries().find((e) => e.remote === name)?.id ?? name;
       }
-      /** The Link endpoint of the site at `siteUrl` as its discovery document names it, else `siteUrl`. */
+      /**
+       * The Link endpoint of the site at `siteUrl`: as its discovery document names it; else, when the site itself offers
+       * no live artifacts, as the signed-in account's `capabilities` name it ({@link accountLiveOrigin}); else `siteUrl`.
+       */
       liveOriginOf(siteUrl) {
-        return this.loadOffers().get(siteUrl)?.liveOrigin ?? siteUrl;
+        const offer = this.loadOffers().get(siteUrl);
+        if (!offer) return siteUrl;
+        if (offer.liveOrigin) return offer.liveOrigin;
+        if (offer.caps.live) return siteUrl;
+        return this.accountLiveOrigin(siteUrl, offer) ?? siteUrl;
+      }
+      /**
+       * The Link endpoint the account signed in at `siteUrl` has, as `capabilities.live.api` of its `GET /api/v1/me` says
+       * ({@link accountLiveApi}: the site's own origin or a subdomain of its host), while that account is signed in here:
+       * `null` once it signs out, and for another account until the site was asked for that one.
+       */
+      accountLiveOrigin(siteUrl, offer) {
+        const me = offer.account?.me;
+        if (me === void 0 || me === null || !offer.account?.meUser) return null;
+        if (this.o.webShare.signedInUser(siteUrl)?.id !== offer.account.meUser) return null;
+        const live = accountLiveApi(me, siteUrl);
+        return live ? new URL(live.api).origin : null;
       }
       /** Why nothing new may be shared at the share service `endpoint` now (its site is turned off), or `null`. */
       endpointRefusal(endpoint) {
@@ -59330,7 +59367,7 @@ var init_sites2 = __esm({
             at: typeof offer.at === "number" ? offer.at : 0,
             reachable: offer.reachable !== false,
             ...typeof offer.problem === "string" ? { problem: offer.problem.slice(0, 300) } : {},
-            ...isRecord9(offer.account) ? { account: { me: keptCaps(offer.account.me), hello: keptCaps(offer.account.hello) } } : {},
+            ...isRecord9(offer.account) ? { account: { me: keptCaps(offer.account.me), hello: keptCaps(offer.account.hello), ...typeof offer.account.meUser === "string" ? { meUser: offer.account.meUser } : {} } } : {},
             ...keptLiveOrigin(origin, offer.liveOrigin) ? { liveOrigin: keptLiveOrigin(origin, offer.liveOrigin) } : {},
             ...typeof offer.helloName === "string" && offer.helloName.trim() ? { helloName: offer.helloName.slice(0, 80) } : {}
           });
@@ -59359,6 +59396,15 @@ var init_sites2 = __esm({
         if (!entry2.url) return { origin: "", caps: { live: { access: ["restricted", "link"], roles: ["viewer", "commenter", "editor"] } }, source: "assumed", at: 0, reachable: true };
         const kept = this.loadOffers().get(entry2.url);
         if (kept && Date.now() - kept.at > (this.o.offersMs ?? SITE_OFFERS_MS)) void this.refresh(entry2).catch(() => void 0);
+        else if (kept?.reachable) {
+          const user = this.o.webShare.signedInUser(entry2.url);
+          const key = user ? `${entry2.url}
+${user.id}` : "";
+          if (user && kept.account?.meUser !== user.id && !this.accountReads.has(key)) {
+            this.accountReads.add(key);
+            void this.refresh(entry2).catch(() => void 0);
+          }
+        }
         if (!kept && entry2.remote && !this.firstReads.has(entry2.url)) {
           this.firstReads.add(entry2.url);
           void this.refresh(entry2).catch(() => void 0);
@@ -59389,9 +59435,15 @@ var init_sites2 = __esm({
           const next = fresh.reachable ? { ...fresh, ...kept.account ? { account: kept.account } : {} } : { ...kept, at: fresh.at, reachable: false, ...fresh.problem ? { problem: fresh.problem } : {} };
           if (fresh.reachable) {
             const account = { ...kept.account ?? {} };
-            if (this.o.webShare.signedInUser(origin)) {
-              account.me = keptCaps(await this.o.webShare.accountCapabilities(origin).catch(() => account.me));
-            } else delete account.me;
+            const user = this.o.webShare.signedInUser(origin);
+            if (user) {
+              const before = account.meUser === user.id ? account.me : void 0;
+              account.me = keptCaps(await this.o.webShare.accountCapabilities(origin).catch(() => before));
+              account.meUser = user.id;
+            } else {
+              delete account.me;
+              delete account.meUser;
+            }
             if (entry2.remote && this.o.link.remotes.get(entry2.remote)?.refreshToken) {
               account.hello = keptCaps(await this.o.link.helloCapabilities(entry2.remote).catch(() => account.hello));
               const named2 = this.o.link.helloSiteName(entry2.remote);
@@ -59538,7 +59590,7 @@ var init_sites2 = __esm({
           source: offer.source === "discovery" ? "discovery" : "probe",
           ...offer.terms_url ? { terms_url: offer.terms_url } : {},
           ...offer.privacy_url ? { privacy_url: offer.privacy_url } : {},
-          suggestedName: siteNameFor(origin, entries.map((e) => e.id)),
+          suggestedName: siteNameFor(origin, entries.map((e) => e.id), offer.source === "discovery" ? offer.name : null),
           ...known ? { known: known.id } : {},
           ...insecureOrigin(origin) ? { insecure: true } : {}
         };
@@ -59562,9 +59614,10 @@ var init_sites2 = __esm({
           if (!SITE_NAME.test(name)) throw new OpenArtifactsError("invalid_argument", "A site name is letters, digits, - and _ (at most 32), like work.");
           if (RESERVED_SITE_NAMES.includes(name.toLowerCase())) throw new OpenArtifactsError("invalid_argument", `${name} is the name of a built-in site: choose another.`);
           if (taken.includes(name.toLowerCase())) throw new OpenArtifactsError("conflict", `This computer has a site named ${name} already.`, { status: 409, fix: "Choose another name (--name)." });
-        } else name = siteNameFor(origin, entries.map((e) => e.id));
+        }
         const offer = await readSiteOffer(origin, this.fetchImpl);
         if (!offer.reachable) throw new OpenArtifactsError("connect_failed", offer.problem ?? `${origin} could not be reached.`, { status: 502 });
+        if (!name) name = siteNameFor(origin, entries.map((e) => e.id), offer.source === "discovery" ? offer.name : null);
         if (!offer.caps.live && !offer.caps.snapshot) throw new OpenArtifactsError("unsupported", offer.problem ?? `${origin} offers nothing Open Artifacts can share to.`, { status: 422 });
         this.loadOffers().set(origin, offer);
         this.saveOffers();
@@ -59672,6 +59725,14 @@ var init_sites2 = __esm({
         let signedOut = false;
         if (entry2.remote) signedOut = this.o.link.signOut(entry2.remote) || signedOut;
         if (this.o.webShare.signedInUser(entry2.url)) signedOut = (await this.o.webShare.signOut(entry2.url)).signedOut || signedOut;
+        const kept = this.loadOffers().get(entry2.url);
+        if (kept?.account && (kept.account.me !== void 0 || kept.account.meUser)) {
+          const { me: _me, meUser: _user, ...rest } = kept.account;
+          if (Object.keys(rest).length) kept.account = rest;
+          else delete kept.account;
+          this.saveOffers();
+        }
+        this.recent = null;
         return { signedOut };
       }
       /**

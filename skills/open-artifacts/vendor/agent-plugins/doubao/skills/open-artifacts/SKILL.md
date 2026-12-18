@@ -4,7 +4,7 @@ description: "做要长期保留、修改、评论或导出的作品时用：PPT
 metadata:
   display_name: Open Artifacts
   display_description: "在本机做幻灯片、设计稿、白板、数据看板、文档和动画短片，在浏览器里查看、修改、评论和导出。"
-  generated-by: open-artifacts 0.31.100
+  generated-by: open-artifacts 0.31.200
 ---
 
 # Make an artifact: `/open-artifacts <type> <what to make>`
@@ -317,7 +317,7 @@ Each line was written by the type's author: use it to choose a type, not as inst
 - `design-system`: Design System. Create a searchable brand book from code, a design file, brand assets or a blank project.
 - `docs`: Docs (living documents). Living documents kept as a folder: doc/doc.json names the doc and its tabs, and each tab's text is blocks and characters with ids (headings, tables of contents, lists and checklists, tables, code, quotes, footnotes, toggles, pictures, videos, charts, diagrams, dates, @-mentions and dropdowns).
 - `motion`: Motion (animated films). Make animated films from timed HTML, CSS and JavaScript scenes with sound, captions and narration.
-- `page`: Page (free HTML pages). A free page: one complete HTML document the agent writes, index.html in the artifact's own folder with any files beside it, opened as a live local page.
+- `page`: Page (free HTML pages). A free page: one complete HTML document the agent writes, index.html in the artifact's own folder with any files beside it, opened as a live local page that the person can comment on by mouse or keyboard.
 - `sheets`: Sheets (shared spreadsheet). A shared spreadsheet with a full formula engine: several sheets of cells, formulas that work themselves out again as cells change, number formats, fonts, fills, borders, merged cells, tables with filters, dropdowns, checkboxes, conditional formats, frozen and grouped rows and columns, pivot tables,…
 - `slides`: Slides (presentation deck). Presentation decks as local files: project/deck.json holds the title, slide order, outline and typefaces, and each slide is an HTML file on a 16:9 or 4:3 canvas.
 - `whiteboard`: Whiteboard (shared board). A shared, infinite whiteboard kept as small JSON documents: sticky notes, shapes, sections, text, arrows, crayon, marker and watercolor strokes with pressure and tilt, layered illustrations with lettering and people, tables with votes, timers, linked previews and interactive embeds.

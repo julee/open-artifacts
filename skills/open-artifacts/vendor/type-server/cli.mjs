@@ -828,7 +828,7 @@ function readMark(value3, at2, targets) {
   const what = `marks[${at2}]`;
   if (!isRecord2(value3)) return refuse(`${what} is an object.`);
   if (typeof value3.color !== "string" || !COLOR.test(value3.color)) refuse(`${what}.color is #rrggbb.`);
-  const color2 = value3.color.toLowerCase();
+  const color3 = value3.color.toLowerCase();
   const touch2 = readTouch(value3, what, targets);
   const width2 = () => num(value3.width, `${what}.width`, { min: 0 });
   const kind = value3.kind;
@@ -839,11 +839,11 @@ function readMark(value3, at2, targets) {
       return { x: tenth(num(p.x, `${what}.points[${i}].x`)), y: tenth(num(p.y, `${what}.points[${i}].y`)) };
     });
     if (value3.reads !== void 0 && !READINGS.includes(value3.reads)) refuse(`${what}.reads is one of ${READINGS.join(", ")}.`);
-    return { kind, color: color2, points, width: width2(), ...value3.reads !== void 0 ? { reads: value3.reads } : {}, ...touch2 };
+    return { kind, color: color3, points, width: width2(), ...value3.reads !== void 0 ? { reads: value3.reads } : {}, ...touch2 };
   }
   if (SHAPES.includes(kind)) {
     const shape = kind;
-    const mark = { kind: shape, color: color2, x1: num(value3.x1, `${what}.x1`), y1: num(value3.y1, `${what}.y1`), x2: num(value3.x2, `${what}.x2`), y2: num(value3.y2, `${what}.y2`), width: width2(), ...touch2 };
+    const mark = { kind: shape, color: color3, x1: num(value3.x1, `${what}.x1`), y1: num(value3.y1, `${what}.y1`), x2: num(value3.x2, `${what}.x2`), y2: num(value3.y2, `${what}.y2`), width: width2(), ...touch2 };
     if (value3.bend !== void 0) {
       if (shape !== "line" && shape !== "arrow") refuse(`${what}: only a line or an arrow bends.`);
       if (!isRecord2(value3.bend)) refuse(`${what}.bend is {u, v}.`);
@@ -855,10 +855,10 @@ function readMark(value3, at2, targets) {
   if (kind === "step") {
     const label2 = str(value3.value, `${what}.value`, ANNOTATION_LIMITS.step).trim();
     if (/\s/.test(label2)) refuse(`${what}.value is one short label (1, 2, \u2026).`);
-    return { kind, color: color2, x: num(value3.x, `${what}.x`), y: num(value3.y, `${what}.y`), size: num(value3.size, `${what}.size`, { min: 0 }), value: label2, ...touch2 };
+    return { kind, color: color3, x: num(value3.x, `${what}.x`), y: num(value3.y, `${what}.y`), size: num(value3.size, `${what}.size`, { min: 0 }), value: label2, ...touch2 };
   }
   if (kind === "text") {
-    return { kind, color: color2, x: num(value3.x, `${what}.x`), y: num(value3.y, `${what}.y`), size: num(value3.size, `${what}.size`, { min: 0 }), text: str(value3.text, `${what}.text`, ANNOTATION_LIMITS.text), ...touch2 };
+    return { kind, color: color3, x: num(value3.x, `${what}.x`), y: num(value3.y, `${what}.y`), size: num(value3.size, `${what}.size`, { min: 0 }), text: str(value3.text, `${what}.text`, ANNOTATION_LIMITS.text), ...touch2 };
   }
   return refuse(`${what}.kind is freehand, line, arrow, rect, ellipse, step or text.`);
 }
@@ -970,8 +970,8 @@ function readCommentPlace(location2) {
   }
   return place;
 }
-function annotationColorName(color2) {
-  const hex = String(color2 ?? "").toLowerCase();
+function annotationColorName(color3) {
+  const hex = String(color3 ?? "").toLowerCase();
   return COLOR_NAMES[hex] ?? hex;
 }
 function oneLine(text, max) {
@@ -1046,20 +1046,20 @@ function direction(dx, dy) {
   return names[(Math.round(angle / 45) + 8) % 8];
 }
 function annotationMarkPhrase(mark, targets = [], { steps } = {}) {
-  const color2 = annotationColorName(mark.color);
+  const color3 = annotationColorName(mark.color);
   const thing = (index) => typeof index === "number" && targets[index] ? annotationTargetPhrase(targets[index]) : null;
   const around = mark.covers?.length ? mark.covers.map(thing).filter((t) => !!t) : [];
   const aroundText = around.length ? ` around ${around.join(", ")}` : "";
   switch (mark.kind) {
     case "freehand": {
       const points = mark.points ?? [];
-      if (!points.length) return `${color2} freehand stroke`;
+      if (!points.length) return `${color3} freehand stroke`;
       const xs = points.map((p) => p.x);
       const ys = points.map((p) => p.y);
       const first = points[0];
       const last = points.at(-1);
       const reads = mark.reads ? ` that reads as ${mark.reads === "arrow" ? "an arrow" : `a ${mark.reads}`}` : "";
-      let text = `${color2} freehand stroke${reads}, ${points.length} point${points.length === 1 ? "" : "s"} from ${point(first.x, first.y)} to ${point(last.x, last.y)}, within ${point(Math.min(...xs), Math.min(...ys))}\u2013${point(Math.max(...xs), Math.max(...ys))}${aroundText}`;
+      let text = `${color3} freehand stroke${reads}, ${points.length} point${points.length === 1 ? "" : "s"} from ${point(first.x, first.y)} to ${point(last.x, last.y)}, within ${point(Math.min(...xs), Math.min(...ys))}\u2013${point(Math.max(...xs), Math.max(...ys))}${aroundText}`;
       const from2 = thing(mark.from);
       const to = thing(mark.to);
       if (from2) text += `, from beside ${from2}`;
@@ -1067,12 +1067,12 @@ function annotationMarkPhrase(mark, targets = [], { steps } = {}) {
       return text;
     }
     case "rect":
-      return `${color2} box ${point(mark.x1, mark.y1)}\u2013${point(mark.x2, mark.y2)}${aroundText}`;
+      return `${color3} box ${point(mark.x1, mark.y1)}\u2013${point(mark.x2, mark.y2)}${aroundText}`;
     case "ellipse":
-      return `${color2} ellipse in ${point(mark.x1, mark.y1)}\u2013${point(mark.x2, mark.y2)}${aroundText}`;
+      return `${color3} ellipse in ${point(mark.x1, mark.y1)}\u2013${point(mark.x2, mark.y2)}${aroundText}`;
     case "line":
     case "arrow": {
-      let text = `${color2} ${mark.bend ? `curved ${mark.kind}` : mark.kind} ${point(mark.x1, mark.y1)} \u2192 ${point(mark.x2, mark.y2)}`;
+      let text = `${color3} ${mark.bend ? `curved ${mark.kind}` : mark.kind} ${point(mark.x1, mark.y1)} \u2192 ${point(mark.x2, mark.y2)}`;
       const from2 = thing(mark.from);
       const to = thing(mark.to);
       if (from2) text += `, from beside ${from2}`;
@@ -1086,14 +1086,14 @@ function annotationMarkPhrase(mark, targets = [], { steps } = {}) {
     case "step": {
       const near = thing(mark.near);
       const of = steps && steps > 0 ? ` of ${steps}` : "";
-      return `${color2} step ${oneLine(mark.value, ANNOTATION_LIMITS.step)}${of} at ${point(mark.x, mark.y)}${near ? ` on ${near}` : ""}`;
+      return `${color3} step ${oneLine(mark.value, ANNOTATION_LIMITS.step)}${of} at ${point(mark.x, mark.y)}${near ? ` on ${near}` : ""}`;
     }
     case "text": {
       const near = thing(mark.near);
-      return `${color2} text "${oneLine(mark.text, ANNOTATION_LIMITS.text)}" at ${point(mark.x, mark.y)}${near ? ` beside ${near}` : ""}`;
+      return `${color3} text "${oneLine(mark.text, ANNOTATION_LIMITS.text)}" at ${point(mark.x, mark.y)}${near ? ` beside ${near}` : ""}`;
     }
     default:
-      return `${color2} mark`;
+      return `${color3} mark`;
   }
 }
 function annotationMarkLines(annotation2, { sameUnits = true, place } = {}) {
@@ -4327,6 +4327,10 @@ function clipCharacters(input, max) {
   const characters2 = Array.from(input);
   return characters2.length <= max ? input : characters2.slice(0, max).join("");
 }
+function clipVisibleText(input, max) {
+  if (typeof input !== "string") return "";
+  return Array.from(input).slice(0, max).join("").replace(HIDDEN_OR_EMOJI_PATTERN, (_match, emoji) => emoji ?? " ");
+}
 var isPlainObject, isFiniteNumber, MAX_RECORD_CHARS, encoder, utf8Bytes2, formatKib, formatMib, HIDDEN_OR_EMOJI_PATTERN;
 var init_json = __esm({
   "packages/motion-core/src/json.ts"() {
@@ -5526,11 +5530,23 @@ var init_named_colors = __esm({
 });
 
 // packages/motion-core/src/recolor/color.ts
-var NUMBER, RGB_FUNCTION_PATTERN, HSL_FUNCTION_PATTERN;
+function normalizeHexColor(input) {
+  const match = HEX_COLOR_PATTERN.exec(input.trim());
+  if (match === null) return null;
+  const digits = match[1].toLowerCase();
+  const full = digits.length <= 4 ? [...digits].map((digit) => digit + digit).join("") : digits;
+  return "#" + full.slice(0, 6);
+}
+function contrastRatio(first, second) {
+  const [lighter, darker] = [rgbLuminance(hexToRgb(first)), rgbLuminance(hexToRgb(second))].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+var HEX_COLOR_PATTERN, NUMBER, RGB_FUNCTION_PATTERN, HSL_FUNCTION_PATTERN, clampByte, hexToRgb, rgbToHex, srgbToLinear, linearRgbLuminance, rgbLuminance;
 var init_color = __esm({
   "packages/motion-core/src/recolor/color.ts"() {
     "use strict";
     init_named_colors();
+    HEX_COLOR_PATTERN = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
     NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?`;
     RGB_FUNCTION_PATTERN = new RegExp(
       String.raw`^rgba?\(\s*(${NUMBER}%?)(?:\s*,\s*|\s+)(${NUMBER}%?)(?:\s*,\s*|\s+)(${NUMBER}%?)(?:\s*[,/]\s*(${NUMBER}%?))?\s*\)$`,
@@ -5540,6 +5556,15 @@ var init_color = __esm({
       String.raw`^hsla?\(\s*(${NUMBER})(deg|turn|rad|grad)?(?:\s*,\s*|\s+)(${NUMBER})%(?:\s*,\s*|\s+)(${NUMBER})%(?:\s*[,/]\s*(${NUMBER}%?))?\s*\)$`,
       "i"
     );
+    clampByte = (value3) => Math.min(255, Math.max(0, Math.round(value3)));
+    hexToRgb = (hex) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+    rgbToHex = (rgb) => "#" + rgb.slice(0, 3).map((channel2) => clampByte(channel2).toString(16).padStart(2, "0")).join("");
+    srgbToLinear = (channel2) => {
+      const unit = channel2 / 255;
+      return unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
+    };
+    linearRgbLuminance = (red, green, blue) => 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    rgbLuminance = (rgb) => linearRgbLuminance(srgbToLinear(rgb[0]), srgbToLinear(rgb[1]), srgbToLinear(rgb[2]));
   }
 });
 
@@ -6862,6 +6887,7 @@ var init_flags = __esm({
       "controls",
       "script",
       "recording",
+      "voiceCleanup",
       "voiceover",
       "fontSlots",
       "fetchFonts",
@@ -7427,6 +7453,303 @@ var init_writes = __esm({
   }
 });
 
+// packages/motion-core/src/card-book.ts
+function blend(a, b, ratio) {
+  const end = hexToRgb(b);
+  return rgbToHex(hexToRgb(a).map((value3, i) => value3 + (end[i] - value3) * ratio));
+}
+function colors(value3) {
+  const partial = {};
+  const table2 = object(value3);
+  for (const k of chips) {
+    const found = color(table2[k]);
+    if (found) partial[k] = found;
+  }
+  return partial;
+}
+function swatch(theme, name) {
+  const recipe = typeof name === "string" && Object.hasOwn(theme.colors, name) ? theme.colors[name] : Object.values(theme.colors)[0];
+  const [bg, ink2, a12, a2, a3] = recipe.split(" ").map((hex) => "#" + hex);
+  return { bg, ink: ink2, muted: blend(ink2, bg, 0.4), a1: a12, a2, a3 };
+}
+function swatches(list2) {
+  const picked = /* @__PURE__ */ new Set();
+  for (const x of list2) {
+    const c = color(x);
+    if (c) picked.add(c);
+    if (picked.size === 8) break;
+  }
+  return [...picked];
+}
+function chooseColors(theme, palette, custom) {
+  let base = swatch(theme, palette);
+  if (Array.isArray(custom?.palettes)) {
+    const available = custom.palettes.filter(isPlainObject).filter((p) => complete(colors(p.roles)));
+    const chosen = available.find((p) => p.id === palette) ?? available[0];
+    if (chosen) base = { ...base, ...colors(chosen.roles) };
+  }
+  if (!Array.isArray(palette)) return { ...base, ...colors(palette) };
+  const all2 = swatches(palette);
+  if (!all2.length) return base;
+  const bright = (hex) => rgbLuminance(hexToRgb(hex));
+  const order2 = [...all2].sort((a, b) => bright(a) - bright(b));
+  const onDark = bright(base.bg) < 0.22;
+  if (onDark) order2.reverse();
+  const first = order2[0], end = order2.at(-1);
+  if (contrastRatio(first, end) >= 4.5) {
+    base.bg = end;
+    base.ink = first;
+    base.muted = blend(first, end, 0.4);
+  }
+  const accents = all2.filter((t) => t !== base.ink && t !== base.bg);
+  return { ...base, a1: accents[0] ?? base.a1, a2: accents[1] ?? base.a2, a3: accents[2] ?? base.a3 };
+}
+function samePalette(a, b) {
+  const canonical2 = (value3) => Array.isArray(value3) ? swatches(value3).sort() : isPlainObject(value3) ? colors(value3) : value3 ?? null;
+  return JSON.stringify(canonical2(a)) === JSON.stringify(canonical2(b));
+}
+function settings(custom) {
+  const out = {};
+  for (const [key2, spec] of Object.entries(object(custom.controls)).slice(0, 64)) {
+    if (!identifier(key2) || !isPlainObject(spec)) continue;
+    if (spec.editor === "boolean") out[key2] = toggle(spec.default === true);
+    else if (spec.editor === "enum" && Array.isArray(spec.options)) {
+      const options = spec.options.map((x) => object(x).value).filter(identifier);
+      if (options.length)
+        out[key2] = choice(typeof spec.default === "string" && options.includes(spec.default) ? spec.default : options[0], ...options);
+    } else if (isFiniteNumber(spec.min) && isFiniteNumber(spec.max) && spec.max > spec.min) {
+      out[key2] = scale(isFiniteNumber(spec.default) ? spec.default : spec.min, spec.min, spec.max, spec.editor === "int");
+    }
+  }
+  return out;
+}
+function designFor(files, id) {
+  if (!id.startsWith("own-") || id.length > 31) return;
+  const slug = id.slice(4);
+  if (!slug || slug.startsWith("-") || /[^a-z0-9-]/.test(slug)) return;
+  const sheets2 = files.filter((f) => /^styles-\d+\.json$/.test(f.name));
+  for (const module of sheets2.sort((a, b) => parseInt(a.name.slice(7)) - parseInt(b.name.slice(7)))) {
+    const content = parseJsonRecord(module.text);
+    if (content?.v !== 1 || !Array.isArray(content.styles)) continue;
+    for (const entry of content.styles) {
+      if (!isPlainObject(entry) || entry.id !== id || entry.base !== 1) continue;
+      const fonts = object(entry.fonts);
+      if (typeof fonts.body !== "string" || typeof fonts.head !== "string") continue;
+      if (Array.isArray(entry.palettes) && entry.palettes.some((p) => complete(colors(object(p).roles)))) return entry;
+    }
+  }
+}
+function readCardBook(files) {
+  const source2 = parseJsonRecord(files.find((f) => f.name === "look.json")?.text);
+  if (source2?.v !== 1 || !Array.isArray(source2.frames)) return null;
+  const edits = parseJsonRecord(files.find((f) => f.name === "tweaks.json")?.text);
+  const change = edits?.v === 1 ? edits : {};
+  const words3 = (data2, prefix = "") => {
+    const result = {};
+    for (const [key2, val2] of Object.entries(object(data2))) {
+      if (!identifier(key2) || typeof val2 !== "string") continue;
+      const written = clipVisibleText(val2, 300).trim();
+      if (!written) continue;
+      const edit = object(object(change.text)[prefix + key2]);
+      result[key2] = clipVisibleText(edit.was, 300) === written && typeof edit.v === "string" ? clipVisibleText(edit.v, 300) : written;
+      if (Object.keys(result).length >= 48) break;
+    }
+    return result;
+  };
+  const text = words3(source2.text);
+  const frames2 = [];
+  for (const row of source2.frames) {
+    if (!isPlainObject(row) || !identifier(row.id) || !isLayout(row.layout) || frames2.some((f) => f.id === row.id)) continue;
+    const { id: id2, layout } = row;
+    const page2 = { id: id2, layout, text: words3(row.text, id2 + ".") };
+    const body = itemName(row.body);
+    if (body && (layout === "screen" || layout === "quote" && !/\.html$/i.test(body))) page2.body = body;
+    delete text[id2];
+    frames2.push(page2);
+    if (frames2.length === 24) break;
+  }
+  const pick = object(change.look);
+  const original = identifier(source2.look) ? source2.look : "";
+  const requested = pick.was === original && identifier(pick.v) && (Object.hasOwn(themes, pick.v) || pick.v.startsWith("own-")) ? pick.v : original;
+  const design = designFor(files, requested);
+  const builtin = Object.hasOwn(themes, requested);
+  const id = builtin || requested.startsWith("own-") ? requested : "sketch";
+  const theme = themes[id] ?? themes.sketch;
+  const override = object(object(change.palette)[id]);
+  const chosen = colors(override.v);
+  const palette = complete(chosen) && samePalette(override.was, source2.palette) ? chosen : chooseColors(theme, source2.palette, design);
+  const values = {};
+  const changes = object(object(change.values)[id]);
+  const authored = original === id ? object(source2.values) : {};
+  for (const [key2, normalize2] of Object.entries(design ? settings(design) : theme.settings)) {
+    const edit = object(changes[key2]);
+    const value3 = authored[key2] ?? null;
+    values[key2] = normalize2(edit.was === value3 && edit.v != null ? edit.v : value3);
+  }
+  if (id === "bubbles" && values.ground === "light" && rgbLuminance(hexToRgb(palette.bg)) < 0.22) {
+    [palette.bg, palette.ink] = [palette.ink, palette.bg];
+    palette.muted = blend(palette.ink, palette.bg, 0.4);
+    palette.a1 = blend(palette.a1, palette.ink, 0.52);
+  }
+  const dark = rgbLuminance(hexToRgb(palette.bg)) < 0.22;
+  const names = object(source2.logo);
+  const logo = itemName(source2.logo) ?? itemName(dark ? names.dark : names.light) ?? itemName(names.light) ?? itemName(names.dark);
+  const family = (role, fallback) => {
+    const name = object(design?.fonts)[role];
+    if (typeof name !== "string") return fallback;
+    const stem = name.replace(/-(?:[1-9]00|italic)$/, "");
+    return stem === "inter" ? "inter-display" : stem;
+  };
+  const fonts = {
+    display: family("head", theme.display),
+    sans: family("body", theme.body),
+    mono: family("mono", "dm-mono"),
+    serif: family("alt", "fraunces")
+  };
+  return {
+    id,
+    dark,
+    text,
+    palette,
+    frames: frames2,
+    values,
+    fonts,
+    logo,
+    design,
+    missing: !design && !builtin && requested ? requested : void 0
+  };
+}
+function usesCardBook(script) {
+  if (!script.includes("kit")) return false;
+  const code = script.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, " ");
+  return /\bkit\s*\.\s*(?:stills|look)\s*\(/.test(code);
+}
+var layouts, scale, choice, toggle, themes, object, identifier, color, itemName, chips, complete, isLayout;
+var init_card_book = __esm({
+  "packages/motion-core/src/card-book.ts"() {
+    "use strict";
+    init_json();
+    init_names();
+    init_color();
+    layouts = ["title", "statement", "stat", "screen", "points", "quote", "end"];
+    scale = (initial, min, max, integral = false) => (v) => {
+      const n2 = Math.max(min, Math.min(max, isFiniteNumber(v) ? v : initial));
+      return integral ? Math.round(n2) : n2;
+    };
+    choice = (...options) => (v) => typeof v === "string" && options.includes(v) ? v : options[0];
+    toggle = (initial) => (v) => typeof v === "boolean" ? v : initial;
+    themes = {
+      sketch: {
+        display: "shantell-sans",
+        body: "manrope",
+        colors: {
+          marker: "fffdf6 202833 2050bf fbc845 ec603e",
+          mint: "e3f8eb 113128 087753 ffa747 d84526",
+          night: "172534 f8f4da 64e6b2 f8c459 f68d87"
+        },
+        settings: {
+          seed: scale(0, 0, 20),
+          weight: scale(4.5, 3, 7),
+          wobble: scale(40, 0, 100),
+          paper: choice("plain", "dots", "squared", "board"),
+          fill: choice("hatch", "none", "wash", "scribble"),
+          stress: choice("highlight", "underline", "circle")
+        }
+      },
+      editorial: {
+        display: "fraunces-display",
+        body: "instrument",
+        colors: {
+          cobalt: "fffaf2 151921 2248aa b54c2c e6cdb3",
+          evergreen: "f4f3ea 163525 156049 b35f20 b3cc97",
+          plum: "f7ede6 311f36 782f58 d77e67 f0cda7",
+          night: "121c2b f5eee7 f6b657 8ac4e5 d58361"
+        },
+        settings: {
+          size: scale(100, 84, 112),
+          cover: choice("color", "paper", "ink"),
+          rules: choice("hair", "bold", "double"),
+          stress: choice("italic", "underline", "marker")
+        }
+      },
+      bold: {
+        display: "inter-display",
+        body: "instrument",
+        colors: {
+          vermilion: "fff2d7 151515 d83c20 2161a5 f9b930",
+          acid: "edff73 1c1e18 4520b2 ff6c4e 8fba2c",
+          ultramarine: "e2eeff 121638 163db8 f66132 63c6ac",
+          night: "191821 f2f5db f77252 9ca8ff cce851"
+        },
+        settings: {
+          grid: toggle(true),
+          size: scale(100, 70, 100),
+          side: choice("right", "left"),
+          color: choice("mixed", "calm", "loud"),
+          shape: choice("arcs", "quarter", "circle", "bars")
+        }
+      },
+      bubbles: {
+        display: "plus-jakarta-sans",
+        body: "manrope",
+        colors: {
+          ember: "431124 fff7e6 ff906d f44f61 fcc95d",
+          lagoon: "072e3b f6fbfb 46dfdf 37ac9b a2ee72",
+          cobalt: "101d51 f5fbff a6c9ff 477dff f577ac"
+        },
+        settings: {
+          seed: scale(1, 1, 6),
+          ground: choice("deep", "light"),
+          count: scale(4, 1, 5),
+          angle: scale(52, 0, 360),
+          fade: scale(50, 0, 100),
+          size: scale(100, 60, 125)
+        }
+      },
+      midnight: {
+        display: "space",
+        body: "manrope",
+        colors: {
+          aurora: "081527 f2fdfd 73efca 2683b1 975dcc",
+          ice: "071b2b ebfbff aceafa 4398ff 9dd1ed",
+          sodium: "241511 fff6e4 ffb942 f27638 e54c42"
+        },
+        settings: {
+          seed: scale(0, 0, 99),
+          grid: choice("dots", "pixels", "plus"),
+          waves: scale(55, 0, 100),
+          glow: scale(70, 20, 100),
+          light: scale(135, 0, 360)
+        }
+      },
+      showcase: {
+        display: "inter-display",
+        body: "plus-jakarta-sans",
+        colors: {
+          lagoon: "effaf6 0b3439 066e6c 67b9a3 c9eb9b",
+          blossom: "fff4f7 362438 b02b5e f39093 ffdf82",
+          meadow: "f6fbe8 233d25 286823 81bb55 fec369",
+          apricot: "fff0de 43261c c24719 f59855 f6d16f"
+        },
+        settings: {
+          emphasis: choice("chip", "color", "line"),
+          backdrop: choice("tint", "plain", "color", "dark"),
+          corners: scale(34, 0, 48),
+          fade: scale(35, 0, 360),
+          shadow: scale(55, 0, 100)
+        }
+      }
+    };
+    object = (input) => isPlainObject(input) ? input : {};
+    identifier = (key2) => typeof key2 === "string" && /^[a-z0-9][a-z0-9_-]{0,31}$/i.test(key2) && !(key2 in Object.prototype);
+    color = (v) => typeof v === "string" && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(v) ? normalizeHexColor(v) : null;
+    itemName = (v) => isFilmName(v) && /\.(?:png|jpe?g|webp|svg|gif|html)$/i.test(v) ? v : void 0;
+    chips = ["ink", "bg", "a1", "a2", "a3", "muted"];
+    complete = (v) => chips.every((key2) => v[key2]);
+    isLayout = (value3) => layouts.some((candidate) => candidate === value3);
+  }
+});
+
 // packages/motion-core/src/check.ts
 function checkFilm(files, context = {}) {
   const findings = [];
@@ -7574,6 +7897,15 @@ function checkModules(docs, report, context) {
 }
 function checkScenes(texts, script, report) {
   const label2 = `${MODULES_COLLECTION}/${SCENES_MODULE}`;
+  const cards = typeof script?.code === "string" && usesCardBook(script.code);
+  if (cards) {
+    const book = readCardBook(Array.from(texts, ([name, text]) => ({ name, text })));
+    if (!book) report.error("modules/look.json", "Provide a film look with v: 1 and a frames array for these cards.");
+    else {
+      if (!book.frames.length) report.warn("modules/look.json", "There are no card frames with a valid id and layout.");
+      if (book.missing) report.warn("modules/look.json", "Check the style id and numbered styles modules for " + book.missing + ".");
+    }
+  }
   const scenesText = texts.get(SCENES_MODULE);
   if (scenesText === void 0) {
     if (typeof script?.code === "string" && /kit\.scenes\s*\(/.test(script.code)) report.error(FILM_SCRIPT_PATH, "calls kit.scenes() but there is no modules/scenes.json.");
@@ -7595,6 +7927,7 @@ function checkScenes(texts, script, report) {
     if (value3 !== void 0 && (typeof value3 !== "number" || value3 <= 0)) report.error(label2, `${key2} is a positive number.`);
   }
   const list2 = Array.isArray(scenes.scenes) ? scenes.scenes : null;
+  if (cards && scenes.scenes === void 0 && typeof script?.code === "string" && !/\bkit\s*\.\s*scenes\s*\(/.test(script.code)) return;
   if (list2 === null || list2.length === 0) {
     report.error(label2, "scenes is a list of {id, name, dur, desc}, at least one.");
     return;
@@ -7677,6 +8010,7 @@ var init_check = __esm({
     init_limits();
     init_names();
     init_scenes_file();
+    init_card_book();
     init_first_looks();
     init_writes();
     init_versions();
@@ -8522,6 +8856,7 @@ var init_src3 = __esm({
     init_store_budget();
     init_check();
     init_first_looks();
+    init_card_book();
     init_view_context();
     init_speed();
     init_cover();
@@ -9521,17 +9856,17 @@ function parseDashboardContent(value3) {
     const dataset = parseDataset(id, raw);
     if (dataset !== null) datasets.push(dataset);
   }
-  const settings2 = asRecord(getOwnProperty(record5, "settings"));
+  const settings3 = asRecord(getOwnProperty(record5, "settings"));
   const content = {
     lang: parsePageLanguage(getOwnProperty(asRecord(getOwnProperty(record5, "meta")), "lang")),
     params: parseParameters(getOwnProperty(record5, "params")),
     datasets,
     files: parseDashboardFiles(getOwnProperty(record5, "files")),
-    updates: parseDashboardUpdates(getOwnProperty(settings2, "updates")),
-    autoPublish: getOwnProperty(settings2, "autoPublish") !== false,
+    updates: parseDashboardUpdates(getOwnProperty(settings3, "updates")),
+    autoPublish: getOwnProperty(settings3, "autoPublish") !== false,
     look: getOwnProperty(record5, "look")
   };
-  const shared = parseConnectorShareMarks(getOwnProperty(settings2, "shared"));
+  const shared = parseConnectorShareMarks(getOwnProperty(settings3, "shared"));
   if (shared !== null) content.shared = shared;
   parsedContents.add(content);
   return content;
@@ -10106,11 +10441,11 @@ var init_readers = __esm({
 function dashChartToken(index) {
   return `--dash-chart-${index}`;
 }
-function parseCssNumber(value3, scale2) {
+function parseCssNumber(value3, scale3) {
   if (value3 === "none") return 0;
   const match = /^(-?\d*\.?\d+(?:e-?\d+)?)(%?)$/.exec(value3);
   if (match === null) return void 0;
-  return match[2] === "%" ? Number(match[1]) / 100 * scale2 : Number(match[1]);
+  return match[2] === "%" ? Number(match[1]) / 100 * scale3 : Number(match[1]);
 }
 function parseCssHue(value3) {
   const match = /^(-?\d*\.?\d+)(deg|rad|grad|turn)?$/.exec(value3 === "none" ? "0" : value3);
@@ -10208,24 +10543,24 @@ function parseCssColor(input) {
   const opaque = `#${unitToHexByte(rgb[0])}${unitToHexByte(rgb[1])}${unitToHexByte(rgb[2])}`;
   return alpha >= 1 ? opaque : opaque + unitToHexByte(alpha);
 }
-function splitHexAlpha(color2) {
-  const match = HEX_COLOR_PATTERN.exec(color2.trim().toLowerCase());
+function splitHexAlpha(color3) {
+  const match = HEX_COLOR_PATTERN2.exec(color3.trim().toLowerCase());
   return match === null ? void 0 : { rgb: `#${match[1]}`, alpha: match[2] === void 0 || match[2] === "ff" ? "" : match[2] };
 }
-function relativeLuminance(color2) {
-  const [red, green, blue] = hexToRgbUnits(color2);
-  return 0.2126 * srgbToLinear(red) + 0.7152 * srgbToLinear(green) + 0.0722 * srgbToLinear(blue);
+function relativeLuminance(color3) {
+  const [red, green, blue] = hexToRgbUnits(color3);
+  return 0.2126 * srgbToLinear2(red) + 0.7152 * srgbToLinear2(green) + 0.0722 * srgbToLinear2(blue);
 }
-function isDarkColor(color2) {
-  return relativeLuminance(color2) < 0.18;
+function isDarkColor(color3) {
+  return relativeLuminance(color3) < 0.18;
 }
 function contrastRatio2(left, right) {
   const a = relativeLuminance(left);
   const b = relativeLuminance(right);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
-function hexToOklab(color2) {
-  const [red, green, blue] = hexToRgbUnits(color2).map(srgbToLinear);
+function hexToOklab(color3) {
+  const [red, green, blue] = hexToRgbUnits(color3).map(srgbToLinear2);
   const long = Math.cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue);
   const medium = Math.cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue);
   const short = Math.cbrt(0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue);
@@ -10247,14 +10582,14 @@ function mixHex(from2, to, amount) {
     (index) => Math.round((a[index] * (1 - amount) + b[index] * amount) * 255).toString(16).padStart(2, "0")
   ).join("")}`;
 }
-function flattenHexAlpha(color2, under) {
-  const split2 = splitHexAlpha(color2);
-  return split2 === void 0 || split2.alpha === "" ? split2?.rgb ?? color2 : mixHex(under, split2.rgb, parseInt(split2.alpha, 16) / 255);
+function flattenHexAlpha(color3, under) {
+  const split2 = splitHexAlpha(color3);
+  return split2 === void 0 || split2.alpha === "" ? split2?.rgb ?? color3 : mixHex(under, split2.rgb, parseInt(split2.alpha, 16) / 255);
 }
 function parseLookColor(value3, under) {
-  const color2 = typeof value3 === "string" ? parseCssColor(value3) : void 0;
-  if (color2 === void 0 || color2.length === 7) return color2;
-  return under === void 0 ? void 0 : flattenHexAlpha(color2, under);
+  const color3 = typeof value3 === "string" ? parseCssColor(value3) : void 0;
+  if (color3 === void 0 || color3.length === 7) return color3;
+  return under === void 0 ? void 0 : flattenHexAlpha(color3, under);
 }
 function isGenericFontFamily(name) {
   return GENERIC_FONT_FAMILY_PATTERN.test(name);
@@ -10266,7 +10601,7 @@ function parseFontStack(value3) {
     return void 0;
   return names.map((name) => isGenericFontFamily(name) ? name.toLowerCase() : `"${name}"`).join(",");
 }
-var LOOK_STATUSES, LOOK_SIZE_RANGES, MAX_LOOK_CHARTS, MAX_LOOK_CORNERS, MAX_FONT_FAMILIES, MAX_FONT_STACK_LENGTH, GROUND_LUMINANCE, CARD_LUMINANCE, DEFAULT_LOOK_TEXT, TEXT_CONTRAST, UI_CONTRAST, CHART_CONTRAST, MIN_CHART_DISTANCE, MIN_BORDER_DISTANCE, DASH_PAGE_TOKENS, SPACE_SIZES, DASH_CLAUDE_TOKEN_ALIASES, GENERIC_FONT_FAMILY_PATTERN, HEX_COLOR_PATTERN, FONT_FAMILY_NAME_PATTERN, clampUnit, unitToHexByte, linearToSrgb, srgbToLinear, hexToRgbUnits;
+var LOOK_STATUSES, LOOK_SIZE_RANGES, MAX_LOOK_CHARTS, MAX_LOOK_CORNERS, MAX_FONT_FAMILIES, MAX_FONT_STACK_LENGTH, GROUND_LUMINANCE, CARD_LUMINANCE, DEFAULT_LOOK_TEXT, TEXT_CONTRAST, UI_CONTRAST, CHART_CONTRAST, MIN_CHART_DISTANCE, MIN_BORDER_DISTANCE, DASH_PAGE_TOKENS, SPACE_SIZES, DASH_CLAUDE_TOKEN_ALIASES, GENERIC_FONT_FAMILY_PATTERN, HEX_COLOR_PATTERN2, FONT_FAMILY_NAME_PATTERN, clampUnit, unitToHexByte, linearToSrgb, srgbToLinear2, hexToRgbUnits;
 var init_look = __esm({
   "packages/data-core/src/look.ts"() {
     "use strict";
@@ -10357,16 +10692,16 @@ var init_look = __esm({
       ...Object.fromEntries(Array.from({ length: MAX_LOOK_CHARTS }, (_, index) => [`--cds-chart-categorical-${index + 1}`, dashChartToken(index + 1)]))
     };
     GENERIC_FONT_FAMILY_PATTERN = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded|emoji|math|fangsong|-apple-system|blinkmacsystemfont)$/i;
-    HEX_COLOR_PATTERN = /^#([0-9a-f]{6})([0-9a-f]{2})?$/;
+    HEX_COLOR_PATTERN2 = /^#([0-9a-f]{6})([0-9a-f]{2})?$/;
     FONT_FAMILY_NAME_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,59}$/u;
     clampUnit = (value3) => Math.max(0, Math.min(1, value3));
     unitToHexByte = (value3) => Math.round(clampUnit(value3) * 255).toString(16).padStart(2, "0");
     linearToSrgb = (value3) => value3 <= 31308e-7 ? 12.92 * value3 : 1.055 * Math.pow(value3, 1 / 2.4) - 0.055;
-    srgbToLinear = (value3) => value3 <= 0.03928 ? value3 / 12.92 : ((value3 + 0.055) / 1.055) ** 2.4;
-    hexToRgbUnits = (color2) => [
-      parseInt(color2.slice(1, 3), 16) / 255,
-      parseInt(color2.slice(3, 5), 16) / 255,
-      parseInt(color2.slice(5, 7), 16) / 255
+    srgbToLinear2 = (value3) => value3 <= 0.03928 ? value3 / 12.92 : ((value3 + 0.055) / 1.055) ** 2.4;
+    hexToRgbUnits = (color3) => [
+      parseInt(color3.slice(1, 3), 16) / 255,
+      parseInt(color3.slice(3, 5), 16) / 255,
+      parseInt(color3.slice(5, 7), 16) / 255
     ];
   }
 });
@@ -11215,12 +11550,12 @@ function checkParams(params, report) {
       report(DASH_PARAMS_PATH, "error", `${name}: a default is text on one line, a number, a boolean, null, or a list of them.`);
   }
 }
-function checkSettings(settings2, report) {
-  if (settings2.updates === void 0 || settings2.updates === "viewed" || parseDashboardUpdates(settings2.updates) !== "viewed") return;
+function checkSettings(settings3, report) {
+  if (settings3.updates === void 0 || settings3.updates === "viewed" || parseDashboardUpdates(settings3.updates) !== "viewed") return;
   report(
     DASH_SETTINGS_PATH,
     "warning",
-    `updates ${JSON.stringify(settings2.updates)} isn\u2019t one of "viewed", "5min", "hour", "day", "week" or a number of minutes, so the data updates when viewed.`
+    `updates ${JSON.stringify(settings3.updates)} isn\u2019t one of "viewed", "5min", "hour", "day", "week" or a number of minutes, so the data updates when viewed.`
   );
 }
 function readLookLength(value3, min, max) {
@@ -11252,7 +11587,7 @@ function checkLookSet(value3, theme, issue, warn) {
     return false;
   }
   const pole = theme === "light" ? "#ffffff" : "#000000";
-  const ground = [0, 0.2, 0.4, 0.6, 0.8].map((amount) => mixHex(givenGround, pole, amount)).find((color3) => inLuminanceBand(color3, theme, GROUND_LUMINANCE)) ?? pole;
+  const ground = [0, 0.2, 0.4, 0.6, 0.8].map((amount) => mixHex(givenGround, pole, amount)).find((color4) => inLuminanceBand(color4, theme, GROUND_LUMINANCE)) ?? pole;
   if (ground !== givenGround)
     warn(
       `${theme}.ground ${String(value3.ground)} is too ${theme === "light" ? "dark" : "light"} for the dashboard\u2019s toolbar (a ${theme} ground is as ${theme} as ${theme === "light" ? "#eaeaea or lighter" : "#383838 or darker"}, as that gray): it is taken toward ${theme === "light" ? "white" : "black"} (${ground}) and the other colors are checked against that. Give one of the system\u2019s neutrals that fits.`
@@ -11264,20 +11599,20 @@ function checkLookSet(value3, theme, issue, warn) {
   const card = cardColor !== void 0 && inLuminanceBand(cardColor, theme, CARD_LUMINANCE) ? cardColor : ground;
   if (cardColor !== void 0 && card !== cardColor)
     warn(`${theme}.card ${String(value3.card)} is ${theme === "light" ? "darker than #cccccc" : "lighter than #4f4f4f"}; the ground stands in.`);
-  const reads = (color3, ratio) => color3 !== void 0 && contrastRatio2(color3, ground) >= ratio && contrastRatio2(color3, card) >= ratio;
-  const color2 = (key2) => parseLookColor(value3[key2], card);
-  const givenText = color2("text");
+  const reads = (color4, ratio) => color4 !== void 0 && contrastRatio2(color4, ground) >= ratio && contrastRatio2(color4, card) >= ratio;
+  const color3 = (key2) => parseLookColor(value3[key2], card);
+  const givenText = color3("text");
   const text = [givenText, DEFAULT_LOOK_TEXT[theme]].find((candidate) => reads(candidate, TEXT_CONTRAST)) ?? DEFAULT_LOOK_TEXT[theme];
   if (givenText !== void 0 && givenText !== text)
     warn(`${theme}.text ${String(value3.text)} is under 4.5:1 on the ground or the card; ${theme === "light" ? "black" : "white"} stands in.`);
-  const border = color2("border");
+  const border = color3("border");
   if (border !== void 0 && ground !== givenGround && Math.min(colorDistance(border, ground), colorDistance(border, card)) < MIN_BORDER_DISTANCE)
     warn(`${theme}.border ${String(value3.border)} is too close to the adjusted ground or the card; one is mixed from text and ground instead.`);
-  const muted = color2("muted");
+  const muted = color3("muted");
   if (muted !== void 0 && !reads(muted, UI_CONTRAST))
     warn(`${theme}.muted ${String(value3.muted)} is under 3:1 on the ground or the card; one is mixed from text and ground instead.`);
   for (const key2 of LOOK_STATUSES) {
-    const status = color2(key2);
+    const status = color3(key2);
     if (status !== void 0 && !reads(status, UI_CONTRAST))
       warn(`${theme}.${key2} ${String(value3[key2])} is under 3:1 on the ground or the card; the dashboard\u2019s own shows.`);
   }
@@ -11607,8 +11942,8 @@ function checkDataProject(documents, context = {}) {
   checkMeta(docs.get(DASH_META_PATH), report);
   const params = docs.get(DASH_PARAMS_PATH);
   if (params) checkParams(params, report);
-  const settings2 = docs.get(DASH_SETTINGS_PATH);
-  if (settings2) checkSettings(settings2, report);
+  const settings3 = docs.get(DASH_SETTINGS_PATH);
+  if (settings3) checkSettings(settings3, report);
   const look = docs.get(DASH_LOOK_PATH);
   if (look) checkLook(look, report);
   const pageFiles = /* @__PURE__ */ new Map();
@@ -11710,7 +12045,7 @@ var init_check2 = __esm({
     utf8Bytes3 = (text) => new TextEncoder().encode(text).length;
     hasClockTime = (at2) => /T\d{2}:\d{2}/.test(at2) && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(at2);
     SAVED_ROWS_PATH_HINT = "a collection such as data/team/notes, or one document such as data/team/notes/today";
-    inLuminanceBand = (color2, theme, band) => theme === "light" ? relativeLuminance(color2) >= band.light : relativeLuminance(color2) <= band.dark;
+    inLuminanceBand = (color3, theme, band) => theme === "light" ? relativeLuminance(color3) >= band.light : relativeLuminance(color3) <= band.dark;
     PAGE_STATUS = {
       checking: "The page is checking its output. Run check again in a few seconds.",
       still_loading: "A source is still loading. Check again after it responds.",
@@ -12701,8 +13036,8 @@ function normalizeTokens(input) {
     }
     return tokens;
   };
-  const color2 = raw.color;
-  const themeList = Array.isArray(color2?.themes) ? color2.themes : [];
+  const color3 = raw.color;
+  const themeList = Array.isArray(color3?.themes) ? color3.themes : [];
   for (const theme of themeList) {
     const id = cleanName(typeof theme === "string" ? theme : theme?.id)?.toLowerCase();
     if (!id || id === "prototype" || Object.hasOwn(Object.prototype, id) || out.themes.some((t) => t.id === id)) {
@@ -12718,7 +13053,7 @@ function normalizeTokens(input) {
   if (!out.themes.length) out.themes.push({ id: "light", name: "Light" });
   const themeIds = out.themes.map((theme) => theme.id);
   const firstTheme = themeIds[0];
-  out.colorNote = clamp(color2?.note, TOKEN_LIMITS.note);
+  out.colorNote = clamp(color3?.note, TOKEN_LIMITS.note);
   const readThemed = (family, name, value3, literal2) => {
     const perTheme = value3 && typeof value3 === "object" && !Array.isArray(value3) ? value3 : { [firstTheme]: value3 };
     const declared = {};
@@ -13657,8 +13992,8 @@ function tokensCard({ tokens }) {
     lines.push("## Colors", "");
     if (tokens.themes.length > 1) lines.push(`Themes: ${tokens.themes.map((t) => `\`${t.id}\` (${t.name})`).join(", ")}.`, "");
     lines.push(`| Token | ${tokens.themes.map((t) => t.name).join(" | ")} | Usage |`, `|---|${tokens.themes.map(() => "---|").join("")}---|`);
-    for (const color2 of tokens.colors) {
-      lines.push(`| \`--${color2.name}\` | ${tokens.themes.map((t) => `\`${cell(color2.declared[t.id] ?? color2.declared[tokens.themes[0].id] ?? "")}\``).join(" | ")} | ${cell(color2.usage ?? "")} |`);
+    for (const color3 of tokens.colors) {
+      lines.push(`| \`--${color3.name}\` | ${tokens.themes.map((t) => `\`${cell(color3.declared[t.id] ?? color3.declared[tokens.themes[0].id] ?? "")}\``).join(" | ")} | ${cell(color3.usage ?? "")} |`);
     }
     lines.push("");
   }
@@ -13883,17 +14218,17 @@ function checkDesignSystem(files, blobExists) {
       const index = normalizeSystemIndex(raw);
       namespace = index.namespace;
       if (!COMPONENT_NAME.test(index.namespace)) add("design-system.json", "error", `namespace "${index.namespace}" must be a JS identifier of at most 64 characters.`);
-      const object = (value3) => value3 !== null && typeof value3 === "object" && !Array.isArray(value3);
+      const object2 = (value3) => value3 !== null && typeof value3 === "object" && !Array.isArray(value3);
       const issue = (message) => add("design-system.json", "error", message);
-      if (object(fields2.content)) issue("Unpack the content envelope into project files before editing.");
+      if (object2(fields2.content)) issue("Unpack the content envelope into project files before editing.");
       if (fields2.title !== void 0 && typeof fields2.title !== "string") issue("title must be text.");
       if (fields2.namespace !== void 0 && (typeof fields2.namespace !== "string" || !fields2.namespace)) issue("namespace must be a JavaScript identifier.");
-      if (fields2.sections !== void 0 && (!object(fields2.sections) || Object.values(fields2.sections).some((title) => typeof title !== "string"))) issue("sections must map section names to titles.");
+      if (fields2.sections !== void 0 && (!object2(fields2.sections) || Object.values(fields2.sections).some((title) => typeof title !== "string"))) issue("sections must map section names to titles.");
       const docs = fields2.docs;
-      if (docs !== void 0 && (!object(docs) || docs.readme !== void 0 && typeof docs.readme !== "string" || docs.sections !== void 0 && (!Array.isArray(docs.sections) || docs.sections.some((path22) => typeof path22 !== "string")))) issue("docs needs an optional readme path and a list of section paths.");
+      if (docs !== void 0 && (!object2(docs) || docs.readme !== void 0 && typeof docs.readme !== "string" || docs.sections !== void 0 && (!Array.isArray(docs.sections) || docs.sections.some((path22) => typeof path22 !== "string")))) issue("docs needs an optional readme path and a list of section paths.");
       if (fields2.libraries !== void 0 && !Array.isArray(fields2.libraries)) issue("libraries must be a list.");
       for (const [i, lib] of (Array.isArray(fields2.libraries) ? fields2.libraries : []).entries()) {
-        if (!object(lib) || typeof lib.name !== "string" || typeof lib.version !== "string") issue(`libraries[${i}] needs a name and version.`);
+        if (!object2(lib) || typeof lib.name !== "string" || typeof lib.version !== "string") issue(`libraries[${i}] needs a name and version.`);
         else if (lib.file !== void 0) {
           if (typeof lib.file !== "string" || !lib.file.startsWith("components/lib/") || !files.has(lib.file)) issue(`libraries[${i}] must point to an existing file under components/lib/.`);
           if (lib.global !== void 0 && (typeof lib.global !== "string" || !COMPONENT_NAME.test(lib.global))) issue(`libraries[${i}].global must be a JavaScript identifier.`);
@@ -13901,12 +14236,12 @@ function checkDesignSystem(files, blobExists) {
       }
       const records = (value3, location2, prefix = "") => {
         if (value3 === void 0) return;
-        if (!object(value3)) {
+        if (!object2(value3)) {
           add("design-system.json", "error", `${location2} must be an object of upload records.`);
           return;
         }
         for (const [key2, record5] of Object.entries(value3)) {
-          if (!object(record5) || typeof record5.name !== "string" || !record5.name || pathProblem(prefix + record5.name) || !Number.isSafeInteger(record5.size) || Number(record5.size) < 0 || typeof record5.type !== "string" || !/^[\w!#$&^.+-]+\/[\w!#$&^.+-]+(?:;.*)?$/.test(record5.type)) {
+          if (!object2(record5) || typeof record5.name !== "string" || !record5.name || pathProblem(prefix + record5.name) || !Number.isSafeInteger(record5.size) || Number(record5.size) < 0 || typeof record5.type !== "string" || !/^[\w!#$&^.+-]+\/[\w!#$&^.+-]+(?:;.*)?$/.test(record5.type)) {
             add("design-system.json", "error", `${location2}.${key2} needs name, blob, size and type.`);
           } else if (!files.has(prefix + record5.name) && !isUploadId(record5.blob)) {
             issue(`${location2}.${key2} needs a 32-character hex upload id.`);
@@ -13919,9 +14254,9 @@ function checkDesignSystem(files, blobExists) {
       if (fields2.groups !== void 0 && (!Array.isArray(fields2.groups) || fields2.groups.some((key2) => typeof key2 !== "string"))) {
         add("design-system.json", "error", "groups must be a list of asset group keys.");
       }
-      if (fields2.assetGroups !== void 0 && !object(fields2.assetGroups)) add("design-system.json", "error", "assetGroups must be an object.");
-      for (const [key2, group3] of Object.entries(object(fields2.assetGroups) ? fields2.assetGroups : {})) {
-        if (!object(group3)) {
+      if (fields2.assetGroups !== void 0 && !object2(fields2.assetGroups)) add("design-system.json", "error", "assetGroups must be an object.");
+      for (const [key2, group3] of Object.entries(object2(fields2.assetGroups) ? fields2.assetGroups : {})) {
+        if (!object2(group3)) {
           add("design-system.json", "error", `assetGroups.${key2} must be an object.`);
           continue;
         }
@@ -15171,16 +15506,16 @@ function applyMark(marks, spec, on) {
     const asked = isRecord4(spec.attrs) ? spec.attrs.color : spec.color;
     next.highlight = highlightColorOf(asked) ?? String(asked);
   } else if (name === "textColor") {
-    const color2 = textColorOf(isRecord4(spec.attrs) ? spec.attrs.color : spec.color);
-    if (!color2) return marks;
-    next.textColor = color2;
+    const color3 = textColorOf(isRecord4(spec.attrs) ? spec.attrs.color : spec.color);
+    if (!color3) return marks;
+    next.textColor = color3;
   } else next[name] = true;
   return Object.keys(next).length ? next : void 0;
 }
 function unknownTextColor(spec) {
   if (!isRecord4(spec) || markNameOf(spec.type) !== "textColor") return void 0;
-  const color2 = isRecord4(spec.attrs) ? spec.attrs.color : spec.color;
-  return textColorOf(color2) ? void 0 : String(color2 ?? "");
+  const color3 = isRecord4(spec.attrs) ? spec.attrs.color : spec.color;
+  return textColorOf(color3) ? void 0 : String(color3 ?? "");
 }
 function marksOf(node, base) {
   let marks = base ? { ...base } : void 0;
@@ -15982,15 +16317,15 @@ var init_export_source = __esm({
 });
 
 // packages/docs-core/src/markdown.ts
-function parseMarkdown(markdown, ids, chips = {}, context = {}) {
+function parseMarkdown(markdown, ids, chips2 = {}, context = {}) {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n").map(expandTabs);
-  return new BlockParser(ids, chips, context, new FootnoteLabels(context.footnoteKeys)).blocks(lines.map((text) => ({ text, indent: indentOf(text) })));
+  return new BlockParser(ids, chips2, context, new FootnoteLabels(context.footnoteKeys)).blocks(lines.map((text) => ({ text, indent: indentOf(text) })));
 }
-function parseMarkdownInline(markdown, ids, chips = {}, context = {}) {
+function parseMarkdownInline(markdown, ids, chips2 = {}, context = {}) {
   const text = markdown.replace(/\r\n?/g, "\n").trim();
   if (/\n\s*\n/.test(text) || /^(#{1,6} |[-*+] |\d+[.)] |> |```|~~~|\|)/m.test(text))
     throw new MarkdownError("markdown_blocks", "this place takes inline text; to write blocks, target a block (side before/after) or the root");
-  return new InlineParser(ids, chips, context, new FootnoteLabels(context.footnoteKeys)).parse(text);
+  return new InlineParser(ids, chips2, context, new FootnoteLabels(context.footnoteKeys)).parse(text);
 }
 function dedent(lines) {
   const shared = Math.min(...lines.filter((line2) => line2.text.trim()).map((line2) => line2.indent));
@@ -16137,8 +16472,8 @@ function wrapMarks(text, marks, context) {
   out = out.trim();
   if (!out) return text;
   if (marks.underline) out = `<u>${out}</u>`;
-  const color2 = textColorOf(marks.textColor);
-  if (color2) out = `<span data-text-color="${color2}">${out}</span>`;
+  const color3 = textColorOf(marks.textColor);
+  if (color3) out = `<span data-text-color="${color3}">${out}</span>`;
   if (marks.highlight !== void 0) out = `==${out}==`;
   if (marks.strike) out = `~~${out}~~`;
   if (marks.italic) out = `*${out}*`;
@@ -16328,9 +16663,9 @@ var init_markdown = __esm({
       /** The lists made of toggles, so the next toggle joins the one just before it. */
       toggleLists = /* @__PURE__ */ new WeakSet();
       labels;
-      constructor(ids, chips, context, labels2) {
+      constructor(ids, chips2, context, labels2) {
         this.ids = ids;
-        this.chips = chips;
+        this.chips = chips2;
         this.context = context;
         this.labels = labels2;
       }
@@ -16651,9 +16986,9 @@ var init_markdown = __esm({
       context;
       out = [];
       labels;
-      constructor(ids, chips, context, labels2) {
+      constructor(ids, chips2, context, labels2) {
         this.ids = ids;
-        this.chips = chips;
+        this.chips = chips2;
         this.context = context;
         this.labels = labels2;
       }
@@ -16769,10 +17104,10 @@ var init_markdown = __esm({
               continue;
             }
             const span = /^<span\s+data-text-color=(["']?)([A-Za-z]+)\1\s*>([\s\S]*?)<\/span>/.exec(rest);
-            const color2 = span && textColorOf(span[2]);
-            if (span && color2) {
+            const color3 = span && textColorOf(span[2]);
+            if (span && color3) {
               flush();
-              this.run(span[3], { ...marks ?? {}, textColor: color2 });
+              this.run(span[3], { ...marks ?? {}, textColor: color3 });
               index += span[0].length;
               continue;
             }
@@ -18906,8 +19241,8 @@ var init_ops = __esm({
           return false;
         }
         if (accept) {
-          const settings2 = readSettingChanges(op);
-          if (settings2 && isAtom(word3)) word3.attrs = attrsWithSettings(word3.attrs, settings2);
+          const settings3 = readSettingChanges(op);
+          if (settings3 && isAtom(word3)) word3.attrs = attrsWithSettings(word3.attrs, settings3);
           else restyle(word3, marksWithChanges(word3.marks, readFormatChanges(op) ?? []));
         }
         return true;
@@ -19560,7 +19895,7 @@ function formatted(value3, format2) {
   }
   return (format2?.prefix ?? "") + words3 + (format2?.suffix ?? "");
 }
-function color(d, key2, tone2, fallback = INK) {
+function color2(d, key2, tone2, fallback = INK) {
   if (!tone2) return fallback;
   const n2 = number(d, tone2.column ?? key2);
   const [low = 0, high = low] = tone2.cutoffs ?? [];
@@ -19583,7 +19918,7 @@ function ordered(values, order2) {
   if (order2?.kind === "natural") return unique.sort(new Intl.Collator("en", { numeric: true }).compare);
   return unique;
 }
-function scale(values, axis, baseline) {
+function scale2(values, axis, baseline) {
   const log = axis.type === "log";
   if (!values.length) values = [axis.min ?? (log ? 1 : 0)];
   let min = Math.min(...values);
@@ -19606,7 +19941,7 @@ function scale(values, axis, baseline) {
 }
 function stat4(def, d) {
   const amount = number(d, def.column);
-  const result = [label(24, 52, formatted(amount, def.format), "start", 40, color(d, def.column, def.tone), location(d, def.column))];
+  const result = [label(24, 52, formatted(amount, def.format), "start", 40, color2(d, def.column, def.tone), location(d, def.column))];
   if (def.labels) result.push(label(24, 80, notes(d, def.labels), "start", 14, MUTED));
   const top = def.labels ? 111 : 83;
   for (const [i, delta] of (def.deltas ?? []).entries()) {
@@ -19619,7 +19954,7 @@ function stat4(def, d) {
         (change >= 0 && !n2.startsWith("+") ? "+" : "") + n2 + " " + notes(d, delta.labels),
         "start",
         16,
-        color(d, delta.column, delta.tone ?? {}),
+        color2(d, delta.column, delta.tone ?? {}),
         location(d, delta.column)
       )
     );
@@ -19678,7 +20013,7 @@ function table(def, data2) {
             fit(formatted(value(d, cell2.column), cell2.format), slot - 6),
             "end",
             13,
-            color(d, cell2.column, cell2.tone),
+            color2(d, cell2.column, cell2.tone),
             location(d, cell2.column)
           )
         )
@@ -19736,9 +20071,9 @@ function chart(def, get) {
     check(categories.length <= 32, "Use at most 32 series on one mark.");
     const styles = groupKeys(records, mark.hatch ?? mark.dash);
     check(styles.length <= 3, "Use at most three hatch or dash styles.");
-    const colors = categories.map(() => SERIES[series++ % SERIES.length]);
-    if (split2) categories.forEach((name, i) => legend(name, colors[i]));
-    else if (mark.title) legend(mark.title, colors[0], `mark-${index}`);
+    const colors2 = categories.map(() => SERIES[series++ % SERIES.length]);
+    if (split2) categories.forEach((name, i) => legend(name, colors2[i]));
+    else if (mark.title) legend(mark.title, colors2[0], `mark-${index}`);
     const start = bars;
     if (mark.type === "bar") bars += mark.group ? categories.length : 1;
     const col = Array.isArray(mark.y) ? mark.y[1] : mark.y;
@@ -19766,7 +20101,7 @@ function chart(def, get) {
         totals.set(id, p.y);
       }
     }
-    return { mark, points, col, axis, start, radius, colors, styles };
+    return { mark, points, col, axis, start, radius, colors: colors2, styles };
   });
   const ranges = (def.annotations ?? []).flatMap((item) => {
     const data2 = get(item.source);
@@ -19778,7 +20113,7 @@ function chart(def, get) {
       return { item, d, columns, values };
     });
   });
-  const xScale = band ? null : scale(
+  const xScale = band ? null : scale2(
     [...allRows.map((d) => xValue(d, x.column)), ...ranges.flatMap((r) => r.item.axis === "x" ? r.values : [])],
     { type: x.type === "log" ? "log" : "linear" },
     false
@@ -19799,7 +20134,7 @@ function chart(def, get) {
       const selected = prepared.filter((m) => m.axis === i);
       const samples = selected.flatMap((m) => m.points.filter((p) => !axis.free || p.panel === panel).flatMap((p) => [p.y, p.from ?? p.y, ...p.whisker ?? []]));
       if (!i) samples.push(...ranges.flatMap((r) => r.item.axis === "y" ? r.values : []));
-      return scale(
+      return scale2(
         samples,
         axis,
         selected.some((m) => m.mark.type === "bar" || m.mark.type === "area")
@@ -19855,13 +20190,13 @@ function chart(def, get) {
       if (item.labels)
         out.push(label(vertical ? a + 5 : right, vertical ? top + 15 : a - 6, notes(d, item.labels), vertical ? "start" : "end", 12, MUTED, attr));
     }
-    for (const { mark, points, col, axis, start, radius, colors, styles } of prepared) {
+    for (const { mark, points, col, axis, start, radius, colors: colors2, styles } of prepared) {
       const bar = span * 0.77 / Math.max(1, bars);
       let prev;
       for (const p of points) {
         if (p.panel !== panel) continue;
         const { d, group: group3, y, key: key2 } = p;
-        const fill2 = color(d, key2, mark.tone, colors[group3]);
+        const fill2 = color2(d, key2, mark.tone, colors2[group3]);
         const attr = location(d, key2) + attribute("aria-label", category(d, x.column) + ", " + key2 + " " + formatted(value(d, key2), ys[axis]?.format));
         let a = along(p.slot);
         let b = up(y, axis);
@@ -19914,7 +20249,7 @@ function chart(def, get) {
         }
         for (const [i, l] of (mark.labels ?? []).entries()) {
           const c = l.kind === "text" ? key2 : l.column;
-          const ink2 = l.kind === "column" ? color(d, c, l.tone) : INK;
+          const ink2 = l.kind === "column" ? color2(d, c, l.tone) : INK;
           const words3 = notes(d, [l], c === key2 ? ys[axis]?.format : void 0);
           out.push(
             label(
@@ -19971,7 +20306,7 @@ var init_visual_chart = __esm({
     textId = (id) => ` data-text-id="${id}"`;
     attribute = (name, value3) => ` ${name}="${escapeSvg(value3)}"`;
     label = (x, y, value3, anchor = "start", size3 = 13, fill2 = INK, attrs2 = "") => `<text x="${num2(x)}" y="${num2(y)}" text-anchor="${anchor}" font-size="${size3}" fill="${fill2}"${attrs2}>${escapeSvg(value3)}</text>`;
-    rect = (x, y, w, h, color2, attrs2 = "") => `<rect x="${num2(x)}" y="${num2(y)}" width="${num2(w)}" height="${num2(h)}" fill="${color2}"${attrs2}/>`;
+    rect = (x, y, w, h, color3, attrs2 = "") => `<rect x="${num2(x)}" y="${num2(y)}" width="${num2(w)}" height="${num2(h)}" fill="${color3}"${attrs2}/>`;
     line = (x, y, x2, y2, stroke, attrs2 = "") => `<line x1="${num2(x)}" y1="${num2(y)}" x2="${num2(x2)}" y2="${num2(y2)}" stroke="${stroke}"${attrs2}/>`;
     fit = (s, pixels) => {
       const chars = [...s];
@@ -24306,7 +24641,7 @@ function richTextOfMarkdown(markdown, lists = true) {
       else runs.push({ text, marks, link });
       text = "";
     };
-    const toggle = (mark) => {
+    const toggle2 = (mark) => {
       flush();
       if (on.has(mark)) on.delete(mark);
       else on.add(mark);
@@ -24317,13 +24652,13 @@ function richTextOfMarkdown(markdown, lists = true) {
         text += rest[1];
         i += 2;
       } else if (rest.startsWith("**")) {
-        toggle("bold");
+        toggle2("bold");
         i += 2;
       } else if (rest.startsWith("~~")) {
-        toggle("strikethrough");
+        toggle2("strikethrough");
         i += 2;
       } else if (rest[0] === "*") {
-        toggle("italic");
+        toggle2("italic");
         i += 1;
       } else if (/^<u>/i.test(rest)) {
         flush();
@@ -36230,15 +36565,15 @@ var require_acorn_jsx = __commonJS({
       }
       return acornJsx;
     }
-    function getQualifiedJSXName(object) {
-      if (!object)
-        return object;
-      if (object.type === "JSXIdentifier")
-        return object.name;
-      if (object.type === "JSXNamespacedName")
-        return object.namespace.name + ":" + object.name.name;
-      if (object.type === "JSXMemberExpression")
-        return getQualifiedJSXName(object.object) + "." + getQualifiedJSXName(object.property);
+    function getQualifiedJSXName(object2) {
+      if (!object2)
+        return object2;
+      if (object2.type === "JSXIdentifier")
+        return object2.name;
+      if (object2.type === "JSXNamespacedName")
+        return object2.namespace.name + ":" + object2.name.name;
+      if (object2.type === "JSXMemberExpression")
+        return getQualifiedJSXName(object2.object) + "." + getQualifiedJSXName(object2.property);
     }
     module.exports = function(options) {
       options = options || {};
@@ -39460,13 +39795,13 @@ function sheetSettingsEdit(edit, sheetOf) {
   }
   const names = Object.keys(given);
   if (names.length === 0) throw new AgentError("unreadableEdit", `settings names at least one of ${SETTING_NAMES}.`);
-  const settings2 = {};
+  const settings3 = {};
   for (const name of names) {
     const reader = Object.hasOwn(SETTING_READERS, name) ? SETTING_READERS[name] : void 0;
     if (!reader) throw new AgentError("unreadableEdit", `settings takes no "${name}": ${SETTING_NAMES}.`);
-    settings2[name] = reader(given[name], view2);
+    settings3[name] = reader(given[name], view2);
   }
-  return { kind: "setSheetSettings", sheetId: view2.sheetId, settings: settings2 };
+  return { kind: "setSheetSettings", sheetId: view2.sheetId, settings: settings3 };
 }
 var SETTING_READERS, SETTING_NAMES;
 var init_sheet_settings = __esm({
@@ -44581,10 +44916,10 @@ function functionArgs(body) {
   }
   return parts2;
 }
-function channel(part, scale2) {
+function channel(part, scale3) {
   if (part.endsWith("%")) {
     const n2 = part.slice(0, -1);
-    return NUMBER_RE.test(n2) ? Number(n2) / 100 * scale2 : null;
+    return NUMBER_RE.test(n2) ? Number(n2) / 100 * scale3 : null;
   }
   return NUMBER_RE.test(part) ? Number(part) : null;
 }
@@ -44668,12 +45003,12 @@ function toRgba(raw) {
   const [r, g, b] = hslToRgb(hueValue(args[0]), channel(args[1], 1), channel(args[2], 1));
   return { r, g, b, a };
 }
-function luminance(color2) {
+function luminance(color3) {
   const lin = (c) => {
     const s = c / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   };
-  return 0.2126 * lin(color2.r) + 0.7152 * lin(color2.g) + 0.0722 * lin(color2.b);
+  return 0.2126 * lin(color3.r) + 0.7152 * lin(color3.g) + 0.0722 * lin(color3.b);
 }
 function composite(top, under) {
   const a = top.a;
@@ -45007,7 +45342,7 @@ function parseBorder(raw, maxWidth = 16) {
   if (parts2.length === 1 && parts2[0].toLowerCase() === "none") return ok({ width: 0, style: "none", color: "#000000" });
   let width2;
   let style;
-  let color2;
+  let color3;
   let note;
   let warning;
   for (const part of parts2) {
@@ -45030,11 +45365,11 @@ function parseBorder(raw, maxWidth = 16) {
       continue;
     }
     const c = parseColorValue(part);
-    if (!c.ok || color2 !== void 0) return reject(`"${raw.trim()}" is not a border (width style color)`);
-    color2 = c.value;
+    if (!c.ok || color3 !== void 0) return reject(`"${raw.trim()}" is not a border (width style color)`);
+    color3 = c.value;
   }
   if (style === void 0) return reject(`border "${raw.trim()}" needs a style word (solid, dashed, dotted, double)`);
-  return ok({ width: width2 ?? 1, style, color: color2 ?? "#000000" }, { note, warning });
+  return ok({ width: width2 ?? 1, style, color: color3 ?? "#000000" }, { note, warning });
 }
 function formatBorder(border) {
   if (border.style === "none") return "none";
@@ -45079,8 +45414,8 @@ function parseGradient(raw) {
   if (args.length > LIMITS.gradientStops) return reject(`a gradient takes at most ${LIMITS.gradientStops} stops`);
   for (const arg of args) {
     const parts2 = splitTopLevel2(arg, "space");
-    const color2 = parseColor(parts2[0] ?? "");
-    if (color2 === null) return reject(`gradient stop "${arg}" needs a color first`);
+    const color3 = parseColor(parts2[0] ?? "");
+    if (color3 === null) return reject(`gradient stop "${arg}" needs a color first`);
     const positions = [];
     for (const part of parts2.slice(1)) {
       const pct = parsePercent(part);
@@ -45096,7 +45431,7 @@ function parseGradient(raw) {
       return reject(`gradient stop position "${part}" must be N%`);
     }
     if (positions.length > 2) return reject("a gradient stop takes at most two positions");
-    gradient.stops.push({ color: color2, positions });
+    gradient.stops.push({ color: color3, positions });
   }
   return ok(gradient);
 }
@@ -45166,7 +45501,7 @@ function parseShadows(raw, text = false) {
   for (const layer of layers) {
     const parts2 = splitTopLevel2(layer, "space");
     let inset = false;
-    let color2;
+    let color3;
     const lengths = [];
     for (const part of parts2) {
       if (part.toLowerCase() === "inset" && !text) {
@@ -45181,7 +45516,7 @@ function parseShadows(raw, text = false) {
       }
       const c = parseColorValue(part);
       if (!c.ok) return reject(`shadow "${layer}": ${c.reason}`);
-      color2 = c.value;
+      color3 = c.value;
     }
     if (lengths.length < 2 || lengths.length > (text ? 3 : 4)) return reject(`shadow "${layer}" takes x y${text ? " [blur]" : " [blur [spread]]"} color`);
     const clampTo = (n2, lo, hi) => {
@@ -45195,7 +45530,7 @@ function parseShadows(raw, text = false) {
       y: clampTo(lengths[1], -64, 64),
       blur: clampTo(lengths[2] ?? 0, 0, text ? 64 : 160),
       spread: text ? 0 : clampTo(lengths[3] ?? 0, -32, 32),
-      color: color2 ?? "rgba(0, 0, 0, 0.25)"
+      color: color3 ?? "rgba(0, 0, 0, 0.25)"
     });
   }
   return ok(shadows, { warning });
@@ -45686,20 +46021,20 @@ function parseTextDecoration(raw, ctx) {
   const words3 = splitTopLevel2(raw.trim().toLowerCase(), "space");
   let line2;
   let style;
-  let color2;
+  let color3;
   for (const word3 of words3) {
     if (["none", "underline", "line-through"].includes(word3) && !line2) line2 = word3;
     else if (["solid", "double", "dotted", "dashed", "wavy"].includes(word3) && !style) style = word3;
     else {
       const c = parseColorValue(word3);
-      if (!c.ok || color2) return fail2(`text-decoration:${raw.trim()} \u2014 use none | underline | line-through [style] [color]`);
-      color2 = c.value;
+      if (!c.ok || color3) return fail2(`text-decoration:${raw.trim()} \u2014 use none | underline | line-through [style] [color]`);
+      color3 = c.value;
     }
   }
   if (!line2) return fail2("text-decoration needs underline, line-through or none");
   if (ctx.element === "span" && line2 !== "underline") return fail2("a <span> takes text-decoration:underline only");
   if (ctx.element === "span") return done("text-decoration", "underline");
-  return done("text-decoration", [line2, line2 === "none" ? "" : style ?? "", line2 === "none" ? "" : color2 ?? ""].filter(Boolean).join(" "));
+  return done("text-decoration", [line2, line2 === "none" ? "" : style ?? "", line2 === "none" ? "" : color3 ?? ""].filter(Boolean).join(" "));
 }
 function parseTextStroke(raw) {
   const parts2 = splitTopLevel2(raw.trim(), "space");
@@ -45762,9 +46097,9 @@ function backgroundFor(raw, ctx) {
   const flatOnly = ctx.element === "cell" || ctx.element === "tr" || ctx.element === "shape" || ctx.element === "hr";
   if (flatOnly && (bg.gradient || bg.image)) {
     if (ctx.element === "tr" || ctx.element === "cell") return fail2(`${tagName(ctx)} takes a flat background color`);
-    const color2 = bg.color ?? bg.gradient?.stops[0]?.color;
-    if (!color2) return fail2("a flat color is needed here");
-    return done("background", color2, { warning: `${tagName(ctx)} takes a flat fill; the gradient became ${color2}` });
+    const color3 = bg.color ?? bg.gradient?.stops[0]?.color;
+    if (!color3) return fail2("a flat color is needed here");
+    return done("background", color3, { warning: `${tagName(ctx)} takes a flat fill; the gradient became ${color3}` });
   }
   if (bg.image && !isText3(ctx)) return fail2("url() backgrounds fill text only (background-clip:text); use an <img>");
   if (bg.image) {
@@ -45982,12 +46317,12 @@ function parseDeclaration(name, raw, ctx) {
       if (!(isDiv(ctx) || text || strokeOnly || ["img", "table", "icon"].includes(ctx.element))) return notHere();
       const b = parseBorder(value3, strokeOnly ? 32 : 16);
       if (b.ok && ctx.element === "connector") {
-        const { width: width2, style, color: color2 } = b.value;
+        const { width: width2, style, color: color3 } = b.value;
         const set = [
           ["border-width", px(width2)],
           ["border-style", style === "dotted" || style === "dashed" ? style : "solid"]
         ];
-        if (splitTopLevel2(value3, "space").some((part) => parseColorValue(part).ok)) set.push(["color", color2]);
+        if (splitTopLevel2(value3, "space").some((part) => parseColorValue(part).ok)) set.push(["color", color3]);
         return { ok: true, set, note: b.note, warning: b.warning };
       }
       return b.ok ? done(property2, formatBorder(b.value), { note: b.note, warning: b.warning }) : fail2(b.reason);
@@ -47466,8 +47801,8 @@ ${notes2}` : notes2;
       }
       markerColor(attrs2, list2, level) {
         const raw = attrs2.get("data-marker-color");
-        const color2 = raw && parseColor(raw);
-        if (color2) list2.markerColors = { ...list2.markerColors, [level]: color2 };
+        const color3 = raw && parseColor(raw);
+        if (color3) list2.markerColors = { ...list2.markerColors, [level]: color3 };
       }
       list(el, attrs2, place, inBox = false) {
         const pinned = this.rawPinned(attrs2);
@@ -47502,9 +47837,9 @@ ${notes2}` : notes2;
             this.warn(`${describe2(el)}: lists at level ${level + 1} disagree on styling. Using the default for that level.`, el);
             continue;
           }
-          const { tag, style, color: color2 } = JSON.parse([...seen][0]);
+          const { tag, style, color: color3 } = JSON.parse([...seen][0]);
           if (tag !== node.tag) node.levelTags = { ...node.levelTags, [level]: tag };
-          if (color2) node.markerColors = { ...node.markerColors, [level]: color2 };
+          if (color3) node.markerColors = { ...node.markerColors, [level]: color3 };
           if (Object.keys(style).length) node.levels = { ...node.levels, [level]: style };
         }
         const allRuns = node.items.flatMap((item) => item.runs);
@@ -47560,9 +47895,9 @@ ${notes2}` : notes2;
               else if (name !== "style" && name !== "data-marker-color") this.attribute(name, sub, `<${sub.tag}>`);
             }
             if (!looks.has(subLevel)) looks.set(subLevel, /* @__PURE__ */ new Set());
-            const color2 = parseColor(subAttrs.get("data-marker-color") ?? "") ?? void 0;
+            const color3 = parseColor(subAttrs.get("data-marker-color") ?? "") ?? void 0;
             const style = Object.fromEntries(Object.entries(look).sort(([a], [b]) => a.localeCompare(b)));
-            looks.get(subLevel).add(JSON.stringify({ tag: sub.tag, style, color: color2 }));
+            looks.get(subLevel).add(JSON.stringify({ tag: sub.tag, style, color: color3 }));
             this.listItems(sub, subLevel, node, looks, margins);
           }
         }
@@ -47782,10 +48117,10 @@ ${notes2}` : notes2;
       textLints(node, el, place, pinned) {
         if (!this.lintsOn) return;
         const size3 = readPx(node.style["font-size"]) ?? (node.tag === "p" ? place.fontSize : TEXT_DEFAULTS[node.tag].fontSize);
-        const color2 = rgba(node.style.color) ?? place.color;
+        const color3 = rgba(node.style.color) ?? place.color;
         const background = solidBackground(node.style) ?? place.background;
-        if (color2 && background && node.style["-webkit-text-fill-color"] !== "transparent") {
-          const ratio = contrastRatio3(color2, background);
+        if (color3 && background && node.style["-webkit-text-fill-color"] !== "transparent") {
+          const ratio = contrastRatio3(color3, background);
           const need = size3 >= 44 ? 3 : 4.5;
           if (ratio < need) this.lint(`${describe2(el)} text contrast is ${ratio.toFixed(1)}:1 (needs ${need}:1 at ${size3}px)`, el);
         }
@@ -49783,12 +50118,12 @@ section {
         });
       }
       markerColor(items) {
-        const colors = new Set(items.map((item) => {
+        const colors2 = new Set(items.map((item) => {
           const styles = winners(matchDeclarations(this.deck, item, void 0, "marker"));
-          const color2 = styles.get("color");
-          return color2 && this.resolve("color", color2, item);
+          const color3 = styles.get("color");
+          return color3 && this.resolve("color", color3, item);
         }));
-        if (colors.size === 1) return [...colors][0];
+        if (colors2.size === 1) return [...colors2][0];
       }
       /** The font and colour declarations every item of one list level gives itself alike. */
       sharedItemStyle(items) {
@@ -49951,7 +50286,7 @@ section {
         if (mark === "b" || mark === "i" || mark === "u") wrap.push(mark);
         let href;
         if (mark === "a") href = attributeValue(el, "href");
-        let color2;
+        let color3;
         let regular = false;
         const dropped = [];
         const words3 = tag === "span" && el.attrs.some((attr) => attr.name.toLowerCase() === "data-words");
@@ -49962,7 +50297,7 @@ section {
           if (resolved === void 0) continue;
           if (words3 && WORDS_LOOK_PROPERTIES.includes(name) && name !== "text-decoration-line") look.push(`${name}:${resolved}`);
           else if (words3 && (name === "text-decoration" || name === "text-decoration-line") && /line-through/.test(resolved)) look.push("text-decoration-line:line-through");
-          else if (name === "color") color2 = resolved;
+          else if (name === "color") color3 = resolved;
           else if (name === "font-weight") {
             const n2 = Math.round(Number(resolved) / 100) * 100;
             if (n2 >= 600) {
@@ -49993,7 +50328,7 @@ section {
           open5 += look.length ? `<span data-words style="${escapeAttribute(look.join(";"))}">` : "<span data-words>";
           close = "</span>" + close;
         }
-        const span = [color2 !== void 0 ? `color:${escapeAttribute(color2)}` : "", regular ? "font-weight:400" : ""].filter(Boolean);
+        const span = [color3 !== void 0 ? `color:${escapeAttribute(color3)}` : "", regular ? "font-weight:400" : ""].filter(Boolean);
         if (span.length) {
           open5 += `<span style="${span.join(";")}">`;
           close = "</span>" + close;
@@ -50391,7 +50726,7 @@ function normalizeTurnDegrees(degrees) {
   const wrapped2 = (Math.round(degrees) % 360 + 360) % 360;
   return wrapped2 > 180 ? wrapped2 - 360 : wrapped2;
 }
-var MAX_BOARD_ELEMENTS, MAX_TEXT_CHARS, MAX_LABEL_CHARS, MAX_STROKE_POINTS, MAX_RASTER_DATA_URL_CHARS, COORDINATE_LIMIT, MIN_ELEMENT_SIZE, MAX_ELEMENT_SIZE, DEFAULT_STICKER_SIZE, MAX_NOTE_TILT, MAX_ELEMENT_GROUPS, MAX_ARROW_BENDS, MAX_ARROW_JOG, MAX_ARROW_BOW, MAX_ARROW_WEIGHT, MAX_PEN_WIDTH, MAX_HIGHLIGHTER_WIDTH, STROKE_BRUSHES, MAX_HTML_CHARS, MAX_HTML_STATE_CHARS, MAX_TIMER_MS, DEFAULT_TIMER_MS, MAX_CLAIMS_WITH_AREA, MAX_CLAIM_IDS, MAX_BARE_CLAIMS, MAX_AUTHOR_ID_CHARS, MAX_LINK_HREF_CHARS, MAX_LINK_TITLE_CHARS, MAX_IMAGE_HREF_CHARS, MAX_PLACEHOLDER_CHARS, ELEMENT_ID_PATTERN, HEX_COLOR_PATTERN2, WORDS_PATTERN, NOTE_COLORS, INK_COLOR_NAMES, FILL_COLOR_ALIASES, INK_COLOR_ALIASES, HIGHLIGHTER_COLOR_ALIASES, FILL_COLOR_NAMES, TEXT_SIZES, TEXT_SIZE_STYLES, TEXT_SIZE_PIXEL_RANGE, TEXT_LINE_HEIGHT, TEXT_ALIGNMENTS, SHAPE_KINDS2, ARROW_SIDES, ARROW_HEAD_MODES, ARROW_HEAD_KINDS, LINK_KINDS, DRAWING_STYLES, DRAWING_STYLE_PATTERN, LINK_CARD_SIZE, PAGE_CARD_SIZE, ROTATABLE_ELEMENT_TYPES, FACE_STICKER_ART, DRAWING_STROKE_TOOLS, DRAWING_STROKE_STYLES, EMBED_BOARD_ACCESS, BOX_TYPES, ROTATABLE;
+var MAX_BOARD_ELEMENTS, MAX_TEXT_CHARS, MAX_LABEL_CHARS, MAX_STROKE_POINTS, MAX_RASTER_DATA_URL_CHARS, COORDINATE_LIMIT, MIN_ELEMENT_SIZE, MAX_ELEMENT_SIZE, DEFAULT_STICKER_SIZE, MAX_NOTE_TILT, MAX_ELEMENT_GROUPS, MAX_ARROW_BENDS, MAX_ARROW_JOG, MAX_ARROW_BOW, MAX_ARROW_WEIGHT, MAX_PEN_WIDTH, MAX_HIGHLIGHTER_WIDTH, STROKE_BRUSHES, MAX_HTML_CHARS, MAX_HTML_STATE_CHARS, MAX_TIMER_MS, DEFAULT_TIMER_MS, MAX_CLAIMS_WITH_AREA, MAX_CLAIM_IDS, MAX_BARE_CLAIMS, MAX_AUTHOR_ID_CHARS, MAX_LINK_HREF_CHARS, MAX_LINK_TITLE_CHARS, MAX_IMAGE_HREF_CHARS, MAX_PLACEHOLDER_CHARS, ELEMENT_ID_PATTERN, HEX_COLOR_PATTERN3, WORDS_PATTERN, NOTE_COLORS, INK_COLOR_NAMES, FILL_COLOR_ALIASES, INK_COLOR_ALIASES, HIGHLIGHTER_COLOR_ALIASES, FILL_COLOR_NAMES, TEXT_SIZES, TEXT_SIZE_STYLES, TEXT_SIZE_PIXEL_RANGE, TEXT_LINE_HEIGHT, TEXT_ALIGNMENTS, SHAPE_KINDS2, ARROW_SIDES, ARROW_HEAD_MODES, ARROW_HEAD_KINDS, LINK_KINDS, DRAWING_STYLES, DRAWING_STYLE_PATTERN, LINK_CARD_SIZE, PAGE_CARD_SIZE, ROTATABLE_ELEMENT_TYPES, FACE_STICKER_ART, DRAWING_STROKE_TOOLS, DRAWING_STROKE_STYLES, EMBED_BOARD_ACCESS, BOX_TYPES, ROTATABLE;
 var init_schema = __esm({
   "packages/whiteboard-core/src/schema.ts"() {
     "use strict";
@@ -50426,7 +50761,7 @@ var init_schema = __esm({
     MAX_IMAGE_HREF_CHARS = 2048;
     MAX_PLACEHOLDER_CHARS = 200;
     ELEMENT_ID_PATTERN = /^(?!\.{1,40}$)[A-Za-z0-9_.~:@+-]{1,40}$/;
-    HEX_COLOR_PATTERN2 = /^#[0-9a-f]{6}$/i;
+    HEX_COLOR_PATTERN3 = /^#[0-9a-f]{6}$/i;
     WORDS_PATTERN = /^[0-9a-f]{8}$/;
     NOTE_COLORS = ["yellow", "peach", "pink", "green", "blue", "purple", "white"];
     INK_COLOR_NAMES = ["ink", "terracotta", "blue", "green", "purple"];
@@ -51227,7 +51562,7 @@ function tableCellGrid(table2) {
 function tableTintColor(value3) {
   if (typeof value3 !== "string") return void 0;
   if (NOTE_COLORS.includes(value3)) return value3;
-  if (HEX_COLOR_PATTERN2.test(value3)) return value3.toLowerCase();
+  if (HEX_COLOR_PATTERN3.test(value3)) return value3.toLowerCase();
   const name = value3 === "grey" ? "gray" : value3;
   return Object.hasOwn(FILL_COLOR_ALIASES, name) ? FILL_COLOR_ALIASES[name] : void 0;
 }
@@ -51276,8 +51611,8 @@ function longestColumnPiece(table2, columnId, separator) {
   return longest;
 }
 function suggestedColumnWidth(table2, columnId) {
-  const scale2 = tableFontSize(table2) / TEXT_SIZE_STYLES.body.px;
-  return clampColumnWidth((COLUMN_WIDTH_GUIDE.perLetter * longestColumnPiece(table2, columnId, /\s+/) + COLUMN_WIDTH_GUIDE.pad) * scale2);
+  const scale3 = tableFontSize(table2) / TEXT_SIZE_STYLES.body.px;
+  return clampColumnWidth((COLUMN_WIDTH_GUIDE.perLetter * longestColumnPiece(table2, columnId, /\s+/) + COLUMN_WIDTH_GUIDE.pad) * scale3);
 }
 function columnWordFitWidth(table2, columnId) {
   const fontSize = tableFontSize(table2);
@@ -51375,8 +51710,8 @@ function tableRowRecord(at2, cells) {
 }
 function tintColorMap(raw, keep) {
   const entries = (isRecord10(raw) ? Object.entries(raw) : []).flatMap(([key2, value3]) => {
-    const color2 = tableTintColor(value3);
-    return color2 !== void 0 && keep(key2) ? [[key2, color2]] : [];
+    const color3 = tableTintColor(value3);
+    return color3 !== void 0 && keep(key2) ? [[key2, color3]] : [];
   });
   return entries.length > 0 ? sortedEntriesObject(entries) : void 0;
 }
@@ -51840,9 +52175,9 @@ var init_pen = __esm({
         this.ink.grey.push(`${rectOpen(x, y, w, h, radius)}/>`);
       }
       /** A fill in a board color. */
-      colorFill(color2, x, y, w, h, radius) {
+      colorFill(color3, x, y, w, h, radius) {
         this.cover(x, y, x + w, y + h);
-        this.ink.colored.push(`${rectOpen(x, y, w, h, radius)} fill="${color2}"/>`);
+        this.ink.colored.push(`${rectOpen(x, y, w, h, radius)} fill="${color3}"/>`);
       }
       /** A faint tint behind words (half as faint on a pale fill). */
       tint(x, y, w, h, radius, pale) {
@@ -52568,14 +52903,14 @@ function closed_ink_loop_path(pts) {
     wasm3.__wbindgen_free(deferred2_0, deferred2_1, 1);
   }
 }
-function container_title_band_height_at(scale2, z) {
-  const ret = wasm3.container_title_band_height_at(scale2, z);
+function container_title_band_height_at(scale3, z) {
+  const ret = wasm3.container_title_band_height_at(scale3, z);
   return ret;
 }
-function container_title_bounds(section, text_length, measured2, scale2, z, has_measured) {
+function container_title_bounds(section, text_length, measured2, scale3, z, has_measured) {
   const ptr0 = passArrayF64ToWasm0(section, wasm3.__wbindgen_malloc);
   const len0 = WASM_VECTOR_LEN3;
-  const ret = wasm3.container_title_bounds(ptr0, len0, text_length, measured2, scale2, z, has_measured);
+  const ret = wasm3.container_title_bounds(ptr0, len0, text_length, measured2, scale3, z, has_measured);
   var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
   wasm3.__wbindgen_free(ret[0], ret[1] * 8, 8);
   return v2;
@@ -52588,10 +52923,10 @@ function container_title_scale_for_zoom(z, max_scale) {
   const ret = wasm3.container_title_scale_for_zoom(z, max_scale);
   return ret;
 }
-function container_title_text_bounds(section, measured2, scale2, z) {
+function container_title_text_bounds(section, measured2, scale3, z) {
   const ptr0 = passArrayF64ToWasm0(section, wasm3.__wbindgen_malloc);
   const len0 = WASM_VECTOR_LEN3;
-  const ret = wasm3.container_title_text_bounds(ptr0, len0, measured2, scale2, z);
+  const ret = wasm3.container_title_text_bounds(ptr0, len0, measured2, scale3, z);
   var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
   wasm3.__wbindgen_free(ret[0], ret[1] * 8, 8);
   return v2;
@@ -52619,10 +52954,10 @@ function distance_to_segment_sq(px2, py, x1, y1, x2, y2) {
   const ret = wasm3.distance_to_segment_sq(px2, py, x1, y1, x2, y2);
   return ret;
 }
-function draft_paint(layout, settings2, coverage, pigment, red, green, blue, alpha, rest, pale, rim) {
+function draft_paint(layout, settings3, coverage, pigment, red, green, blue, alpha, rest, pale, rim) {
   const ptr0 = passArray32ToWasm0(layout, wasm3.__wbindgen_malloc);
   const len0 = WASM_VECTOR_LEN3;
-  const ptr1 = passArrayF32ToWasm0(settings2, wasm3.__wbindgen_malloc);
+  const ptr1 = passArrayF32ToWasm0(settings3, wasm3.__wbindgen_malloc);
   const len1 = WASM_VECTOR_LEN3;
   const ptr2 = passArrayF32ToWasm0(coverage, wasm3.__wbindgen_malloc);
   const len2 = WASM_VECTOR_LEN3;
@@ -52896,12 +53231,12 @@ function outline_crosses_box(kind, shape, b) {
   const ret = wasm3.outline_crosses_box(kind, ptr0, len0, ptr1, len1);
   return ret !== 0;
 }
-function paint_nib(path22, patch, settings2) {
+function paint_nib(path22, patch, settings3) {
   const ptr0 = passArrayF64ToWasm0(path22, wasm3.__wbindgen_malloc);
   const len0 = WASM_VECTOR_LEN3;
   const ptr1 = passArrayF64ToWasm0(patch, wasm3.__wbindgen_malloc);
   const len1 = WASM_VECTOR_LEN3;
-  const ptr2 = passArrayF64ToWasm0(settings2, wasm3.__wbindgen_malloc);
+  const ptr2 = passArrayF64ToWasm0(settings3, wasm3.__wbindgen_malloc);
   const len2 = WASM_VECTOR_LEN3;
   const ret = wasm3.paint_nib(ptr0, len0, ptr1, len1, ptr2, len2);
   var v4 = getArrayU8FromWasm02(ret[0], ret[1]).slice();
@@ -53269,8 +53604,8 @@ function watercolor_wash(args, start, samples) {
   wasm3.__wbindgen_free(ret[0], ret[1] * 8, 8);
   return v3;
 }
-function wb_figure_joints(settings2) {
-  const ptr0 = passArrayF64ToWasm0(settings2, wasm3.__wbindgen_malloc);
+function wb_figure_joints(settings3) {
+  const ptr0 = passArrayF64ToWasm0(settings3, wasm3.__wbindgen_malloc);
   const len0 = WASM_VECTOR_LEN3;
   const ret = wasm3.wb_figure_joints(ptr0, len0);
   var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
@@ -53600,12 +53935,12 @@ var init_open_artifacts_wb_geom = __esm({
        * @param {number} most
        * @returns {Uint32Array}
        */
-      plan(points, factors, settings2, seed, x, y, width2, height2, most) {
+      plan(points, factors, settings3, seed, x, y, width2, height2, most) {
         const ptr0 = passArrayF64ToWasm0(points, wasm3.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN3;
         const ptr1 = passArrayF64ToWasm0(factors, wasm3.__wbindgen_malloc);
         const len1 = WASM_VECTOR_LEN3;
-        const ptr2 = passArrayF64ToWasm0(settings2, wasm3.__wbindgen_malloc);
+        const ptr2 = passArrayF64ToWasm0(settings3, wasm3.__wbindgen_malloc);
         const len2 = WASM_VECTOR_LEN3;
         const ret = wasm3.brushraster_plan(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, seed, x, y, width2, height2, most);
         var v4 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
@@ -54785,8 +55120,8 @@ function cssFraction(value3) {
   const amount = plainNumber(value3.slice(0, -1), 27);
   return amount === void 0 ? void 0 : Math.min(1, amount / 100);
 }
-function darkestChannel(color2) {
-  const hex = /^#([0-9a-f]{3,8})$/.exec(color2)?.[1];
+function darkestChannel(color3) {
+  const hex = /^#([0-9a-f]{3,8})$/.exec(color3)?.[1];
   if (hex === void 0) return Infinity;
   const pairs = hex.length < 6 ? [...hex.slice(0, 3)].map((digit) => digit + digit) : [hex.slice(0, 2), hex.slice(2, 4), hex.slice(4, 6)];
   return Math.min(...pairs.map((pair2) => parseInt(pair2, 16)));
@@ -54812,8 +55147,8 @@ function boardColorOf(node) {
   const family = COLOR_FAMILIES.find(([, words3]) => words3.includes(head));
   return family === void 0 ? void 0 : BLOCK_COLORS[family[0]];
 }
-function isDark(color2) {
-  return color2 === "black" || /-([5-9]00|950)(\/\d+)?$/.test(color2) || darkestChannel(color2) < 160;
+function isDark(color3) {
+  return color3 === "black" || /-([5-9]00|950)(\/\d+)?$/.test(color3) || darkestChannel(color3) < 160;
 }
 function hasDarkFill(node) {
   return hasRealFill(node) && isDark(node.css.get("background") ?? "");
@@ -55615,9 +55950,9 @@ var init_layout = __esm({
       }
       /** Paints the fill behind a box: its board color, or a faint tint when it has words on grey. */
       fillBehind(node, x, y, width2, height2, radius) {
-        const color2 = boardColorOf(node);
-        if (color2 !== void 0 && width2 > 0 && height2 > 0) {
-          this.pen.colorFill(color2, x, y, width2, height2, radius);
+        const color3 = boardColorOf(node);
+        if (color3 !== void 0 && width2 > 0 && height2 > 0) {
+          this.pen.colorFill(color3, x, y, width2, height2, radius);
           return;
         }
         const pale = nodeFill(node) === "pale";
@@ -55809,13 +56144,13 @@ var init_layout = __esm({
           const tall = Math.max(8, cssPixels(node.css.get("height")) ?? 10);
           const radius = radiusOf(node, SCREEN_SKETCH_LIMITS.maxHeight);
           const inner = node.kids[0];
-          const color2 = typeof inner === "object" ? boardColorOf(inner) : void 0;
+          const color3 = typeof inner === "object" ? boardColorOf(inner) : void 0;
           return leaf(
             tall,
             (x, y, width2) => {
               if (progress > 0) {
-                if (color2 === void 0) this.pen.greyFill(x, y, width2 * progress, tall, radius);
-                else this.pen.colorFill(color2, x, y, width2 * progress, tall, radius);
+                if (color3 === void 0) this.pen.greyFill(x, y, width2 * progress, tall, radius);
+                else this.pen.colorFill(color3, x, y, width2 * progress, tall, radius);
               }
               this.pen.box(x, y, width2, tall, radius);
             },
@@ -55825,13 +56160,13 @@ var init_layout = __esm({
         }
         if (isSwatch(node)) {
           const tall = cssPixels(node.css.get("height"));
-          const color2 = boardColorOf(node);
+          const color3 = boardColorOf(node);
           return leaf(
             tall ?? 20,
             (x, y, width2, height2) => {
               const own = Math.min(height2, tall ?? height2);
-              if (color2 === void 0) this.pen.greyFill(x, y, width2, own, radiusOf(node, 0));
-              else this.pen.colorFill(color2, x, y, width2, own, radiusOf(node, 0));
+              if (color3 === void 0) this.pen.greyFill(x, y, width2, own, radiusOf(node, 0));
+              else this.pen.colorFill(color3, x, y, width2, own, radiusOf(node, 0));
             },
             void 0,
             cssPixels(node.css.get("width")) ?? 40
@@ -55992,12 +56327,12 @@ var init_layout = __esm({
         const plain2 = this.elementBlock(node);
         if (node.tag === "aside") this.asideDepth -= 1;
         if (plain2 === void 0) return void 0;
-        const color2 = boardColorOf(node);
-        const inner = color2 !== void 0 && (isBox2(node) || isButtonLike(node)) ? {
+        const color3 = boardColorOf(node);
+        const inner = color3 !== void 0 && (isBox2(node) || isButtonLike(node)) ? {
           ...plain2,
           paint: (x, y, width2, height2) => {
             const before = this.pen.paper;
-            this.pen.paper = color2;
+            this.pen.paper = color3;
             plain2.paint(x, y, width2, height2);
             this.pen.paper = before;
           }
@@ -57300,17 +57635,17 @@ function normalizeDrawingStroke(input) {
   if (!isPlainObject3(input)) return void 0;
   const tool = DRAWING_STROKE_TOOLS.find((each) => each === input.tool);
   const style = DRAWING_STROKE_STYLES.find((each) => each === input.style);
-  const { size: size3, unit, zoom, seed, color: color2, points } = input;
+  const { size: size3, unit, zoom, seed, color: color3, points } = input;
   if (tool === void 0 || style === void 0 || size3 !== 0 && size3 !== 1 && size3 !== 2) return void 0;
   if (!within2(unit, 1e-3, 400) || !within2(zoom, 0.02, 64) || !within2(seed, 0, 2 ** 31) || !Number.isInteger(seed)) return void 0;
-  if (typeof color2 !== "string" || color2 !== "ink" && !HEX_COLOR_PATTERN2.test(color2)) return void 0;
+  if (typeof color3 !== "string" || color3 !== "ink" && !HEX_COLOR_PATTERN3.test(color3)) return void 0;
   if (typeof points !== "string" || points.length > DRAWING_EDIT_LIMITS.chars || replaySampleExtent(points) === void 0) return void 0;
   const { behind, joins, layer } = input;
   return {
     tool,
     style,
     size: size3,
-    color: color2,
+    color: color3,
     unit,
     zoom,
     seed,
@@ -57340,7 +57675,7 @@ function normalizeRecolored(input) {
 }
 function isRefillRecord(value3) {
   const { before, now: now2 } = refillParts(value3);
-  return value3.includes(" ") && (before === "" || isWrittenFill(before)) && (now2.toLowerCase() === "currentcolor" || HEX_COLOR_PATTERN2.test(now2));
+  return value3.includes(" ") && (before === "" || isWrittenFill(before)) && (now2.toLowerCase() === "currentcolor" || HEX_COLOR_PATTERN3.test(now2));
 }
 function refillParts(value3) {
   const split2 = value3.lastIndexOf(" ");
@@ -57962,11 +58297,11 @@ function clampFiniteNumber(value3, min, max) {
 function parseEnumValue2(input, options, fallback) {
   return typeof input === "string" && options.includes(input) ? input : fallback;
 }
-function normalizePaletteColor(color2, palette, fallback, aliases = palette === NOTE_COLORS ? FILL_COLOR_ALIASES : INK_COLOR_ALIASES) {
-  if (typeof color2 !== "string") return fallback;
-  if (palette.includes(color2)) return color2;
-  if (HEX_COLOR_PATTERN2.test(color2)) return color2.toLowerCase();
-  const name = color2 === "grey" ? "gray" : color2;
+function normalizePaletteColor(color3, palette, fallback, aliases = palette === NOTE_COLORS ? FILL_COLOR_ALIASES : INK_COLOR_ALIASES) {
+  if (typeof color3 !== "string") return fallback;
+  if (palette.includes(color3)) return color3;
+  if (HEX_COLOR_PATTERN3.test(color3)) return color3.toLowerCase();
+  const name = color3 === "grey" ? "gray" : color3;
   return Object.hasOwn(aliases, name) ? aliases[name] : fallback;
 }
 function normalizeArrowSide(input) {
@@ -58493,8 +58828,8 @@ function drawMinutes(story, left, top, room) {
             append({ type: "shape", ...here, w: bar, h: 14, text: "", kind: "rect", color: hue, by: "agent" });
             append({ type: "text", ...here, id: idOf("label", id), y: current3 + 18, wrap: w, size: "body", text, color: "ink", by: "agent" });
           } else {
-            const color2 = item.mark === "+" ? "green" : item.mark === "?" ? "yellow" : item.mark === "-" ? "pink" : hue;
-            const card = { ...here, w, h, color: color2, text, by: "agent" };
+            const color3 = item.mark === "+" ? "green" : item.mark === "?" ? "yellow" : item.mark === "-" ? "pink" : hue;
+            const card = { ...here, w, h, color: color3, text, by: "agent" };
             if (mode === "cards") append({ ...card, type: "note", tilt: 0 });
             else append({ ...card, type: "shape", kind: "rect" });
             visible.set(item.id, id);
@@ -58755,8 +59090,8 @@ function composeBoard(documents) {
   }
   const timer = documents.get(BOARD_TIMER_PATH);
   const snap = documents.get(BOARD_GRID_PATH)?.snap;
-  const colors = documents.get(BOARD_INKS_PATH)?.colors;
-  const inks = typeof colors === "object" && colors !== null ? Object.entries(colors).flatMap(([hex, at2]) => INK_HEX_KEY_PATTERN.test(hex) ? [{ color: `#${hex}`, at: at2 }] : []) : void 0;
+  const colors2 = documents.get(BOARD_INKS_PATH)?.colors;
+  const inks = typeof colors2 === "object" && colors2 !== null ? Object.entries(colors2).flatMap(([hex, at2]) => INK_HEX_KEY_PATTERN.test(hex) ? [{ color: `#${hex}`, at: at2 }] : []) : void 0;
   const pages = pagesFromRecord(documents.get(BOARD_PAGES_PATH));
   const claimed = [...documents].flatMap(
     ([path22, value3]) => path22.startsWith(BOARD_CLAIM_PREFIX) ? [{ ...value3, key: path22.slice(BOARD_CLAIM_PREFIX.length) }] : []
@@ -59448,9 +59783,9 @@ var init_raster = __esm({
 });
 
 // packages/whiteboard-core/src/look-paint/colour.ts
-function paintRgb(color2) {
-  if (color2 === LOOK_INK) return void 0;
-  const channel2 = (at2) => parseInt(color2.slice(at2, at2 + 2), 16) / 255;
+function paintRgb(color3) {
+  if (color3 === LOOK_INK) return void 0;
+  const channel2 = (at2) => parseInt(color3.slice(at2, at2 + 2), 16) / 255;
   return [channel2(1), channel2(3), channel2(5)];
 }
 var init_colour = __esm({
@@ -60029,8 +60364,8 @@ function tableTintFindings(fills, heat, table2) {
   const headRowId = table2.head ? tableRowIds(table2)[0] : void 0;
   const shaded = { cols: 0, rows: 0 };
   for (const axis of ["cols", "rows"]) {
-    const colors = heatMaps[axis];
-    for (const [id, value3] of isPlainObject4(colors) ? Object.entries(colors) : []) {
+    const colors2 = heatMaps[axis];
+    for (const [id, value3] of isPlainObject4(colors2) ? Object.entries(colors2) : []) {
       if (axis === "rows" && id === headRowId) findings.push(["warning", `"heat" rows ${id} is the header row, which is never shaded: the board ignores it.`]);
       else look(`"heat" ${axis} ${id}`, value3, Object.hasOwn(table2[axis], id));
       if (value3 !== "") shaded[axis] += 1;
@@ -60250,12 +60585,12 @@ function checkBoardDocuments(documents, options = {}) {
   if (pagesDocument !== void 0) for (const [level, message] of pagesFindings(pagesDocument)) add(BOARD_PAGES_PATH, level, message);
   const grid = documents.get(BOARD_GRID_PATH);
   if (grid !== void 0 && "snap" in grid && typeof grid.snap !== "boolean") add(BOARD_GRID_PATH, "warning", '"snap" must be true or false: the board ignores it.');
-  const colors = documents.get(BOARD_INKS_PATH)?.colors;
-  if (colors !== void 0) {
-    if (typeof colors !== "object" || colors === null || Array.isArray(colors)) {
+  const colors2 = documents.get(BOARD_INKS_PATH)?.colors;
+  if (colors2 !== void 0) {
+    if (typeof colors2 !== "object" || colors2 === null || Array.isArray(colors2)) {
       add(BOARD_INKS_PATH, "warning", '"colors" must map "rrggbb" hex keys to times: the board ignores it.');
     } else {
-      for (const [key2, at2] of Object.entries(colors)) {
+      for (const [key2, at2] of Object.entries(colors2)) {
         if (!INK_KEY_PATTERN.test(key2) || typeof at2 !== "number" || !Number.isFinite(at2)) {
           add(BOARD_INKS_PATH, "warning", `The ink ${JSON.stringify(key2)} is not a lower-case "rrggbb" key with a time: it is skipped.`);
         }
@@ -60424,7 +60759,7 @@ function scaffoldWhiteboard(title) {
   };
 }
 function whiteboardDocumentProblem(path22, next, previous) {
-  if (settings.has(path22) || /^(?:comments|data|looks|paint)\//.test(path22)) return "This record belongs to the editor. Leave it unchanged.";
+  if (settings2.has(path22) || /^(?:comments|data|looks|paint)\//.test(path22)) return "This record belongs to the editor. Leave it unchanged.";
   if (path22 === BOARD_META_PATH) {
     const old = record3(previous) ? previous.pinnedStyle : void 0;
     const pin = record3(next) ? next.pinnedStyle : void 0;
@@ -60471,14 +60806,14 @@ function checkWhiteboard(files, blobExists) {
   }
   return findings;
 }
-var MAX_VIEW_CONTEXT_BYTES2, WHITEBOARD_MARKER, settings, record3, fileOf;
+var MAX_VIEW_CONTEXT_BYTES2, WHITEBOARD_MARKER, settings2, record3, fileOf;
 var init_whiteboard = __esm({
   "packages/type-server/src/whiteboard.ts"() {
     "use strict";
     init_src15();
     MAX_VIEW_CONTEXT_BYTES2 = 32 * 1024;
     WHITEBOARD_MARKER = `${BOARD_META_PATH}.json`;
-    settings = /* @__PURE__ */ new Set(["board/layout", BOARD_GRID_PATH, BOARD_TIMER_PATH, BOARD_STYLE_PATH, BOARD_INKS_PATH]);
+    settings2 = /* @__PURE__ */ new Set(["board/layout", BOARD_GRID_PATH, BOARD_TIMER_PATH, BOARD_STYLE_PATH, BOARD_INKS_PATH]);
     record3 = (value3) => !!value3 && typeof value3 === "object" && !Array.isArray(value3);
     fileOf = (path22) => path22.endsWith("/") ? `db/${path22}` : `db/${path22}.json`;
   }
@@ -63925,8 +64260,8 @@ function enumDef(value3) {
       const optionName = isRecord13(option) ? option.name : option;
       if (typeof optionName !== "string" || !optionName.trim()) throw new CallRefusal("bad_enum", `option ${index} has no name`, {}, 400);
       const order2 = isRecord13(option) && typeof option.order === "number" && Number.isFinite(option.order) ? option.order : index;
-      const color2 = isRecord13(option) && typeof option.color === "string" && option.color && option.color.length <= 24 ? option.color : void 0;
-      return { name: optionName.trim().slice(0, 120), order: order2, ...isRecord13(option) && option.disabled === true ? { disabled: true } : {}, ...color2 ? { color: color2 } : {} };
+      const color3 = isRecord13(option) && typeof option.color === "string" && option.color && option.color.length <= 24 ? option.color : void 0;
+      return { name: optionName.trim().slice(0, 120), order: order2, ...isRecord13(option) && option.disabled === true ? { disabled: true } : {}, ...color3 ? { color: color3 } : {} };
     })
   };
 }
@@ -64007,7 +64342,7 @@ function rebirth(store, call, user) {
   outcome.changes = { ...outcome.changes, project: true };
   return outcome;
 }
-function fillBirth(store, { name, markdown, chips, members }, user) {
+function fillBirth(store, { name, markdown, chips: chips2, members }, user) {
   const root = store.root;
   const tabId = store.tabIds()[0];
   const runner = new Runner(store, user, store.cliSession());
@@ -64023,7 +64358,7 @@ function fillBirth(store, { name, markdown, chips, members }, user) {
     let written;
     try {
       const placeholder = store.doc(tabId).blocks[0].id;
-      const source2 = { as: "markdown", blocks: runner.resolve(chips), from: { kind: "inline", content: markdown.trim() ? markdown : "" } };
+      const source2 = { as: "markdown", blocks: runner.resolve(chips2), from: { kind: "inline", content: markdown.trim() ? markdown : "" } };
       written = markdown.trim() ? runner.write(tabId, [{ op: "replace", target: { kind: "blocks", ids: [placeholder] }, force: true, with: source2 }], void 0) : { rev: store.doc(tabId).rev, xml: "<doc op='0'/>" };
       store.commit();
     } catch (error) {
@@ -64218,15 +64553,15 @@ ${blocks.map((block) => blockXml(block, { hashes: true, form: "agent" })).join("
         const { $lid: _alias, ...rest } = raw;
         const member = this.resolve(rest);
         const ref2 = isRecord13(member.ref) ? member.ref : null;
-        const object = String(ref2?.object ?? member.object ?? "");
+        const object2 = String(ref2?.object ?? member.object ?? "");
         const id = ref2 && isId2(ref2.id) ? ref2.id : "";
         const payload = isRecord13(member.payload) ? member.payload : {};
         const verb = String(member.verb ?? "");
         const lock = this.store.manifest.locked;
-        if (lock && verb !== "read" && !(verb === "update" && object === "project" && isLockPatch(payload)))
+        if (lock && verb !== "read" && !(verb === "update" && object2 === "project" && isLockPatch(payload)))
           throw new CallRefusal("locked", LOCKED_WORDS, { lockedBy: lock.by, lockedAt: lock.at, ...lock.note ? { note: lock.note } : {} });
         let ack;
-        switch (`${verb} ${object}`) {
+        switch (`${verb} ${object2}`) {
           case "read project":
             ack = { value: payload.kind === "deleted" ? payload.id === void 0 ? { deleted: this.store.deletedTabs() } : this.deletedTab(payload.id) : this.projectValue() };
             break;
@@ -64280,8 +64615,8 @@ ${blocks.map((block) => blockXml(block, { hashes: true, form: "agent" })).join("
             if (this.store.tabOfNode(id)) throw new CallRefusal("tab_body", "this is the body a tab shows; delete the tab (its file) instead");
             throw new CallRefusal("absent", `no node ${id}`, {}, 404);
           default:
-            if (object === "utterance") throw new CallRefusal("not_here", "comments are not doc calls: use the comments commands (they keep the artifact's comments.json)", {}, 400);
-            throw new CallRefusal("unsupported", `${verb || "(no verb)"} ${object || "(no object)"} is not a call on a local doc`, {}, 400);
+            if (object2 === "utterance") throw new CallRefusal("not_here", "comments are not doc calls: use the comments commands (they keep the artifact's comments.json)", {}, 400);
+            throw new CallRefusal("unsupported", `${verb || "(no verb)"} ${object2 || "(no object)"} is not a call on a local doc`, {}, 400);
         }
         if (alias !== void 0 && isId2(ack.minted)) this.lids.set(alias, ack.minted);
         return ack;
@@ -64978,7 +65313,7 @@ function findCount(doc, text, caseSensitive) {
   }
   return hits;
 }
-function chipCount(doc, text, caseSensitive, chips) {
+function chipCount(doc, text, caseSensitive, chips2) {
   const sameCase = (s) => caseSensitive ? s : Array.from(s, (ch) => {
     const low = ch.toLowerCase();
     return low.length === ch.length ? low : ch;
@@ -64990,7 +65325,7 @@ function chipCount(doc, text, caseSensitive, chips) {
     if (!isText2(entry.block)) continue;
     for (const item of entry.block.inline ?? []) {
       if (!isAtom(item) || !isChipKind(item.atom)) continue;
-      const words3 = chipText(item.atom, item.attrs ?? {}, chips.lookup, chips.dates);
+      const words3 = chipText(item.atom, item.attrs ?? {}, chips2.lookup, chips2.dates);
       if (words3 !== null && sameCase(words3).includes(needle)) found++;
     }
   }
@@ -65273,12 +65608,12 @@ var init_host = __esm({
         }
         const member = request.member;
         if (!isRecord14(member)) return deny("bad_request", "member is an object: {verb, object | ref, payload}");
-        const object = member.ref?.object ?? member.object;
+        const object2 = member.ref?.object ?? member.object;
         const id = typeof member.ref?.id === "string" ? member.ref.id : "";
         const payload = isRecord14(member.payload) ? member.payload : {};
-        if (member.verb === "read" && object === "node" && member.engine !== "widget") return this.readNode(id, payload, viewer);
-        if (member.verb === "read" && object === "project" && payload.kind === "deleted" && !canEdit(viewer.role)) return deny("not_writer", "Only editors can see and restore deleted tabs.");
-        if (member.verb === "read" && object === "project" && payload.kind === "files")
+        if (member.verb === "read" && object2 === "node" && member.engine !== "widget") return this.readNode(id, payload, viewer);
+        if (member.verb === "read" && object2 === "project" && payload.kind === "deleted" && !canEdit(viewer.role)) return deny("not_writer", "Only editors can see and restore deleted tabs.");
+        if (member.verb === "read" && object2 === "project" && payload.kind === "files")
           return {
             verdict: "allow",
             files: listFiles(this.store, this.files()).map((file) => ({ ...file })),
@@ -65288,15 +65623,15 @@ var init_host = __esm({
             edit: canEdit(viewer.role),
             now: Date.now()
           };
-        if (member.verb === "update" && object === "project" && payload.kind === "delete-file") {
+        if (member.verb === "update" && object2 === "project" && payload.kind === "delete-file") {
           if (!canEdit(viewer.role)) return deny("not_writer", "This link cannot edit the doc.");
           const result = deleteUpload(this.store, this.files(), typeof payload.file === "string" ? payload.file : "", { id: viewer.id, owner: viewer.role === "owner" });
           if (!result.ok) return deny(result.code, DELETE_REFUSED[result.code]);
           this.options.emit({ kind: "project", project: this.projectNow() });
           return { verdict: "allow" };
         }
-        if (member.verb === "read" && object === "project" && payload.kind !== "deleted") return { verdict: "allow", value: this.projectNow() };
-        if (member.verb === "update" && object === "node" && member.engine !== "widget") return this.writeNode(id, payload, request.sess, client, viewer, opId);
+        if (member.verb === "read" && object2 === "project" && payload.kind !== "deleted") return { verdict: "allow", value: this.projectNow() };
+        if (member.verb === "update" && object2 === "node" && member.engine !== "widget") return this.writeNode(id, payload, request.sess, client, viewer, opId);
         if (!canEdit(viewer.role) && member.verb !== "read") return deny("not_writer", "This link cannot edit the doc.");
         const session = this.sessionFor(request.sess, client, viewer) ?? (member.verb === "read" ? { sess: "read", next: 0 } : null);
         if (!session) return deny("not_your_session", "Take a session first.");
@@ -65327,8 +65662,8 @@ var init_host = __esm({
         const asked = payload.kind === "search" && typeof payload.text === "string" ? payload.text : null;
         if (asked !== null) {
           const exact2 = payload.caseSensitive === true;
-          const chips = chipCount(doc, asked, exact2, { lookup: this.chipLookup(), dates: dateStyleOf(payload.dates) });
-          return { verdict: "allow", rev: doc.rev, hits: findCount(doc, asked, exact2) + chips };
+          const chips2 = chipCount(doc, asked, exact2, { lookup: this.chipLookup(), dates: dateStyleOf(payload.dates) });
+          return { verdict: "allow", rev: doc.rev, hits: findCount(doc, asked, exact2) + chips2 };
         }
         if (payload.kind === "suggestions") {
           const ids = Array.isArray(payload.ids) ? new Set(payload.ids.filter((item) => typeof item === "string")) : void 0;
@@ -65701,8 +66036,8 @@ function inlineHtml(inline, source2, notes2) {
     if (marks.bold) html = `<strong>${html}</strong>`;
     const to = linkOf(marks.link, source2);
     const href = to ? "href" in to ? to.href : `#${to.anchor.id}` : void 0;
-    const color2 = href ? void 0 : TEXT_COLORS[textColorOf(marks.textColor) ?? ""];
-    if (color2) html = `<span style="color:#${color2}">${html}</span>`;
+    const color3 = href ? void 0 : TEXT_COLORS[textColorOf(marks.textColor) ?? ""];
+    if (color3) html = `<span style="color:#${color3}">${html}</span>`;
     html = styledRun(html, marks);
     return href ? `<a href="${escapeAttr2(href)}">${html}</a>` : html;
   }).join("");
@@ -66089,7 +66424,7 @@ function textXml(text) {
 function runXml(segment, linked, language) {
   const marks = segment.marks ?? {};
   const highlight = marks.highlight === void 0 ? void 0 : hexColor(marks.highlight) ?? DEFAULT_HIGHLIGHT;
-  const color2 = linked ? void 0 : TEXT_COLORS[textColorOf(marks.textColor) ?? ""];
+  const color3 = linked ? void 0 : TEXT_COLORS[textColorOf(marks.textColor) ?? ""];
   const props = [
     marks.code ? '<w:rStyle w:val="CodeChar"/>' : linked ? '<w:rStyle w:val="Hyperlink"/>' : "",
     isDocFont(marks.fontFamily) ? wordFont(marks.fontFamily, language) : "",
@@ -66097,7 +66432,7 @@ function runXml(segment, linked, language) {
     marks.italic ? "<w:i/><w:iCs/>" : "",
     marks.strike ? "<w:strike/>" : "",
     // Code keeps its own style, so a link in code takes the link's look directly; the Hyperlink style underlines already.
-    marks.code && linked ? '<w:color w:val="0563C1"/>' : color2 ? `<w:color w:val="${color2.toUpperCase()}"/>` : "",
+    marks.code && linked ? '<w:color w:val="0563C1"/>' : color3 ? `<w:color w:val="${color3.toUpperCase()}"/>` : "",
     isFontSize(marks.fontSize) ? halfPoints(Number(marks.fontSize) * 2) : "",
     marks.code && linked || marks.underline && !linked ? '<w:u w:val="single"/>' : "",
     highlight ? `<w:shd w:val="clear" w:color="auto" w:fill="${highlight.toUpperCase()}"/>` : "",
@@ -66169,8 +66504,8 @@ function columnsOf(layout, available, aligned) {
   return widths;
 }
 function fitted(widths, room) {
-  const scale2 = Math.min(1, room / widths.reduce((sum2, width2) => sum2 + width2, 0));
-  return widths.map((width2) => Math.max(1, Math.round(width2 * scale2)));
+  const scale3 = Math.min(1, room / widths.reduce((sum2, width2) => sum2 + width2, 0));
+  return widths.map((width2) => Math.max(1, Math.round(width2 * scale3)));
 }
 function abstractNums() {
   const level = (index, format2, text, font = "") => `<w:lvl w:ilvl="${index}"><w:start w:val="1"/><w:numFmt w:val="${format2}"/><w:lvlText w:val="${text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${INDENT * (index + 1)}" w:hanging="${HANGING}"/></w:pPr>${font}</w:lvl>`;
@@ -66478,9 +66813,9 @@ var init_docx = __esm({
         const room = (PAGE[this.source.paper].w - 2 * MARGIN) * EMU_PER_TWIP;
         const width2 = image.width ? image.width * EMU_PER_PIXEL : room;
         const height2 = image.width && image.height ? image.height * EMU_PER_PIXEL : Math.round(room * 0.6);
-        const scale2 = Math.min(1, room / width2);
-        const cx = Math.round(width2 * scale2);
-        const cy = Math.round(height2 * scale2);
+        const scale3 = Math.min(1, room / width2);
+        const cx = Math.round(width2 * scale3);
+        const cy = Math.round(height2 * scale3);
         const name = `image${index}`;
         const alt = escapeAttr2(image.alt);
         return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${index}" name="${name}" descr="${alt}"/><a:graphic xmlns:a="${A}"><a:graphicData uri="${PIC}"><pic:pic xmlns:pic="${PIC}"><pic:nvPicPr><pic:cNvPr id="${index}" name="${name}" descr="${alt}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blip}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
@@ -67162,8 +67497,8 @@ function runPropsOf(rPr, shading = true) {
   if (mark && mark !== "none") props.highlight = HIGHLIGHTS[mark] ?? "";
   const fill2 = shading ? child(rPr, "w:shd")?.attrs["w:fill"] : void 0;
   if (!props.highlight && fill2 && /^[0-9a-f]{6}$/i.test(fill2)) props.highlight = `#${fill2.toLowerCase()}`;
-  const color2 = TEXT_COLOR_NAMES.get((val(child(rPr, "w:color")) ?? "").toLowerCase());
-  if (color2) props.textColor = color2;
+  const color3 = TEXT_COLOR_NAMES.get((val(child(rPr, "w:color")) ?? "").toLowerCase());
+  if (color3) props.textColor = color3;
   return props;
 }
 function plainWords(node) {
@@ -67471,8 +67806,8 @@ var init_import_docx = __esm({
             this.image(item, out);
             break;
           case "mc:AlternateContent": {
-            const choice = child(item, "mc:Choice") ?? child(item, "mc:Fallback");
-            for (const inner of elements(choice)) this.runItem(inner, props, link, plain2, push, out);
+            const choice2 = child(item, "mc:Choice") ?? child(item, "mc:Fallback");
+            for (const inner of elements(choice2)) this.runItem(inner, props, link, plain2, push, out);
             break;
           }
           case "w:footnoteReference":
@@ -72799,8 +73134,8 @@ function parseStillTimes(text) {
 }
 function parseStillScale(text) {
   if (text === void 0) return 1;
-  const scale2 = Number(text);
-  return scale2 > 0 && scale2 <= STILLS_MAX_SCALE ? scale2 : null;
+  const scale3 = Number(text);
+  return scale3 > 0 && scale3 <= STILLS_MAX_SCALE ? scale3 : null;
 }
 var stillFileName = (t) => "t_" + t.toFixed(3) + ".png";
 var plainFile2 = (path22) => lstatSync6(path22, { throwIfNoEntry: false })?.isFile() === true;
@@ -73131,8 +73466,8 @@ function stillsRequest(positional, flags) {
   const times2 = parseStillTimes(listed2);
   if (times2 === null) throw new StillsError("Times are played seconds, comma-separated: --at 0.8,2.4,5");
   const scaleFlag = flags.get("scale");
-  const scale2 = parseStillScale(scaleFlag === true ? "" : scaleFlag);
-  if (scale2 === null) throw new StillsError("--scale is above 0 and at most 4");
+  const scale3 = parseStillScale(scaleFlag === true ? "" : scaleFlag);
+  if (scale3 === null) throw new StillsError("--scale is above 0 and at most 4");
   const out = flags.get("out");
   if (out === true) throw new StillsError("--out takes a folder.");
   const version2 = flags.get("version");
@@ -73142,7 +73477,7 @@ function stillsRequest(positional, flags) {
   return {
     root: resolve18(root),
     times: times2,
-    scale: scale2,
+    scale: scale3,
     mode: flags.has("rough") ? "rough" : "final",
     out: out === void 0 ? null : resolve18(out),
     ...version2 !== void 0 ? { version: version2 } : {},
@@ -73245,9 +73580,9 @@ function paste(into, img, x, y) {
     into.px.set(img.px.subarray((row * img.w + from2) * 3, (row * img.w + to) * 3), (ty * into.w + x + from2) * 3);
   }
 }
-function outline(img, box, color2, width2 = 2) {
+function outline(img, box, color3, width2 = 2) {
   const [x, y, w, h] = clampBox(box, img.w, img.h);
-  const dot2 = (px2, py) => img.px.set(color2, (py * img.w + px2) * 3);
+  const dot2 = (px2, py) => img.px.set(color3, (py * img.w + px2) * 3);
   for (let t = 0; t < width2; t++) {
     for (let i = x; i < x + w; i++) {
       if (y + t < img.h) dot2(i, y + t);
@@ -73300,20 +73635,20 @@ var LETTERS = {
   "#": ["01010", "01010", "11111", "01010", "11111", "01010", "01010"],
   ":": ["00000", "01100", "01100", "00000", "01100", "01100", "00000"]
 };
-function labelWidth(text, scale2) {
-  return text.length * 6 * scale2;
+function labelWidth(text, scale3) {
+  return text.length * 6 * scale3;
 }
-function writeLabel(img, text, x, y, scale2, color2) {
+function writeLabel(img, text, x, y, scale3, color3) {
   [...text].forEach((ch, i) => {
     const rows = LETTERS[ch] ?? LETTERS[ch.toLowerCase()] ?? LETTERS[" "];
     rows.forEach((row, ry) => {
       [...row].forEach((bit, rx) => {
         if (bit !== "1") return;
-        for (let dy = 0; dy < scale2; dy++) {
-          for (let dx = 0; dx < scale2; dx++) {
-            const px2 = x + (i * 6 + rx) * scale2 + dx;
-            const py = y + ry * scale2 + dy;
-            if (px2 >= 0 && py >= 0 && px2 < img.w && py < img.h) img.px.set(color2, (py * img.w + px2) * 3);
+        for (let dy = 0; dy < scale3; dy++) {
+          for (let dx = 0; dx < scale3; dx++) {
+            const px2 = x + (i * 6 + rx) * scale3 + dx;
+            const py = y + ry * scale3 + dy;
+            if (px2 >= 0 && py >= 0 && px2 < img.w && py < img.h) img.px.set(color3, (py * img.w + px2) * 3);
           }
         }
       });
@@ -73321,11 +73656,11 @@ function writeLabel(img, text, x, y, scale2, color2) {
   });
 }
 function captioned(img, text) {
-  const scale2 = 3;
-  const strip = 7 * scale2 + 16;
-  const out = rgbImage(Math.max(img.w, labelWidth(text, scale2) + 16), img.h + strip, [24, 24, 28]);
+  const scale3 = 3;
+  const strip = 7 * scale3 + 16;
+  const out = rgbImage(Math.max(img.w, labelWidth(text, scale3) + 16), img.h + strip, [24, 24, 28]);
   paste(out, img, 0, 0);
-  writeLabel(out, text, 8, img.h + 8, scale2, [240, 240, 240]);
+  writeLabel(out, text, 8, img.h + 8, scale3, [240, 240, 240]);
   return out;
 }
 function sheets(cells, width2, height2, gap2 = 12) {
@@ -73635,9 +73970,9 @@ function splitRows(mask, w, b) {
   }
   return bands;
 }
-function findLines(img, scale2 = 1) {
+function findLines(img, scale3 = 1) {
   const g = grayOf(img);
-  const unit = 1 / scale2;
+  const unit = 1 / scale3;
   const edge = edges(g, Math.round(36 * unit));
   const reach = Math.max(2, Math.round(3 * unit));
   const joined = new Uint8Array(edge.length);
@@ -73685,11 +74020,11 @@ function findLines(img, scale2 = 1) {
       }
     }
   }
-  const found = lines.slice(0, 600).map((l) => describeLine(img, l, scale2)).filter((l) => l !== null);
+  const found = lines.slice(0, 600).map((l) => describeLine(img, l, scale3)).filter((l) => l !== null);
   const holds2 = (a, b) => a !== b && a[0] <= b[0] && a[1] <= b[1] && a[0] + a[2] >= b[0] + b[2] && a[1] + a[3] >= b[1] + b[3] && a[3] > b[3] + 2;
   return found.filter((l) => !found.some((o) => holds2(l.box, o.box))).sort((a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0]).slice(0, 240);
 }
-function describeLine(img, l, scale2) {
+function describeLine(img, l, scale3) {
   const pad2 = 2;
   const x0 = Math.max(0, l.x0 - pad2);
   const y0 = Math.max(0, l.y0 - pad2);
@@ -73764,9 +74099,9 @@ function describeLine(img, l, scale2) {
     inked[3] += 1;
   });
   const n2 = inked[3];
-  const px2 = size3 * scale2;
-  if (px2 < 6 || wide * scale2 < 4) return null;
-  const at2 = (v) => Math.round(v * scale2);
+  const px2 = size3 * scale3;
+  if (px2 < 6 || wide * scale3 < 4) return null;
+  const at2 = (v) => Math.round(v * scale3);
   return {
     box: [at2(x0 + left), at2(y0 + top), Math.max(1, at2(wide)), Math.max(1, at2(tall))],
     size: Math.round(px2),
@@ -73775,7 +74110,7 @@ function describeLine(img, l, scale2) {
     words: null
   };
 }
-function findBoxes(img, ground, scale2 = 1) {
+function findBoxes(img, ground, scale3 = 1) {
   const { w, h, px: px2 } = img;
   const seen = new Uint8Array(w * h);
   const found = [];
@@ -73811,7 +74146,7 @@ function findBoxes(img, ground, scale2 = 1) {
         }
       }
     }
-    if ((x1 - x0 + 1) * scale2 < 12 || (y1 - y0 + 1) * scale2 < 10 || count2 * scale2 * scale2 < 200) continue;
+    if ((x1 - x0 + 1) * scale3 < 12 || (y1 - y0 + 1) * scale3 < 10 || count2 * scale3 * scale3 < 200) continue;
     const rowsIn = new Uint32Array(y1 - y0 + 1);
     const colsIn = new Uint32Array(x1 - x0 + 1);
     for (const i of members) {
@@ -73834,7 +74169,7 @@ function findBoxes(img, ground, scale2 = 1) {
     x0 += left;
     const bw = x1 - x0 + 1;
     const bh = y1 - y0 + 1;
-    if (bw * scale2 < 12 || bh * scale2 < 10) continue;
+    if (bw * scale3 < 12 || bh * scale3 < 10) continue;
     let sr = 0;
     let sg = 0;
     let sb = 0;
@@ -73844,14 +74179,14 @@ function findBoxes(img, ground, scale2 = 1) {
       sb += px2[i * 3 + 2];
     }
     const own = [sr / count2, sg / count2, sb / count2];
-    if (bw * scale2 < 12 || bh * scale2 < 10 || count2 * scale2 * scale2 < 200) continue;
+    if (bw * scale3 < 12 || bh * scale3 < 10 || count2 * scale3 * scale3 < 200) continue;
     if (bw >= w * 0.98 && bh >= h * 0.98) continue;
     const inside2 = new Set(members);
     for (let x = x0; x <= x1; x++) edge += (inside2.has(y0 * w + x) ? 1 : 0) + (inside2.has(y1 * w + x) ? 1 : 0);
     for (let y = y0 + 1; y < y1; y++) edge += (inside2.has(y * w + x0) ? 1 : 0) + (inside2.has(y * w + x1) ? 1 : 0);
     const perimeter = 2 * (bw + bh) - 4;
     if (edge < perimeter * 0.75) continue;
-    const ring = count2 <= perimeter * 3.2 / scale2 && bw * scale2 >= 24 && bh * scale2 >= 16;
+    const ring = count2 <= perimeter * 3.2 / scale3 && bw * scale3 >= 24 && bh * scale3 >= 16;
     if (!ring && count2 < bw * bh * 0.55) continue;
     if (!ring && colorGap(own, ground) < 4) continue;
     let steps = 0;
@@ -73865,8 +74200,8 @@ function findBoxes(img, ground, scale2 = 1) {
       const span = colorGap(at3(steps - 2), own);
       if (span > 8) way = steps - Math.min(1, Math.max(0, 1 - colorGap(at3(steps - 1), own) / span));
     }
-    const radius = Math.min(Math.round(way * scale2 / 0.29), Math.floor(Math.min(bw, bh) * scale2 / 2));
-    const at2 = (v) => Math.round(v * scale2);
+    const radius = Math.min(Math.round(way * scale3 / 0.29), Math.floor(Math.min(bw, bh) * scale3 / 2));
+    const at2 = (v) => Math.round(v * scale3);
     found.push({ box: [at2(x0), at2(y0), Math.max(1, at2(bw)), Math.max(1, at2(bh))], fill: ring ? null : own, border: ring ? own : null, radius });
   }
   const merged = [];
@@ -73881,8 +74216,8 @@ function findBoxes(img, ground, scale2 = 1) {
 function describeScreen(img, full) {
   const ground = commonColor(img);
   if (!full) return { ground, boxes: findBoxes(img, ground), lines: findLines(img) };
-  const scale2 = img.w / full.w;
-  return { ground, boxes: findBoxes(full, ground, scale2), lines: findLines(full, scale2) };
+  const scale3 = img.w / full.w;
+  return { ground, boxes: findBoxes(full, ground, scale3), lines: findLines(full, scale3) };
 }
 function guessDensity(w, h, sizes) {
   if (w < 2e3 && h < 1300) return 1;
