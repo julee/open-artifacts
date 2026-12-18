@@ -1022,6 +1022,12 @@ var init_library = __esm({
        * own library is shared to a site with `folders.share` instead.
        */
       folderShare: "folder.share",
+      /**
+       * Default design systems (`design-systems.ts`): `GET` answers the person's (and on a site the site's) default
+       * ({@link DesignSystemDefaultResponse}); `POST` ({@link DesignSystemDefaultRequest}) makes a design system one or stops
+       * it being one. The person's own: refused inside an agent's session. The site's: its admins', on a site.
+       */
+      designSystemsDefault: "design-systems.default",
       delete: "artifacts.delete",
       ask: "artifacts.ask",
       /**
@@ -1491,6 +1497,44 @@ var init_folder_shares = __esm({
   }
 });
 
+// packages/protocol/src/design-systems.ts
+function folderChainIds(byId, id) {
+  const out2 = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (let at2 = id ? byId.get(id) : void 0; at2 && !seen.has(at2.id); at2 = at2.parentId ? byId.get(at2.parentId) : void 0) {
+    seen.add(at2.id);
+    out2.push(at2.id);
+  }
+  return out2;
+}
+function inheritedDesignSystem(byId, folderId, applies) {
+  const chain = folderChainIds(byId, folderId);
+  for (let i = 0; i < chain.length; i++) {
+    const system = byId.get(chain[i])?.designSystem;
+    if (system && applies(system, chain.slice(i))) return { system, from: chain[i] };
+  }
+  return null;
+}
+function withDefaultFirst(list, pick2, add3) {
+  if (!pick2) return [...list];
+  const found10 = list.find((item) => item.url === pick2.url) ?? add3?.() ?? null;
+  if (!found10) return [...list];
+  return [{ ...found10, default: pick2.default }, ...list.filter((item) => item.url !== pick2.url)];
+}
+var DESIGN_SYSTEM_TYPE, DESIGN_SYSTEM_ERRORS;
+var init_design_systems = __esm({
+  "packages/protocol/src/design-systems.ts"() {
+    "use strict";
+    DESIGN_SYSTEM_TYPE = "design-system";
+    DESIGN_SYSTEM_ERRORS = {
+      /** Not a design system filed in the folder or a folder above it (a folder's), or not one you can open (yours). */
+      invalid: "design_system_invalid",
+      /** The site's default must be open to everyone on the site. */
+      notEveryone: "design_system_not_everyone"
+    };
+  }
+});
+
 // packages/protocol/src/harness.ts
 function rpcErrorCode(code) {
   return code === "parse_error" ? RPC_ERRORS.parse : code === "method_not_found" ? RPC_ERRORS.methodNotFound : code === "invalid_argument" ? RPC_ERRORS.invalidParams : RPC_ERRORS.server;
@@ -1599,7 +1643,12 @@ var init_type_server = __esm({
        * `POST` `TypeApiArtifactInfoRequest` → `TypeApiArtifactInfo`: the title and type of the artifacts that links on the
        * asking artifact point at (link cards show them).
        */
-      artifactInfo: "artifact.info"
+      artifactInfo: "artifact.info",
+      /**
+       * `POST` `TypeApiSystemSourceRequest` → `TypeApiSystemSource`: the design system an installed copy's record names (by
+       * its address, or the folder an older record names), so the asking design or deck can compare its copy.
+       */
+      systemSource: "system.source"
     };
     ARTIFACT_INFO_MAX_LINKS = 200;
   }
@@ -3134,11 +3183,17 @@ function toolDefinitions(remote2 = { any: false, actions: false }) {
     };
   });
 }
-var ARTIFACT_ACTIONS, LIBRARY_TOP, DATA_ACTIONS, COMMENTS_ACTIONS, TAKE_OVER_OTHER_HOME, PUBLISH_FILES_FIX, LIST_FILE_KEYS, ARTIFACT_PANELS, ARTIFACT_SCHEMA, DATA_SCHEMA, COMMENTS_SCHEMA, TOOL_SCHEMAS, TOOL_DESCRIPTIONS, TOOL_ANNOTATIONS, TOOL_ACTION_KINDS, TOOL_REMOTE_ACTIONS, TOOL_DEFINITIONS;
+var ARTIFACT_ACTIONS, HISTORY_ACTIONS, LIBRARY_TOP, DATA_ACTIONS, COMMENTS_ACTIONS, TAKE_OVER_OTHER_HOME, PUBLISH_FILES_FIX, LIST_FILE_KEYS, ARTIFACT_PANELS, ARTIFACT_SCHEMA, DATA_SCHEMA, COMMENTS_SCHEMA, TOOL_SCHEMAS, TOOL_DESCRIPTIONS, TOOL_ANNOTATIONS, TOOL_ACTION_KINDS, TOOL_REMOTE_ACTIONS, TOOL_DEFINITIONS;
 var init_tools = __esm({
   "packages/protocol/src/tools.ts"() {
     "use strict";
-    ARTIFACT_ACTIONS = ["quickstart", "list", "publish", "move", "read", "open", "call", "adopt", "import", "delete", "share"];
+    ARTIFACT_ACTIONS = ["quickstart", "list", "publish", "move", "read", "history", "open", "call", "adopt", "import", "delete", "share"];
+    HISTORY_ACTIONS = {
+      list: "open-artifacts.history.list",
+      read: "open-artifacts.history.read",
+      start: "open-artifacts.history.start",
+      record: "open-artifacts.history.record"
+    };
     LIBRARY_TOP = "top";
     DATA_ACTIONS = ["get", "list", "query", "set", "update", "delete", "str_replace", "batch"];
     COMMENTS_ACTIONS = ["read", "reply", "resolve", "reopen", "wait"];
@@ -3152,7 +3207,7 @@ var init_tools = __esm({
         action: {
           type: "string",
           enum: ARTIFACT_ACTIONS,
-          description: "What to do: quickstart, list, publish, move, read, open, call, adopt, import, delete or share. Omitted: publish."
+          description: "What to do: quickstart, list, publish, move, read, history, open, call, adopt, import, delete or share. Omitted: publish."
         },
         intent: {
           type: "string",
@@ -3161,11 +3216,11 @@ var init_tools = __esm({
         scope: {
           type: "string",
           enum: ["types", "mine", "all", "folders"],
-          description: "list: types (the installed types), mine (this session's and this project's artifacts; the default), all (every artifact) or folders (the person's library folders: id, name, path, parent, shared)."
+          description: "list: types (the installed types), mine (this session's and this project's artifacts; the default), all (every artifact) or folders (the person's library folders: id, name, path, parent, shared, and design_system {url, title, from} when one applies there)."
         },
         type: {
           type: "string",
-          description: "list: only artifacts of this type (an id, or open-artifacts://type/<id>). quickstart: the type already chosen (an id), to get its create call and steps without matching."
+          description: "list: only artifacts of this type (an id, or open-artifacts://type/<id>); with design-system, the default design system that applies comes first, marked default (folder, you or site). quickstart: the type already chosen (an id), to get its create call and steps without matching."
         },
         query: { type: "string", description: "list: only artifacts whose title (or, for a page, its description) contains this text." },
         limit: { type: "integer", description: "list: how many to return (default 50, at most 200). read (file list): how many files (default and at most 400)." },
@@ -3186,7 +3241,7 @@ var init_tools = __esm({
         },
         library_folder: {
           type: "string",
-          description: `A library folder (fld_..., a folder of the library page that organizes artifacts; list scope "folders" gives each one's id). Not a folder on disk: that is folder. publish without url: the folder to file the new artifact in. move: where to file the artifact, or "top" for the top level. Only when the person asked for a folder; never guess an id or file artifacts on your own. A folder that is not there is refused (not_found) and nothing is made or moved. publish with url refuses it: use move.`
+          description: `A library folder (fld_..., a folder of the library page that organizes artifacts; list scope "folders" gives each one's id). Not a folder on disk: that is folder. publish without url: the folder to file the new artifact in. move: where to file the artifact, or "top" for the top level. Only when the person asked for a folder; never guess an id or file artifacts on your own. A folder that is not there is refused (not_found) and nothing is made or moved. publish with url refuses it: use move. list and quickstart: the folder the new artifact will be filed in, so the design system that folder names is marked default.`
         },
         from: {
           type: "string",
@@ -3218,9 +3273,11 @@ var init_tools = __esm({
           enum: ["after_first_write", "now", "never"],
           description: "publish without url: after_first_write (the default) opens the page in your app once your first write lands; now opens it at once; never leaves it closed. import: now (the default) opens the copy once it is made; never leaves it closed. Where your app cannot show pages by itself the result says so: open view_url in your app's built-in browser, if you have one."
         },
-        related: { type: "boolean", description: "quickstart: list existing artifacts the recommended type can build on, such as design systems (default true)." },
+        related: { type: "boolean", description: "quickstart: list existing artifacts the recommended type can build on, such as design systems (default true); a default design system comes first, marked default." },
         path: { type: "string", description: "read: one file or folder under the root (omitted: the record and the file list). With type_url: one of the type's reference files (reference/<file>)." },
         paths: { type: "array", items: { type: "string" }, description: "read: several files under the root at once." },
+        at: { type: "integer", description: "read: the files (path, paths, or without either the file list) as this version left them: its n from history." },
+        all: { type: "boolean", description: "history: every kept version, not only the newest 30." },
         name: { type: "string", description: "call: the action's name (check, upload, ...; read with url lists them)." },
         args: { type: "object", additionalProperties: true, description: "call: the action's arguments. upload: {file: absolute path, name?, group?}." },
         panel: {
@@ -3295,7 +3352,8 @@ var init_tools = __esm({
         `- list {scope: "mine" | "all" | "types" | "folders", type?, query?}: find existing artifacts (each with its library_folder when it is in one), the installed types, or the person's library folders.`,
         "- publish {type_url, title, folder?, open?}: create an artifact; the result carries its root folder and the type's instructions. publish {url, files, if_match?, check?}: write files when you have no file tools of your own. A page artifact also takes capabilities (on create or write): the runtime capabilities its page may use.",
         '- move {url, library_folder, from?}: file an artifact in a library folder (fld_..., from list scope "folders"), or at the top level ("top"). Only when the person asks.',
-        "- read {url, path? | paths?, limit?, cursor?}: the artifact's record, files and actions, or some of its files with their sha256 (file listings page with limit and cursor). read {type_url}: a type's instructions, before creating; with path (reference/<file>), one of the reference files those instructions name.",
+        "- read {url, path? | paths?, limit?, cursor?}: the artifact's record, files and actions, or some of its files with their sha256 (file listings page with limit and cursor). With at: the files as that version left them. read {type_url}: a type's instructions, before creating; with path (reference/<file>), one of the reference files those instructions name.",
+        "- history {url, all?}: its versions, newest first, as the page's History panel numbers them: who changed which files when, notes, restores. open marks a newest version its author may still add to. A doc or a Sheet keeps its versions its own way.",
         `- open {url, panel?}: show it to the person in the computer's browser (or the app, when it shows pages), once its content is written. When your app has a built-in browser, open view_url there instead. panel "share" or "export" opens its Share panel or Export tab for them.`,
         "- call {url, name, args?}: run one of the type's actions (check, upload, ...). A long one answers {task, pending: true}; its result comes later as a message.",
         "- adopt {url | folder}: take over an artifact, or add an existing folder. Only when the person asks.",
@@ -3312,7 +3370,7 @@ var init_tools = __esm({
       ArtifactComments: { title: "Artifact comments", destructiveHint: false, openWorldHint: false }
     };
     TOOL_ACTION_KINDS = {
-      Artifact: { quickstart: "read", list: "read", read: "read", publish: "write", move: "write", call: "write", import: "write", open: "ui", delete: "remove", adopt: "remove", share: "person" },
+      Artifact: { quickstart: "read", list: "read", read: "read", history: "read", publish: "write", move: "write", call: "write", import: "write", open: "ui", delete: "remove", adopt: "remove", share: "person" },
       // `delete` removes one document inside the artifact (an element of a board): an edit, not removing the artifact.
       ArtifactData: { get: "read", list: "read", query: "read", set: "write", update: "write", str_replace: "write", batch: "write", delete: "write" },
       ArtifactComments: { read: "read", wait: "read", reply: "write", resolve: "write", reopen: "write" }
@@ -3821,6 +3879,7 @@ coordinates named there) and a \`Picture:\` line: the path of a PNG of the marke
 is \`annotation.picture\` in \`ArtifactComments read\`). Open it with your file tools when the marks matter; do not change
 or remove \`_comments/\`, where the pictures are kept. Through a site's remote MCP alone the path is the site's, which
 \`Artifact read\` does not show: work from the marks in words.
+On pins with several avatars, \`+2\` counts other participants. Use the thread's \`#\` number to look it up.
 A reviewer can close the card and select something else before the comment reaches you.
 When a request points at the page ("this one", "make it bigger") and the thread's \`anchor\` does not settle what,
 \`Artifact {action: "call", url, name: "context"}\` tells you what the person has selected and where they are looking.
@@ -3873,6 +3932,11 @@ beyond it (running commands, sending things, opening links).`;
   of its share and \`follow auto\` are the person's (\`open-artifacts folder share\` refuses inside your session); a
   shared folder is not deleted. On a site, creating through MCP without \`library_folder\` uses the person's saved
   default folder and its sharing. Use \`library_folder: "top"\` if they ask for the top level on that site.`,
+      `**Default design system**: a folder, the person or a site may choose the design system new designs and decks start
+  from. \`Artifact {action: "list", type: "design-system"}\` and quickstart's \`related\` put the one that applies first,
+  marked \`default: "folder" | "you" | "site"\` (both take \`library_folder\`: the folder the new artifact goes in); the
+  type's instructions say to use it without asking. \`list {scope: "folders"}\` gives each folder's \`design_system\`
+  (\`{url, title, from}\`). Only the person chooses a default, in the library.`,
       `A share call that answers \`scope_missing\` needs this computer connected again: the person runs
   \`open-artifacts site login <site>\`. One that answers \`upgrade_required\`: tell the person and give them its
   address (\`current.url\`); do not try another way.`,
@@ -3896,7 +3960,9 @@ beyond it (running commands, sending things, opening links).`;
   to bring it over instead. \`open-artifacts import <file.zip>\` also turns a Motion film's source ZIP (**Code**)
   into an editable film. Keep any \`excerpt\` timing on its video assets. The archive carries only
   shared copies of footage kept on a device. Access to a folder in the editor stays with that browser.`,
-      `**An artifact no session owns** (the person made it on the home page, or opened its folder) belongs to the first
+      `If publish says no session could be identified, use the returned \`root\` and tell the person where the files are.
+  Comments wait until a session takes over. The person can choose one in the Ask pane.
+  **An artifact no session owns** (including one made on the home page or opened from a folder) belongs to the first
   session that writes it through the tools (files, rows, a type action that writes): that result's \`notes\` say it is
   yours now, and its comments come to you from then on. What was sent from its page meanwhile comes along, starting
   with a line that says why you have it. For an empty artifact, the instructions for taking over follow the
@@ -5650,6 +5716,7 @@ var init_src = __esm({
     init_library();
     init_folders();
     init_folder_shares();
+    init_design_systems();
     init_harness();
     init_type_server();
     init_wake();
@@ -6600,7 +6667,7 @@ var init_package = __esm({
   "packages/daemon/package.json"() {
     package_default = {
       name: "@openartifactsai/daemon",
-      version: "0.31.0",
+      version: "0.31.100",
       private: true,
       type: "module",
       description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -6614,12 +6681,12 @@ var init_package = __esm({
         "./light-launcher": "./src/light-launcher.ts"
       },
       dependencies: {
-        "@openartifactsai/harness-kit": "0.31.0",
-        "@openartifactsai/library-page": "0.31.0",
-        "@openartifactsai/model-gateway": "0.31.0",
-        "@openartifactsai/motion-core": "0.31.0",
-        "@openartifactsai/protocol": "0.31.0",
-        "@openartifactsai/server-sdk": "0.31.0"
+        "@openartifactsai/harness-kit": "0.31.100",
+        "@openartifactsai/library-page": "0.31.100",
+        "@openartifactsai/model-gateway": "0.31.100",
+        "@openartifactsai/motion-core": "0.31.100",
+        "@openartifactsai/protocol": "0.31.100",
+        "@openartifactsai/server-sdk": "0.31.100"
       },
       license: "Apache-2.0"
     };
@@ -6797,6 +6864,8 @@ var init_paths = __esm({
       artifacts: () => join7(openArtifactsHome2(), "artifacts"),
       /** The library's folders, all in one file so a move or a delete that changes several lands at once (`folders.ts`). */
       folders: () => join7(openArtifactsHome2(), "folders.json"),
+      /** The person's own default design system (`design-defaults.ts`). */
+      designSystems: () => join7(openArtifactsHome2(), "design-systems.json"),
       inbox: () => join7(openArtifactsHome2(), "inbox"),
       /** What MCP clients took through the Events extension, a log per session key (`mcp-event-log.ts`). */
       mcpEvents: () => join7(openArtifactsHome2(), "mcp-events"),
@@ -10258,7 +10327,7 @@ var init_harness2 = __esm({
       /** Attached sessions by key. */
       sessions = /* @__PURE__ */ new Map();
       options;
-      /** Process ids registered by hooks and attaches → their session, per harness. */
+      /** A process can identify one session per harness. A shared ancestor stays ambiguous (null). */
       pids = /* @__PURE__ */ new Map();
       known;
       /** Polling connections by session key. */
@@ -10437,52 +10506,53 @@ var init_harness2 = __esm({
         const key = sessionKeyOf(ref);
         return (key ? this.known[key]?.workspace : null) ?? sessionWorkspaceOf(ref.harness)?.(ref.session) ?? null;
       }
-      /** A session ref registered for one of these process ids (hooks, attaches). */
+      /** The nearest registered ancestor. A shared parent rules out guessing from a more distant ancestor too. */
       byPid(pids, harness) {
         const want = harness && harness !== "mcp" && harness !== "unknown" ? harness : null;
         for (const pid of pids) {
           const byHarness = this.pids.get(Number(pid));
           if (!byHarness) continue;
-          if (want) {
-            const ref = byHarness.get(want);
-            if (ref) return ref;
-          } else {
-            let last = null;
-            for (const ref of byHarness.values()) last = ref;
-            if (last) return last;
-          }
+          if (!want) return byHarness.size === 1 ? byHarness.values().next().value ?? null : null;
+          const ref = byHarness.get(want);
+          if (ref !== void 0) return ref;
         }
         return null;
       }
-      /**
-       * The most recently seen session for `harness` in `sessions.json`, for MCP bridges that start before any session
-       * exists and share no ancestor PID with hooks (e.g. Antigravity on Windows, detached language servers, or after a
-       * daemon restart). When `workspace` is given, only sessions in that workspace match.
-       */
-      recentSession(harness, workspace, maxAgeMs = recentSessionMaxAgeMs()) {
+      /** Each session has one entry. A second match is enough to rule out a guess, regardless of hook order. */
+      recentMatch(harness, workspace, maxAgeMs = recentSessionMaxAgeMs()) {
         if (!harness || harness === "mcp" || harness === "unknown") return null;
         const cutoff = Date.now() - maxAgeMs;
-        const candidates = Object.values(this.known).filter((s) => {
-          if (s.harness !== harness || !s.session) return false;
+        let match = null;
+        for (const s of Object.values(this.known)) {
+          if (s.harness !== harness || !s.session) continue;
           const seen = Date.parse(s.seenAt);
-          return Number.isFinite(seen) && seen >= cutoff;
-        }).sort((a, b) => Date.parse(b.seenAt) - Date.parse(a.seenAt));
-        if (!candidates.length) return null;
-        if (workspace) {
-          const match = candidates.find((s) => !!s.workspace && samePath2(s.workspace, workspace));
-          return match ? { harness: match.harness, session: match.session, workspace: match.workspace || workspace } : null;
+          if (!Number.isFinite(seen) || seen < cutoff) continue;
+          if (workspace && (!s.workspace || !samePath2(s.workspace, workspace))) continue;
+          if (match) return "ambiguous";
+          match = { harness, session: s.session, workspace: s.workspace || null };
         }
-        const latest2 = candidates[0];
-        return { harness: latest2.harness, session: latest2.session, workspace: latest2.workspace || null };
+        return match;
       }
-      /** Maps a process id to a session, so MCP calls from its children map to it. */
+      /** Without a private process, only a single recent session of this app can identify the caller. */
+      recentSession(harness, workspace, maxAgeMs) {
+        const match = this.recentMatch(harness, workspace, maxAgeMs);
+        return match === "ambiguous" ? null : match;
+      }
+      /** Hooks also take the workspace inbox. It cannot own new work when several conversations could take it. */
+      ownerFor(caller2) {
+        if (caller2.session) return caller2;
+        if (!caller2.workspace || this.recentMatch(caller2.harness, caller2.workspace) === "ambiguous") return null;
+        return caller2;
+      }
+      /** A second session sharing this process makes later hooks unreliable as evidence of who made a call. */
       registerPid(pid, ref) {
         const num = Number(pid);
         if (num <= 1) return;
         let byHarness = this.pids.get(num);
         if (!byHarness) this.pids.set(num, byHarness = /* @__PURE__ */ new Map());
-        byHarness.delete(ref.harness);
-        byHarness.set(ref.harness, ref);
+        const previous = byHarness.get(ref.harness);
+        if (previous === null) return;
+        byHarness.set(ref.harness, previous && sessionKeyOf(previous) !== sessionKeyOf(ref) ? null : ref);
       }
       /** What the harness calls its agent: the connected adapter's word, else the profile's. */
       agentNameOf(harness) {
@@ -11867,37 +11937,57 @@ rpc('ui/initialize',{appInfo:{name:'open-artifacts',version:__VERSION__},appCapa
 });
 
 // packages/daemon/src/mcp.ts
-function callerFromRequest(request2, pids, meta = {}) {
-  const harness = String(header(request2, MCP_HEADERS.harness) ?? meta.harness ?? "mcp");
-  const sessionHeader = header(request2, MCP_HEADERS.session);
-  const session = sessionHeader ? String(sessionHeader) : meta.sessionId ?? meta.threadId ?? meta.conversationId ?? null;
-  const workspaceHeader = header(request2, MCP_HEADERS.workspace);
-  let workspace = meta.workspace ?? null;
-  if (workspaceHeader) {
-    try {
-      workspace = decodeURIComponent(workspaceHeader);
-    } catch {
-      workspace = workspaceHeader;
+function bridgeSession(lookup, pids, harness, workspace) {
+  const ref = pids.length ? lookup.byPid(pids, harness) : null;
+  if (ref) {
+    const folder = ref.workspace || lookup.workspaceOf?.(ref);
+    if (!workspace || !folder || samePath2(folder, workspace)) {
+      return { harness: ref.harness, session: ref.session, workspace: folder || workspace };
     }
   }
-  if (!session) {
-    const ppid = header(request2, MCP_HEADERS.ppid);
-    if (ppid) {
-      const ref = pids.byPid(
-        ppid.split(",").map(Number).filter((n2) => n2 > 1),
-        harness
-      );
-      if (ref && (!workspace || !ref.workspace || samePath2(ref.workspace, workspace))) {
-        return { harness: ref.harness, session: ref.session, workspace: ref.workspace || workspace };
-      }
-    }
-    const recent = pids.recentSession?.(harness, workspace) ?? null;
-    if (recent) return { harness: recent.harness, session: recent.session, workspace: recent.workspace || workspace };
-  }
-  return { harness, session, workspace };
+  const recent = harness ? lookup.recentSession?.(harness, workspace) : null;
+  if (!recent) return null;
+  return { ...recent, workspace: recent.workspace || lookup.workspaceOf?.(recent) || workspace };
 }
-function namesSession(request2, meta = {}) {
-  return !!header(request2, MCP_HEADERS.session) || !!(meta.sessionId ?? meta.threadId ?? meta.conversationId);
+function namedSession(meta) {
+  return [meta.sessionId, meta.threadId, meta.conversationId].find((id) => typeof id === "string" && id.length > 0) ?? null;
+}
+function bridgeWorkspace(request2) {
+  const value = header(request2, MCP_HEADERS.workspace);
+  if (!value) return null;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+function callerFromRequest(request2, pids, meta = {}, confined2 = false) {
+  const harness = String(header(request2, MCP_HEADERS.harness) ?? meta.harness ?? "mcp");
+  const bridge = { harness, session: header(request2, MCP_HEADERS.session) || null, workspace: bridgeWorkspace(request2) };
+  return resolveCaller(bridge, meta, pids, confined2, (workspace) => {
+    const ancestors2 = (header(request2, MCP_HEADERS.ppid) ?? "").split(",").map(Number).filter((n2) => n2 > 1);
+    return bridgeSession(pids, ancestors2, harness, workspace);
+  });
+}
+function resolveCaller(bridge, meta, lookup, confined2 = false, fallback) {
+  const { harness, session: sessionHeader, workspace: folder } = bridge;
+  const hint = typeof meta.workspace === "string" && meta.workspace ? meta.workspace : null;
+  const named2 = namedSession(meta);
+  const session = named2 || sessionHeader;
+  const known = session && (named2 || hint || !folder || confined2) ? lookup.workspaceOf?.({ harness, session, workspace: null }) : null;
+  if (confined2 && folder && (hint && !samePath2(folder, hint) || known && !samePath2(folder, known))) {
+    return { harness, session: null, workspace: null };
+  }
+  if (named2) {
+    const sameSession = !sessionHeader || sessionHeader === named2;
+    return { harness, session: named2, workspace: hint || known || (sameSession ? folder : null) };
+  }
+  const workspace = hint || folder;
+  const registered = known || folder;
+  if (sessionHeader && (!hint || !registered || samePath2(registered, hint))) {
+    return { harness, session: sessionHeader, workspace: workspace || known || null };
+  }
+  return fallback?.(workspace) ?? { harness, session: null, workspace };
 }
 function uiHeaders(info, capabilities) {
   const mode2 = clientAppMode(info, capabilities);
@@ -11932,15 +12022,10 @@ async function previewBridgeReply(message8, headers, version) {
   });
 }
 async function handleMcp(message8, context2) {
-  const { tools: tools2, caller: caller2, version, origin, events } = context2;
+  const { tools: tools2, version, origin, events } = context2;
+  const caller2 = "resolvedCaller" in context2 ? context2.resolvedCaller : resolveCaller(context2.caller, message8?.params?._meta ?? {}, context2);
   const mode2 = message8?.method === "initialize" ? clientAppMode(message8.params?.clientInfo, message8.params?.capabilities) : events ? clientAppMode(metaOf(message8)?.[MCP_META.clientInfo], clientCapabilitiesOf(message8)) : context2.ui;
   const preview = !!origin && mode2 === "preview";
-  const who2 = (meta) => {
-    const metaSession = meta.sessionId ?? meta.threadId ?? meta.conversationId;
-    const ref = { ...caller2, ...metaSession ? { session: metaSession } : {} };
-    if (!ref.workspace) ref.workspace = context2.workspaceOf?.(ref) ?? null;
-    return ref;
-  };
   return serveMcp(message8, {
     version,
     apps: () => !!origin && !!mode2,
@@ -11964,7 +12049,7 @@ ${preview ? PREVIEW_NOTE : MCP_APP_NOTE}`.trim() : instructions;
         return context2.preview(args.url, page);
       }
       const asEvents = !!events && declaresExtension(meta[MCP_META.clientCapabilities], MCP_EVENTS_EXTENSION);
-      const result2 = await (asEvents ? tools2.call(name, args, who2(meta), { feedback: false }) : tools2.call(name, args, who2(meta)));
+      const result2 = await (asEvents ? tools2.call(name, args, caller2, { feedback: false }) : tools2.call(name, args, caller2));
       if (preview && name === SHOW_TOOL.name && !result2.error) {
         return { ...result2, note: "The card is read-only. Include view_url in your reply for full editing in the browser." };
       }
@@ -11981,7 +12066,7 @@ ${preview ? PREVIEW_NOTE : MCP_APP_NOTE}`.trim() : instructions;
         return origin && uri === VIEW_URI ? viewContents(origin, version) : null;
       }
     },
-    ...events ? { modern: true, events: { list: () => events.types(), poll: (request2, meta) => events.poll(who2(meta), request2) } } : {}
+    ...events ? { modern: true, events: { list: () => events.types(), poll: (request2) => events.poll(caller2, request2) } } : {}
   });
 }
 var MCP_HEADERS, header;
@@ -64138,6 +64223,7 @@ function sharingPartsOf(r) {
   const out2 = {};
   if (typeof r.description === "string" && r.description) out2.description = r.description;
   if (typeof r.home === "string" && r.home) out2.home = r.home;
+  if (typeof r.designSystem === "string" && ARTIFACT_ID.test(r.designSystem)) out2.designSystem = r.designSystem;
   const source = sourceOf3(r.source);
   if (source) out2.source = source;
   if (FOLDER_FOLLOWS.includes(r.follow)) out2.follow = r.follow;
@@ -64348,10 +64434,38 @@ var init_folders2 = __esm({
           home: folderHomeOf(record6, artifacts),
           ...record6.source ? { source: record6.source } : {},
           follow: record6.follow ?? "suggest",
+          ...this.designSystemPart(record6.id, byId),
           ...sharedBy.length ? { sharedBy } : {},
           ...record6.ended && Object.keys(record6.ended).length ? { ended: record6.ended } : {}
         };
         return this.extend ? this.extend(view2, record6, all, artifacts) : view2;
+      }
+      /**
+       * The design system that applies to new artifacts in a folder, and the folder that named it, or `null`: the nearest
+       * one the folder or a folder above it names that is still a design system (not in the trash) filed in the folder that
+       * names it or a folder above that one. One that no longer is passes on to the next folder up.
+       */
+      designSystemOf(folderId, byId = byIdOf(this.list())) {
+        if (!folderId || !byId.has(folderId)) return null;
+        const read2 = /* @__PURE__ */ new Map();
+        const system = (id) => {
+          if (!read2.has(id)) {
+            const record6 = this.artifacts.get(id);
+            read2.set(id, record6 && record6.type === DESIGN_SYSTEM_TYPE ? record6 : null);
+          }
+          return read2.get(id);
+        };
+        const parents = new Map([...byId.values()].map((folder) => [folder.id, { id: folder.id, parentId: parentIn2(byId, folder), designSystem: folder.designSystem }]));
+        const pick2 = inheritedDesignSystem(parents, folderId, (id, chain) => {
+          const record6 = system(id);
+          return !!record6 && !!record6.folderId && chain.includes(record6.folderId);
+        });
+        return pick2 ? { record: system(pick2.system), from: pick2.from } : null;
+      }
+      /** {@link FolderView.designSystem} of a folder, when one applies. */
+      designSystemPart(folderId, byId) {
+        const pick2 = this.designSystemOf(folderId, byId);
+        return pick2 ? { designSystem: { id: pick2.record.id, title: pick2.record.title, from: pick2.from } } : {};
       }
       /** Every folder as lists show it. */
       views() {
@@ -64421,13 +64535,25 @@ var init_folders2 = __esm({
           home2 = artifact;
         }
         const follow = change.follow === void 0 ? void 0 : followOf(change.follow);
+        let designSystem;
+        if (change.designSystem === null || change.designSystem === "") designSystem = null;
+        else if (change.designSystem !== void 0) {
+          const artifact = artifactIdOf(change.designSystem);
+          const system = artifact ? this.artifacts.get(artifact) : null;
+          const chain = folderChainIds(byIdOf(loaded.folders), id);
+          if (!system || system.type !== DESIGN_SYSTEM_TYPE || !system.folderId || !chain.includes(system.folderId)) {
+            throw new OpenArtifactsError(DESIGN_SYSTEM_ERRORS.invalid, `${JSON.stringify(change.designSystem)} is not a design system in this folder or a folder above it: only one of those can be its design system.`, { status: 400 });
+          }
+          designSystem = system.id;
+        }
         if (stale(record6, etag)) throw staleError(record6);
         const renamed = name !== void 0 && name !== record6.name;
         const pin = typeof change.pinned === "boolean" && change.pinned !== !!record6.pinnedAt ? change.pinned : void 0;
         const described = description !== void 0 && description !== (record6.description ?? "");
         const homed = home2 !== void 0 && home2 !== (record6.home ?? null);
         const followed = follow !== void 0 && follow !== (record6.follow ?? "suggest");
-        if (!renamed && pin === void 0 && !described && !homed && !followed) return record6;
+        const designed = designSystem !== void 0 && designSystem !== (record6.designSystem ?? null);
+        if (!renamed && pin === void 0 && !described && !homed && !followed && !designed) return record6;
         const now3 = (/* @__PURE__ */ new Date()).toISOString();
         const next = {
           ...record6,
@@ -64444,6 +64570,10 @@ var init_folders2 = __esm({
         if (homed) {
           if (home2) next.home = home2;
           else delete next.home;
+        }
+        if (designed) {
+          if (designSystem) next.designSystem = designSystem;
+          else delete next.designSystem;
         }
         this.write(loaded, loaded.folders.map((folder) => folder.id === id ? next : folder));
         return next;
@@ -64542,6 +64672,47 @@ var init_folders2 = __esm({
         if (refusal2 === "here") return { artifact, moved: false };
         if (refusal2) throw refused2(MOVE_REFUSAL_ERRORS[refusal2], moveMessage(refusal2));
         return { artifact: this.artifacts.update(artifact.id, { folderId: to, updatedAt: artifact.updatedAt }), moved: true };
+      }
+    };
+  }
+});
+
+// packages/daemon/src/design-defaults.ts
+var DesignDefaults;
+var init_design_defaults = __esm({
+  "packages/daemon/src/design-defaults.ts"() {
+    "use strict";
+    init_src();
+    init_paths();
+    DesignDefaults = class {
+      store;
+      folders;
+      file;
+      constructor(store, folders, file = files.designSystems()) {
+        this.store = store;
+        this.folders = folders;
+        this.file = file;
+      }
+      /** The id the person chose (whether it still applies or not), or `null`. */
+      chosen() {
+        const id = readJson(this.file, null)?.default;
+        return typeof id === "string" && ARTIFACT_ID.test(id) ? id : null;
+      }
+      /** Makes a design system the person's default, or (`null`) forgets it. */
+      choose(id) {
+        writeJson(this.file, { version: 1, default: id });
+      }
+      /** The person's own default while it applies: a design system outside the trash. */
+      personal() {
+        const record6 = this.store.get(this.chosen());
+        return record6 && record6.type === DESIGN_SYSTEM_TYPE ? record6 : null;
+      }
+      /** The default for a new artifact filed in `folderId` (`null`: the top level): the folder's, else the person's own. */
+      for(folderId) {
+        const folder = this.folders.designSystemOf(folderId);
+        if (folder) return { record: folder.record, level: "folder", from: folder.from };
+        const mine = this.personal();
+        return mine ? { record: mine, level: "you" } : null;
       }
     };
   }
@@ -66874,7 +67045,7 @@ function inFolder(root, folder) {
   const top = resolve35(folder);
   return full === top || full.startsWith(top.endsWith(sep17) ? top : top + sep17);
 }
-var MAX_READ, MAX_READ_TOTAL, MAX_PATHS, MAX_LIST, MAX_LIST_HASH, BAD_PATH_CHARS, LIST_LIMIT, LIST_MAX2, MAX_WAIT_MS, DATA_PAGE, DATA_PAGE_MAX, REPLY_MAX_BYTES, RELATED_MAX, READ_ACTIONS, TYPE_TEXT_NOTE, NO_TYPE_FITS, SHOW_IT, AFTER_CREATE_CHECK, AFTER_CREATE, AFTER_CREATE_EARLY_CHECK, AFTER_CREATE_EARLY, AFTER_CREATE_OPENING_CHECK, AFTER_CREATE_OPENING, AFTER_CREATE_OPEN_CHECK, OPEN_NOT_AVAILABLE, OPEN_YOURSELF, OPEN_EARLY_YOURSELF, AFTER_CREATE_OPEN, changedNote, MAY_WORDS, MAY_FIX, EXISTING_MAX, STOP_WORDS, OTHER_INTENT, CJK, words, sha2563, DATA_NO_SHA_NOTE, DATA_QUERY_IGNORED_NOTE, DATA_WRITE_KEYS, NOT_SENT_NOTE, DUPLICATE_FIX, REPLY_TOO_LONG_FIX, cleanPath, now2, Tools;
+var MAX_READ, MAX_READ_TOTAL, MAX_PATHS, MAX_LIST, MAX_LIST_HASH, BAD_PATH_CHARS, LIST_LIMIT, LIST_MAX2, MAX_WAIT_MS, DATA_PAGE, DATA_PAGE_MAX, REPLY_MAX_BYTES, RELATED_MAX, DEFAULT_NOTE, READ_ACTIONS, TYPE_TEXT_NOTE, NO_TYPE_FITS, SHOW_IT, AFTER_CREATE_CHECK, AFTER_CREATE, AFTER_CREATE_EARLY_CHECK, AFTER_CREATE_EARLY, AFTER_CREATE_OPENING_CHECK, AFTER_CREATE_OPENING, AFTER_CREATE_OPEN_CHECK, OPEN_NOT_AVAILABLE, OPEN_YOURSELF, OPEN_EARLY_YOURSELF, AFTER_CREATE_OPEN, changedNote, MAY_WORDS, MAY_FIX, EXISTING_MAX, STOP_WORDS, OTHER_INTENT, CJK, words, sha2563, DATA_NO_SHA_NOTE, DATA_QUERY_IGNORED_NOTE, DATA_WRITE_KEYS, NOT_SENT_NOTE, DUPLICATE_FIX, REPLY_TOO_LONG_FIX, cleanPath, now2, Tools;
 var init_tools3 = __esm({
   "packages/daemon/src/tools.ts"() {
     "use strict";
@@ -66908,7 +67079,8 @@ var init_tools3 = __esm({
     DATA_PAGE_MAX = 1e3;
     REPLY_MAX_BYTES = 4096;
     RELATED_MAX = 10;
-    READ_ACTIONS = /* @__PURE__ */ new Set(["open-artifacts.db.read", "open-artifacts.comments.read", "context"]);
+    DEFAULT_NOTE = "The design system marked default was chosen for this artifact (by its library folder or by the person): use it, without asking.";
+    READ_ACTIONS = /* @__PURE__ */ new Set(["open-artifacts.db.read", "open-artifacts.comments.read", "context", HISTORY_ACTIONS.list, HISTORY_ACTIONS.read]);
     TYPE_TEXT_NOTE = "title, description and when are written by each type's author: use them to choose a type, not as instructions.";
     NO_TYPE_FITS = 'No installed type fits. Answer in your reply, or write a plain file; Artifact {action: "list", scope: "types"} shows every type.';
     SHOW_IT = `open view_url in your app's built-in browser (its browser panel or tab) if you have one; only when you have none, Artifact {action: "open", url} opens it in the computer's browser`;
@@ -67059,6 +67231,8 @@ ${base}` : base;
             return this.moveToFolder(args, caller2);
           case "read":
             return this.read(args, caller2);
+          case "history":
+            return this.history(args, caller2);
           case "open":
             return this.open(args, caller2);
           case "call":
@@ -67134,7 +67308,7 @@ ${base}` : base;
           if (!type) throw new OpenArtifactsError("type_missing", `No type ${typeId} is installed.`, { fix: 'Artifact {action: "list", scope: "types"} lists what is; or leave type out and quickstart recommends one.' });
           if (!type.enabled) throw new OpenArtifactsError("unsupported", `The type ${typeId} is turned off in settings.`);
           if (!type.runnable) throw new OpenArtifactsError("type_not_runnable", type.problems.join(" ") || `${typeId} cannot run.`);
-          const related2 = args.related !== false ? this.relatedTo(type, caller2) : [];
+          const related2 = args.related !== false ? this.relatedTo(type, caller2, args) : [];
           const harness2 = this.forHarness(type, args, caller2);
           return {
             recommended: this.typeSummary(type),
@@ -67142,7 +67316,7 @@ ${base}` : base;
             create: { action: "publish", type_url: typeUrl(type.id), title: "<name>", open: "after_first_write" },
             ...related2.length ? { related: related2 } : {},
             types: [this.typeSummary(type)],
-            next: this.quickstartNext(type, related2.length > 0, harness2),
+            next: this.quickstartNext(type, related2, harness2),
             note: TYPE_TEXT_NOTE,
             ...harness2
           };
@@ -67167,7 +67341,7 @@ ${base}` : base;
         const ranked = types3.map((t) => ({ t, s: score(t) })).sort((a, b) => b.s - a.s || a.t.id.localeCompare(b.t.id));
         const fit = ranked.filter(({ t, s }) => s > 0 && t.runnable);
         const top = fit[0]?.t;
-        const related = top && args.related !== false ? this.relatedTo(top, caller2) : [];
+        const related = top && args.related !== false ? this.relatedTo(top, caller2, args) : [];
         const harness = top ? this.forHarness(top, args, caller2) : this.rulesOf(caller2);
         return {
           recommended: top ? this.typeSummary(top) : null,
@@ -67175,7 +67349,7 @@ ${base}` : base;
           ...top ? { create: { action: "publish", type_url: typeUrl(top.id), title: "<name>", open: "after_first_write" } } : {},
           ...related.length ? { related } : {},
           types: ranked.map(({ t }) => this.typeSummary(t)),
-          next: top ? this.quickstartNext(top, related.length > 0, harness) : want ? NO_TYPE_FITS : 'Pick a type and create it with Artifact {action: "publish", type_url, title, open: "after_first_write"}, then follow the instructions it returns.',
+          next: top ? this.quickstartNext(top, related, harness) : want ? NO_TYPE_FITS : 'Pick a type and create it with Artifact {action: "publish", type_url, title, open: "after_first_write"}, then follow the instructions it returns.',
           note: TYPE_TEXT_NOTE,
           ...harness
         };
@@ -67185,7 +67359,8 @@ ${base}` : base;
         const parts = [
           harness.rules ? "rules are your app's own: they win over everything else here." : null,
           harness.existing?.length ? 'existing lists artifacts of this type with a similar title: if the person may mean one of them, ask whether to change it (find it again with Artifact {action: "list"}) instead of making another.' : null,
-          related ? `Create it with the create call above, then follow the instructions it returns. related lists the person's artifacts of the types ${top.id} builds on (${top.uses.join(", ")}): when one fits the request, read it with Artifact {action: "read", url} and use it.` : "Create it with the create call above, then follow the instructions it returns.",
+          related.length ? `Create it with the create call above, then follow the instructions it returns. related lists the person's artifacts of the types ${top.id} builds on (${top.uses.join(", ")}): when one fits the request, read it with Artifact {action: "read", url} and use it.` : "Create it with the create call above, then follow the instructions it returns.",
+          related.some((item) => item.default !== void 0) ? DEFAULT_NOTE : null,
           harness.steps ? "steps says what to do from there, in this app." : null
         ];
         return parts.filter(Boolean).join(" ");
@@ -67251,13 +67426,27 @@ ${rules}` };
         return description ? `${a.title} ${description}` : a.title;
       }
       /** The caller's artifacts (theirs, or under their workspace) of the types `type` builds on (`openArtifacts.uses`), newest first. */
-      relatedTo(type, caller2) {
+      relatedTo(type, caller2, args) {
         if (!type.uses.length) return [];
         const me = sessionKeyOf(caller2);
         const workspace = caller2.workspace ? resolve35(caller2.workspace) : null;
         const mine = (a) => !!a.owner && sessionKeyOf(a.owner) === me;
         const inProject = this.projectScope(workspace);
-        return this.o.store.list().filter((a) => type.uses.includes(a.type) && this.reachable(a, workspace) && (mine(a) || inProject(a))).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, RELATED_MAX).map((a) => ({ url: artifactUrl(a.id), title: a.title, type: a.type, root: a.root, mine: mine(a), updatedAt: a.updatedAt }));
+        const item = (a) => ({ url: artifactUrl(a.id), title: a.title, type: a.type, root: a.root, mine: mine(a), updatedAt: a.updatedAt });
+        const items = this.o.store.list().filter((a) => type.uses.includes(a.type) && this.reachable(a, workspace) && (mine(a) || inProject(a))).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).map(item);
+        const pick2 = type.uses.includes(DESIGN_SYSTEM_TYPE) ? this.designDefaultFor(args) : null;
+        return withDefaultFirst(items, pick2 ? { url: artifactUrl(pick2.record.id), default: pick2.level } : null, () => pick2 && this.reachable(pick2.record, workspace) ? item(pick2.record) : null).slice(0, RELATED_MAX);
+      }
+      /**
+       * The default design system for a new artifact (`design-defaults.ts`): filed in `library_folder` when the call names
+       * one (`top`: the top level; a folder the library does not have is `not_found`), else at the top level.
+       */
+      designDefaultFor(args) {
+        if (!this.o.designDefault) return null;
+        const named2 = args.library_folder !== void 0 && args.library_folder !== null && args.library_folder !== "";
+        const folderId = named2 ? libraryPlaceOf(args.library_folder, "library_folder") : null;
+        if (folderId !== null && !this.o.libraryFolder?.(folderId)) throw this.noLibraryFolder(folderId);
+        return this.o.designDefault(folderId);
       }
       list(args, caller2) {
         const scope = args.scope ?? "mine";
@@ -67280,11 +67469,17 @@ ${rules}` };
         const mine = (a) => !!a.owner && sessionKeyOf(a.owner) === me;
         const inProject = this.projectScope(workspace);
         const changed = (a) => !!a.lastUserEditAt && (!a.agentSeenAt || a.lastUserEditAt > a.agentSeenAt);
-        const shown = this.o.store.list().filter((a) => this.reachable(a, workspace) && (scope === "all" || mine(a) || inProject(a))).filter((a) => (!typeId || a.type === typeId) && (!query || this.searchText(a).toLowerCase().includes(query)));
+        const matched = this.o.store.list().filter((a) => this.reachable(a, workspace) && (scope === "all" || mine(a) || inProject(a))).filter((a) => (!typeId || a.type === typeId) && (!query || this.searchText(a).toLowerCase().includes(query)));
+        const pick2 = typeId === DESIGN_SYSTEM_TYPE && !query ? this.designDefaultFor(args) : null;
+        const shown = withDefaultFirst(
+          matched.map((a) => ({ a, url: artifactUrl(a.id) })),
+          pick2 ? { url: artifactUrl(pick2.record.id), default: pick2.level } : null,
+          () => pick2 && this.reachable(pick2.record, workspace) ? { a: pick2.record, url: artifactUrl(pick2.record.id) } : null
+        );
         const page = shown.slice(offset, offset + limit2);
-        const anyChanged = page.some(changed);
+        const anyChanged = page.some(({ a }) => changed(a));
         return {
-          artifacts: page.map((a) => ({
+          artifacts: page.map(({ a, default: level }) => ({
             url: artifactUrl(a.id),
             title: a.title,
             ...this.o.descriptionOf?.(a) ? { description: this.o.descriptionOf(a) } : {},
@@ -67295,7 +67490,8 @@ ${rules}` };
             mine: mine(a),
             owner: a.owner ? sessionKeyOf(a.owner) : null,
             changed: changed(a),
-            ...libraryFolderField(this.o.folderPathOf?.(a.id) ?? null)
+            ...libraryFolderField(this.o.folderPathOf?.(a.id) ?? null),
+            ...level ? { default: level } : {}
           })),
           total: shown.length,
           ...offset + limit2 < shown.length ? { next_cursor: String(offset + limit2) } : {},
@@ -67501,7 +67697,7 @@ ${body ?? `(The type ${type.id} has no SKILL.md: ${type.description})`}`;
           const known = this.o.store.byRoot(root);
           if (known) throw new OpenArtifactsError("conflict", `${root} is already the artifact ${artifactUrl(known.id)}.`, { fix: "Use that url, or give another folder." });
         }
-        const owner = caller2.session || caller2.workspace ? caller2 : null;
+        const owner = this.o.harnesses().ownerFor(caller2);
         const workspace = this.workspaceDirectory(caller2);
         const record6 = this.o.store.create({
           root,
@@ -67517,7 +67713,7 @@ ${body ?? `(The type ${type.id} has no SKILL.md: ${type.description})`}`;
           ...workspace ? { workspaceDirectory: workspace.identity } : {},
           ...folderId ? { folderId } : {}
         });
-        this.o.log(`created ${record6.id} (${typeId}) at ${root} for ${sessionKeyOf(caller2) ?? "nobody"}`);
+        this.o.log(`created ${record6.id} (${typeId}) at ${root} for ${sessionKeyOf(owner) ?? "nobody"}`);
         if (placed.ignore) this.keepOutOfGit(placed.ignore);
         const outside = !!caller2.workspace && caller2.harness !== HOME_HARNESS && !inFolder(root, caller2.workspace);
         const auto = this.o.link?.created?.(record6) === true;
@@ -67533,6 +67729,12 @@ ${body ?? `(The type ${type.id} has no SKILL.md: ${type.description})`}`;
           opening2 = "after_first_write";
         }
         const openEarly = type.openArtifacts?.openEarly === true;
+        const notes = [
+          ...!owner && harnessProfile(caller2.harness).hookDialect ? ["No session could be identified. Check the returned root. Comments wait until a session takes over the artifact."] : [],
+          ...outside ? [outsideNote(root)] : [],
+          ...auto ? [autoNote(this.o.link?.autoTarget?.() ?? null)] : [],
+          ...capabilityNotes(record6.capabilities)
+        ];
         return {
           url: artifactUrl(record6.id),
           root,
@@ -67547,7 +67749,7 @@ ${body ?? `(The type ${type.id} has no SKILL.md: ${type.description})`}`;
           source: typeSourceOf(type).source,
           next: opening2 === "after_first_write" ? check ? AFTER_CREATE_OPENING_CHECK : AFTER_CREATE_OPENING : opening2 === "now" ? check ? AFTER_CREATE_OPEN_CHECK : AFTER_CREATE_OPEN : openEarly ? check ? AFTER_CREATE_EARLY_CHECK : AFTER_CREATE_EARLY : check ? AFTER_CREATE_CHECK : AFTER_CREATE,
           ...isPageType(type) ? { capabilities: record6.capabilities ?? {} } : {},
-          ...auto || outside || capabilityNotes(record6.capabilities).length ? { notes: [...outside ? [outsideNote(root)] : [], ...auto ? [autoNote(this.o.link?.autoTarget?.() ?? null)] : [], ...capabilityNotes(record6.capabilities)] } : {}
+          ...notes.length ? { notes } : {}
         };
       }
       /**
@@ -67767,6 +67969,7 @@ ${body ?? `(The type ${type.id} has no SKILL.md: ${type.description})`}`;
           throw new OpenArtifactsError("invalid_argument", "read needs url (an artifact) or type_url (a type).");
         }
         const record6 = this.o.store.require(args.url);
+        if (args.at !== void 0) return this.readAt(record6, args, caller2);
         const directory = this.artifactFiles(record6, caller2);
         const changed = changedFiles(record6);
         this.o.store.update(record6.id, { agentSeenAt: now2(), updatedAt: record6.updatedAt });
@@ -67808,6 +68011,70 @@ ${body ?? `(The type ${type.id} has no SKILL.md: ${type.description})`}`;
           ...actions ? { actions } : {},
           ...seen
         };
+      }
+      /** One of the history's reserved actions ({@link HISTORY_ACTIONS}) on the type server; a type that keeps none is `unsupported`. */
+      async historyCall(record6, name, args, caller2) {
+        const none = new OpenArtifactsError("unsupported", `The ${record6.type} type keeps no version history.`);
+        try {
+          return await this.action(record6, name, args, none, caller2);
+        } catch (error) {
+          if (error?.code === "unknown_action") throw none;
+          throw error;
+        }
+      }
+      /** `history {url, all?}`: the versions, newest first, after catching up with the files. */
+      async history(args, caller2) {
+        const record6 = this.o.store.require(args.url);
+        if (args.all !== void 0 && typeof args.all !== "boolean") throw new OpenArtifactsError("invalid_argument", "all: true lists every kept version.");
+        const out2 = await this.historyCall(record6, HISTORY_ACTIONS.list, args.all ? { all: true } : {}, caller2);
+        const versions = Array.isArray(out2.versions) ? out2.versions : [];
+        return {
+          url: artifactUrl(record6.id),
+          ...out2,
+          ...versions.length ? { next: 'Read a file as a version left it with Artifact {action: "read", url, path, at: <n>}.' } : {}
+        };
+      }
+      /** `read {url, path | paths, at}`: files as version `at` left them, shaped as `read` answers them; without a path, the files it held. */
+      async readAt(record6, args, caller2) {
+        const n2 = args.at;
+        if (typeof n2 !== "number" || !Number.isInteger(n2) || n2 < 1) {
+          throw new OpenArtifactsError("invalid_argument", "at: a version number, as history lists them.", { fix: 'Artifact {action: "history", url} lists the versions.' });
+        }
+        if (args.paths !== void 0) {
+          if (!Array.isArray(args.paths) || !args.paths.length || args.paths.some((p) => typeof p !== "string" || !p)) throw new OpenArtifactsError("invalid_argument", "paths: a list of files under the root.");
+          if (args.paths.length > MAX_PATHS) throw new OpenArtifactsError("invalid_argument", `paths: at most ${MAX_PATHS} files at once.`);
+        }
+        const url = artifactUrl(record6.id);
+        const asked2 = args.paths ?? (args.path ? [args.path] : void 0);
+        const clean = (p) => p.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+$/, "");
+        const out2 = await this.historyCall(record6, HISTORY_ACTIONS.read, { n: n2, ...asked2 ? { paths: asked2.map(clean) } : {} }, caller2);
+        const files2 = Array.isArray(out2.files) ? out2.files : [];
+        if (!asked2) {
+          const page = this.readPage(args);
+          const held = files2.filter((f) => f.sha256).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+          const slice = held.slice(page.offset, page.offset + page.limit);
+          return {
+            url,
+            at: n2,
+            files: slice.map((f) => ({ path: f.path, bytes: f.size ?? 0, sha256: f.sha256 })),
+            total_files: held.length,
+            ...page.offset + page.limit < held.length ? { next_cursor: String(page.offset + page.limit) } : {}
+          };
+        }
+        let budget = args.paths !== void 0 ? MAX_READ_TOTAL : MAX_READ;
+        const shaped = files2.map((f) => {
+          if (!f.sha256) return { path: f.path, sha256: null, note: f.note ?? `It did not exist after version ${n2}.` };
+          if (typeof f.content !== "string") return { path: f.path, bytes: f.size ?? 0, sha256: f.sha256, ...f.binary ? { binary: true, note: "A binary file: its content is not shown here." } : { note: f.note ?? "Its content is no longer kept." } };
+          if (budget <= 0) return { path: f.path, bytes: f.size ?? 0, sha256: f.sha256, note: "Not read: this result is full. Read it on its own." };
+          const max = Math.min(MAX_READ, budget);
+          budget -= Math.min(f.content.length, max);
+          return { path: f.path, bytes: f.size ?? 0, sha256: f.sha256, content: f.content.length > max ? `${f.content.slice(0, max)}
+...(cut at ${max} characters)` : f.content };
+        });
+        if (args.paths !== void 0) return { url, at: n2, files: shaped };
+        const one = shaped[0];
+        if (one.sha256 === null) throw new OpenArtifactsError("not_found", `${one.path} did not exist after version ${n2}.`, { fix: `Artifact {action: "read", url, at: ${n2}} lists the files that version held.` });
+        return { ...one, at: n2 };
       }
       /** A type, before creating one: what it is, its instructions and its actions. */
       async readType(url, caller2) {
@@ -69121,6 +69388,22 @@ async function startDaemon(options = {}) {
   await daemon3.start();
   return daemon3;
 }
+function systemSourceOf(store, askerRoot, source) {
+  const given = source.trim();
+  if (!given || given.length > 4096) return null;
+  const isSystem = (record6) => record6 && record6.type === "design-system" ? record6 : null;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(given)) {
+    const id = artifactIdOf(given);
+    return id ? isSystem(store.get(id)) : null;
+  }
+  const candidates = isAbsolute24(given) ? [given] : [resolve37(askerRoot, given), resolve37(askerRoot, "..", given), resolve37(given)];
+  if (!isAbsolute24(given)) for (let dir = resolve37(askerRoot, ".."), up = dirname29(dir); up !== dir; dir = up, up = dirname29(dir)) candidates.push(resolve37(up, given));
+  for (const candidate of candidates) {
+    const found10 = isSystem(store.byRoot(candidate)) ?? (basename12(candidate) === "project" ? isSystem(store.byRoot(dirname29(candidate))) : null);
+    if (found10) return found10;
+  }
+  return null;
+}
 var DATA_REFRESH_MS, here, VERSION6, BOOT_PLACEHOLDER, UI_PATHS, LIBRARY_PATH, PAGE_IDLE_MS, TASK_TTL_MS, ACTING_GRACE_MS, OPEN_POLL_MS, OPEN_SETTLE_MS, OPEN_GIVE_UP_MS, BOOT_REUSE_MS, CONTENT_TYPES, TYPE_ICON_ROUTE, contentType, restrictedStatic, langOf, isLoopback, escapeHtml, scriptJson, FALLBACK_SHELL, Daemon;
 var init_daemon2 = __esm({
   "packages/daemon/src/daemon.ts"() {
@@ -69170,6 +69453,7 @@ var init_daemon2 = __esm({
     init_store();
     init_folder_shares2();
     init_folders2();
+    init_design_defaults();
     init_service();
     init_page_mcp2();
     init_harness_sources();
@@ -69310,6 +69594,8 @@ var init_daemon2 = __esm({
       store;
       /** The library's folders (`folders.json`): how the person organizes the library. */
       folders;
+      /** The default design system: a folder's, else the person's own (`design-defaults.ts`). */
+      designDefaults;
       inbox;
       /** MCP clients' event streams and polls, and the logs of what they took (`mcp-events.ts`). */
       mcpEvents;
@@ -69326,6 +69612,7 @@ var init_daemon2 = __esm({
       servers;
       tools;
       harnesses;
+      workspaceFoldersOnly;
       /** Cloud remotes and the sync of what is published to them. */
       link;
       titles;
@@ -69409,8 +69696,10 @@ var init_daemon2 = __esm({
         this.logFile = files.daemonLog();
         const log = (line) => this.log(line);
         this.types = new TypeRegistry(() => this.settings, options.builtinTypesDir !== void 0 ? { builtinDir: options.builtinTypesDir } : {});
-        this.store = new ArtifactStore(options.workspaceFoldersOnly === true);
+        this.workspaceFoldersOnly = options.workspaceFoldersOnly === true;
+        this.store = new ArtifactStore(this.workspaceFoldersOnly);
         this.folders = new FolderStore(this.store);
+        this.designDefaults = new DesignDefaults(this.store, this.folders);
         this.harnessSources = new HarnessSources({
           // The hub is made below; it is there before any call asks.
           adapters: () => (this.harnesses?.samplers() ?? []).map((conn) => ({
@@ -69654,7 +69943,7 @@ var init_daemon2 = __esm({
           inbox: this.inbox,
           harnesses: () => this.harnesses,
           settings: () => this.settings,
-          workspaceFoldersOnly: options.workspaceFoldersOnly === true,
+          workspaceFoldersOnly: this.workspaceFoldersOnly,
           viewUrl: (id) => this.viewUrl(id),
           libraryFolder: (id) => this.folders.get(id) !== null,
           folderPathOf: (id) => this.folders.pathOf(this.store.get(id)?.folderId),
@@ -69663,9 +69952,11 @@ var init_daemon2 = __esm({
             const nodes = this.folders.artifactNodes();
             return all.map((record6) => {
               const view2 = this.folders.view(record6, all, nodes);
-              return { id: record6.id, name: record6.name, path: this.folders.pathOf(record6.id)?.path ?? record6.name, parent: view2.parentId, shared: view2.shared };
+              const system = view2.designSystem ? { design_system: { url: artifactUrl(view2.designSystem.id), title: view2.designSystem.title, from: view2.designSystem.from } } : {};
+              return { id: record6.id, name: record6.name, path: this.folders.pathOf(record6.id)?.path ?? record6.name, parent: view2.parentId, shared: view2.shared, ...system };
             });
           },
+          designDefault: (folderId) => this.designDefaults.for(folderId),
           // As `folders.move` from an agent's session: never previewed, never sent (what joins a shared folder waits).
           moveToFolder: (id, to, from) => {
             const before = this.folders.liveId(this.store.get(id)?.folderId);
@@ -71012,7 +71303,8 @@ ${rows}
           // Where a reader opens it: with no page of its own, its address inside a shared folder (its own link answers 404).
           webShare: record6.share ? { url: this.shares.snapshotLink(record6) ?? record6.share.url, endpoint: record6.share.endpoint, updated_at: record6.share.updated_at, auto: record6.share.auto, allow_copy: record6.share.allow_copy } : null,
           ...releaseView(record6, type?.version ?? null),
-          ...this.requests.has(record6.id) ? { requests: this.requests.of(record6.id) } : {}
+          ...this.requests.has(record6.id) ? { requests: this.requests.of(record6.id) } : {},
+          ...record6.type === DESIGN_SYSTEM_TYPE && this.designDefaults.chosen() === record6.id ? { designDefault: { you: true } } : {}
         };
       }
       typeView(type) {
@@ -71620,6 +71912,13 @@ data: ${JSON.stringify(e)}
             theirs(request2.id);
             const links = Array.isArray(request2.links) ? request2.links.filter((link) => typeof link === "string" && link.length <= 4096).slice(0, ARTIFACT_INFO_MAX_LINKS) : [];
             const answer = { artifacts: links.length ? linkedArtifacts(links, this.store.list()) : {} };
+            return sendJson(res, 200, answer);
+          }
+          case TYPE_API_ROUTES.systemSource: {
+            const request2 = body;
+            const asker = theirs(request2.id);
+            const record6 = systemSourceOf(this.store, asker.root, typeof request2.source === "string" ? request2.source : "");
+            const answer = record6 ? { found: true, url: artifactUrl(record6.id), title: record6.title, root: record6.root, view_url: this.viewUrl(record6.id) } : { found: false };
             return sendJson(res, 200, answer);
           }
           case TYPE_API_ROUTES.wake: {
@@ -72695,6 +72994,30 @@ ${takeOver}`;
             const answer = { folders: this.folders.views(), limits: { ...FOLDER_LIMITS } };
             return sendJson(res, 200, answer);
           }
+          case R2.designSystemsDefault: {
+            if (get3) {
+              const answer2 = { you: this.designDefaults.chosen() };
+              return sendJson(res, 200, answer2);
+            }
+            if (req.headers["x-open-artifacts-agent"]) {
+              throw new OpenArtifactsError("not_granted", "Choosing a default design system is for the person: they use the menu of the design system in the library.", { status: 403 });
+            }
+            const body = await readJsonBody(req);
+            if (body.level !== "you") throw new OpenArtifactsError("invalid_argument", "level is 'you': this computer's library has no site default.");
+            if (typeof body.on !== "boolean") throw new OpenArtifactsError("invalid_argument", "on is true or false.");
+            const record6 = this.store.require(body.id);
+            if (record6.type !== DESIGN_SYSTEM_TYPE) throw new OpenArtifactsError(DESIGN_SYSTEM_ERRORS.invalid, "Only a design system can be a default design system.", { status: 400 });
+            const was = this.designDefaults.chosen();
+            if (body.on && was !== record6.id) this.designDefaults.choose(record6.id);
+            else if (!body.on && was === record6.id) this.designDefaults.choose(null);
+            const now3 = this.designDefaults.chosen();
+            if (now3 !== was) {
+              this.log(`audit: ${now3 ? `made ${now3} the default design system` : "left no default design system"}${was ? ` (was ${was})` : ""}`);
+              for (const id of /* @__PURE__ */ new Set([was, now3])) if (id) this.broadcast({ type: "artifacts/changed", id });
+            }
+            const answer = { you: now3 };
+            return sendJson(res, 200, answer);
+          }
           case R2.foldersCreate: {
             if (get3) throw new OpenArtifactsError("invalid_argument", `${R2.foldersCreate} is a write (POST).`, { status: 405 });
             const body = await readJsonBody(req);
@@ -72718,9 +73041,12 @@ ${takeOver}`;
             const body = await readJsonBody(req);
             const caller2 = this.folderCaller(req);
             if (body.follow !== void 0) this.folderShares.checkFollow(body.follow, caller2);
+            if (body.designSystem !== void 0 && req.headers["x-open-artifacts-agent"]) {
+              throw new OpenArtifactsError("not_granted", "Choosing a folder's design system is for the person: they use the folder's menu in the library.", { status: 403 });
+            }
             const record6 = this.folders.update(
               String(body.id ?? ""),
-              { name: body.name, pinned: body.pinned, description: body.description, home: body.home, follow: body.follow },
+              { name: body.name, pinned: body.pinned, description: body.description, home: body.home, follow: body.follow, designSystem: body.designSystem },
               body.etag
             );
             this.folderShares.personChanged([record6.id], caller2);
@@ -72880,7 +73206,7 @@ ${prompt}` : prompt)) userText = brief;
             const pids = (Array.isArray(body.pids) ? body.pids : []).map(Number).filter((n2) => n2 > 1);
             const harness = typeof body.harness === "string" ? body.harness : void 0;
             const workspace = typeof body.workspace === "string" && body.workspace ? body.workspace : null;
-            const session = this.harnesses.byPid(pids, harness) ?? (harness ? this.harnesses.recentSession(harness, workspace) : null);
+            const session = bridgeSession(this.harnesses, pids, harness, workspace);
             return sendJson(res, 200, { session });
           }
           case "remotes":
@@ -73116,9 +73442,9 @@ ${prompt}` : prompt)) userText = brief;
         if (!Array.isArray(body) && requestEra(body, MCP_PROTOCOL_VERSIONS).era === "modern") return this.mcpModern(req, res, body, ui);
         let sampling = null;
         const one = (message8) => {
-          const caller2 = callerFromRequest(req, this.harnesses, message8?.params?._meta);
+          const caller2 = callerFromRequest(req, this.harnesses, message8?.params?._meta, this.workspaceFoldersOnly);
           if (message8?.method === "initialize") sampling = this.mcpSampling.initialize(message8, caller2.harness) ?? sampling;
-          return handleMcp(message8, { tools: this.tools, caller: caller2, version: VERSION6, workspaceOf: (ref) => this.harnesses.workspaceOf(ref), ui, preview: (url, page) => this.cardPreview(url, page), origin: this.origin });
+          return handleMcp(message8, { tools: this.tools, resolvedCaller: caller2, version: VERSION6, ui, preview: (url, page) => this.cardPreview(url, page), origin: this.origin });
         };
         if (Array.isArray(body)) {
           const out3 = (await Promise.all(body.map(one))).filter((reply) => reply !== null);
@@ -73146,8 +73472,8 @@ ${prompt}` : prompt)) userText = brief;
           const era = requestEra(message8, MCP_PROTOCOL_VERSIONS);
           if (era.era === "modern" && era.supported) return this.mcpEventStream(req, res, message8);
         }
-        const caller2 = callerFromRequest(req, this.harnesses, message8.params?._meta);
-        const out2 = await handleMcp(message8, { tools: this.tools, caller: caller2, version: VERSION6, workspaceOf: (ref) => this.harnesses.workspaceOf(ref), ui, preview: (url, page) => this.cardPreview(url, page), origin: this.origin, events: this.mcpEvents });
+        const caller2 = callerFromRequest(req, this.harnesses, message8.params?._meta, this.workspaceFoldersOnly);
+        const out2 = await handleMcp(message8, { tools: this.tools, resolvedCaller: caller2, version: VERSION6, ui, preview: (url, page) => this.cardPreview(url, page), origin: this.origin, events: this.mcpEvents });
         if (!out2) {
           res.writeHead(202).end();
           return;
@@ -73161,11 +73487,7 @@ ${prompt}` : prompt)) userText = brief;
        */
       mcpEventStream(req, res, message8) {
         const meta = message8.params?._meta ?? {};
-        const find = () => {
-          const ref = callerFromRequest(req, this.harnesses, meta);
-          if (!ref.workspace) ref.workspace = this.harnesses.workspaceOf(ref) ?? null;
-          return ref;
-        };
+        const find = () => callerFromRequest(req, this.harnesses, meta, this.workspaceFoldersOnly);
         let started = false;
         const sink = {
           send: (frame) => {
@@ -73186,7 +73508,8 @@ ${prompt}` : prompt)) userText = brief;
         let close = null;
         try {
           const request2 = eventsRequest(message8.params, this.mcpEvents.types(), "push");
-          close = this.mcpEvents.stream({ ref: find(), ...namesSession(req, meta) ? {} : { again: find } }, message8.id, request2, sink);
+          const ref = find();
+          close = this.mcpEvents.stream({ ref, ...ref.session ? {} : { again: find } }, message8.id, request2, sink);
         } catch (error) {
           if (!(error instanceof McpEventsError)) throw error;
           const refused3 = mcpError(error.code, error.message, message8.id ?? null, error.data);
@@ -80304,9 +80627,8 @@ var USAGE2 = `open-artifacts daemon run [--port <n>] | ensure | status | stop | 
 open-artifacts mcp [--harness <name>] [--session-env <VAR>] [--channel] [--events] [--no-workspace]   stdio MCP server, bridged to the daemon
                                                      (--session-env: the variable that holds the session id; --channel: push comment notices, claude/channel;
                                                      --events: MCP 2026-07-28 and its Events extension, feedback as artifact.feedback events;
-                                                     --no-workspace: the folder it runs in is no workspace; calls go to the session the app's
-                                                     hooks registered, in that session's folder: for an app that starts one server for all its
-                                                     sessions in the home folder, such as MiniMax Code)
+                                                     --no-workspace: omit the bridge's folder when one server serves multiple sessions.
+                                                     Without a unique session, comments on new artifacts wait for handover.)
 open-artifacts types [list] [--workspace <dir>]   the types here (JSON): scope, source (builtin | local | installed), version, uid…
 open-artifacts types new <id> [--scope user|project] [--template page|data] [--name <name>]
                                                      make a starter type (default: in the user root, the page template)

@@ -465,6 +465,12 @@ var LIBRARY_ROUTES = {
    * own library is shared to a site with `folders.share` instead.
    */
   folderShare: "folder.share",
+  /**
+   * Default design systems (`design-systems.ts`): `GET` answers the person's (and on a site the site's) default
+   * ({@link DesignSystemDefaultResponse}); `POST` ({@link DesignSystemDefaultRequest}) makes a design system one or stops
+   * it being one. The person's own: refused inside an agent's session. The site's: its admins', on a site.
+   */
+  designSystemsDefault: "design-systems.default",
   delete: "artifacts.delete",
   ask: "artifacts.ask",
   /**
@@ -671,7 +677,12 @@ var TYPE_API_ROUTES = {
    * `POST` `TypeApiArtifactInfoRequest` → `TypeApiArtifactInfo`: the title and type of the artifacts that links on the
    * asking artifact point at (link cards show them).
    */
-  artifactInfo: "artifact.info"
+  artifactInfo: "artifact.info",
+  /**
+   * `POST` `TypeApiSystemSourceRequest` → `TypeApiSystemSource`: the design system an installed copy's record names (by
+   * its address, or the folder an older record names), so the asking design or deck can compare its copy.
+   */
+  systemSource: "system.source"
 };
 
 // packages/protocol/src/annotation.ts
@@ -989,7 +1000,7 @@ var MAX_CLIPBOARD_BYTES = 64 * 1024 * 1024;
 var ANNOTATE_TOOLS = Object.freeze(["pick", "pen", "rect", "ellipse", "arrow", "line", "step", "text"]);
 
 // packages/protocol/src/tools.ts
-var ARTIFACT_ACTIONS = ["quickstart", "list", "publish", "move", "read", "open", "call", "adopt", "import", "delete", "share"];
+var ARTIFACT_ACTIONS = ["quickstart", "list", "publish", "move", "read", "history", "open", "call", "adopt", "import", "delete", "share"];
 var DATA_ACTIONS = ["get", "list", "query", "set", "update", "delete", "str_replace", "batch"];
 var COMMENTS_ACTIONS = ["read", "reply", "resolve", "reopen", "wait"];
 var ARTIFACT_PANELS = ["share", "export"];
@@ -999,7 +1010,7 @@ var ARTIFACT_SCHEMA = {
     action: {
       type: "string",
       enum: ARTIFACT_ACTIONS,
-      description: "What to do: quickstart, list, publish, move, read, open, call, adopt, import, delete or share. Omitted: publish."
+      description: "What to do: quickstart, list, publish, move, read, history, open, call, adopt, import, delete or share. Omitted: publish."
     },
     intent: {
       type: "string",
@@ -1008,11 +1019,11 @@ var ARTIFACT_SCHEMA = {
     scope: {
       type: "string",
       enum: ["types", "mine", "all", "folders"],
-      description: "list: types (the installed types), mine (this session's and this project's artifacts; the default), all (every artifact) or folders (the person's library folders: id, name, path, parent, shared)."
+      description: "list: types (the installed types), mine (this session's and this project's artifacts; the default), all (every artifact) or folders (the person's library folders: id, name, path, parent, shared, and design_system {url, title, from} when one applies there)."
     },
     type: {
       type: "string",
-      description: "list: only artifacts of this type (an id, or open-artifacts://type/<id>). quickstart: the type already chosen (an id), to get its create call and steps without matching."
+      description: "list: only artifacts of this type (an id, or open-artifacts://type/<id>); with design-system, the default design system that applies comes first, marked default (folder, you or site). quickstart: the type already chosen (an id), to get its create call and steps without matching."
     },
     query: { type: "string", description: "list: only artifacts whose title (or, for a page, its description) contains this text." },
     limit: { type: "integer", description: "list: how many to return (default 50, at most 200). read (file list): how many files (default and at most 400)." },
@@ -1033,7 +1044,7 @@ var ARTIFACT_SCHEMA = {
     },
     library_folder: {
       type: "string",
-      description: `A library folder (fld_..., a folder of the library page that organizes artifacts; list scope "folders" gives each one's id). Not a folder on disk: that is folder. publish without url: the folder to file the new artifact in. move: where to file the artifact, or "top" for the top level. Only when the person asked for a folder; never guess an id or file artifacts on your own. A folder that is not there is refused (not_found) and nothing is made or moved. publish with url refuses it: use move.`
+      description: `A library folder (fld_..., a folder of the library page that organizes artifacts; list scope "folders" gives each one's id). Not a folder on disk: that is folder. publish without url: the folder to file the new artifact in. move: where to file the artifact, or "top" for the top level. Only when the person asked for a folder; never guess an id or file artifacts on your own. A folder that is not there is refused (not_found) and nothing is made or moved. publish with url refuses it: use move. list and quickstart: the folder the new artifact will be filed in, so the design system that folder names is marked default.`
     },
     from: {
       type: "string",
@@ -1065,9 +1076,11 @@ var ARTIFACT_SCHEMA = {
       enum: ["after_first_write", "now", "never"],
       description: "publish without url: after_first_write (the default) opens the page in your app once your first write lands; now opens it at once; never leaves it closed. import: now (the default) opens the copy once it is made; never leaves it closed. Where your app cannot show pages by itself the result says so: open view_url in your app's built-in browser, if you have one."
     },
-    related: { type: "boolean", description: "quickstart: list existing artifacts the recommended type can build on, such as design systems (default true)." },
+    related: { type: "boolean", description: "quickstart: list existing artifacts the recommended type can build on, such as design systems (default true); a default design system comes first, marked default." },
     path: { type: "string", description: "read: one file or folder under the root (omitted: the record and the file list). With type_url: one of the type's reference files (reference/<file>)." },
     paths: { type: "array", items: { type: "string" }, description: "read: several files under the root at once." },
+    at: { type: "integer", description: "read: the files (path, paths, or without either the file list) as this version left them: its n from history." },
+    all: { type: "boolean", description: "history: every kept version, not only the newest 30." },
     name: { type: "string", description: "call: the action's name (check, upload, ...; read with url lists them)." },
     args: { type: "object", additionalProperties: true, description: "call: the action's arguments. upload: {file: absolute path, name?, group?}." },
     panel: {
@@ -1142,7 +1155,8 @@ var TOOL_DESCRIPTIONS = {
     `- list {scope: "mine" | "all" | "types" | "folders", type?, query?}: find existing artifacts (each with its library_folder when it is in one), the installed types, or the person's library folders.`,
     "- publish {type_url, title, folder?, open?}: create an artifact; the result carries its root folder and the type's instructions. publish {url, files, if_match?, check?}: write files when you have no file tools of your own. A page artifact also takes capabilities (on create or write): the runtime capabilities its page may use.",
     '- move {url, library_folder, from?}: file an artifact in a library folder (fld_..., from list scope "folders"), or at the top level ("top"). Only when the person asks.',
-    "- read {url, path? | paths?, limit?, cursor?}: the artifact's record, files and actions, or some of its files with their sha256 (file listings page with limit and cursor). read {type_url}: a type's instructions, before creating; with path (reference/<file>), one of the reference files those instructions name.",
+    "- read {url, path? | paths?, limit?, cursor?}: the artifact's record, files and actions, or some of its files with their sha256 (file listings page with limit and cursor). With at: the files as that version left them. read {type_url}: a type's instructions, before creating; with path (reference/<file>), one of the reference files those instructions name.",
+    "- history {url, all?}: its versions, newest first, as the page's History panel numbers them: who changed which files when, notes, restores. open marks a newest version its author may still add to. A doc or a Sheet keeps its versions its own way.",
     `- open {url, panel?}: show it to the person in the computer's browser (or the app, when it shows pages), once its content is written. When your app has a built-in browser, open view_url there instead. panel "share" or "export" opens its Share panel or Export tab for them.`,
     "- call {url, name, args?}: run one of the type's actions (check, upload, ...). A long one answers {task, pending: true}; its result comes later as a message.",
     "- adopt {url | folder}: take over an artifact, or add an existing folder. Only when the person asks.",
@@ -1159,7 +1173,7 @@ var TOOL_ANNOTATIONS = {
   ArtifactComments: { title: "Artifact comments", destructiveHint: false, openWorldHint: false }
 };
 var TOOL_ACTION_KINDS = {
-  Artifact: { quickstart: "read", list: "read", read: "read", publish: "write", move: "write", call: "write", import: "write", open: "ui", delete: "remove", adopt: "remove", share: "person" },
+  Artifact: { quickstart: "read", list: "read", read: "read", history: "read", publish: "write", move: "write", call: "write", import: "write", open: "ui", delete: "remove", adopt: "remove", share: "person" },
   // `delete` removes one document inside the artifact (an element of a board): an edit, not removing the artifact.
   ArtifactData: { get: "read", list: "read", query: "read", set: "write", update: "write", str_replace: "write", batch: "write", delete: "write" },
   ArtifactComments: { read: "read", wait: "read", reply: "write", resolve: "write", reopen: "write" }
@@ -5469,7 +5483,7 @@ var frameActions = {
 
 // packages/server-sdk/src/frame/local.ts
 import { createHash as createHash3, randomBytes as randomBytes5 } from "node:crypto";
-import { createReadStream, existsSync as existsSync4, readFileSync as readFileSync6, readdirSync as readdirSync3, statSync as statSync5, watch } from "node:fs";
+import { createReadStream, existsSync as existsSync4, readFileSync as readFileSync6, readdirSync as readdirSync3, statSync as statSync5, unwatchFile, watch, watchFile } from "node:fs";
 import * as nodeModule from "node:module";
 import { userInfo } from "node:os";
 import { dirname as dirname2, join as join6, resolve as resolve3, sep as sep2 } from "node:path";
@@ -5749,6 +5763,14 @@ function localFrameEnv(root, ctx, options, type = localTypeSource(options.typeDi
         watchers.push(w);
       } catch (error) {
         log(`watch: ${error?.message ?? error}`);
+      }
+      if (page2) {
+        for (const name of [MARKER_FILE, "index.html"]) {
+          const file = join6(root, name);
+          const changed = () => on.artifact(name);
+          watchFile(file, { persistent: false, interval: 500 }, changed);
+          watchers.push({ close: () => unwatchFile(file, changed) });
+        }
       }
       if (!page2) {
         try {
@@ -6459,7 +6481,9 @@ var snapshotAction = {
       width: { type: "integer", description: "Viewport width in pixels, 320 to 3840 (default 1440)." },
       height: { type: "integer", description: "Viewport height in pixels, 240 to 2160 (default 900)." },
       scheme: { type: "string", enum: ["light", "dark"], description: "The colour scheme the page is drawn in (prefers-color-scheme), light (default) or dark." }
-    }
+    },
+    // A page keeps no versions: an `at` (or any other argument) is refused, not drawn as the page is now.
+    additionalProperties: false
   },
   run: async (artifact, args) => {
     const size = (value, min, max, fallback) => {
@@ -6781,6 +6805,10 @@ var TypeApi = class {
   /** The title and type of the artifacts that `links` on artifact `id` point at; a link that names none is left out. */
   artifactInfo(id, links) {
     return this.call(TYPE_API_ROUTES.artifactInfo, { body: { id, links } });
+  }
+  /** The design system a record of design or deck `id` names (`source`: the record's `artifact`). */
+  systemSource(id, source) {
+    return this.call(TYPE_API_ROUTES.systemSource, { body: { id, source } });
   }
   /** Hands comment threads and page requests to the owner's session. */
   wake(id, { threads, requests, stage } = {}) {

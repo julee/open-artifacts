@@ -76,8 +76,10 @@
       return out;
     }
     async function cap(capName, method, arg, own = false) {
+      const receiver = capName === "comments" && (method === "create" || method === "reply") ? comments.registration : null;
       const out = await post("cap", { cap: capName, method, args: [arg], client, brokerGen: gen, ...own ? { shell: true } : {} });
       if (out.error) throw out.error;
+      if (receiver) reportPosted(receiver, out.result?.threadId);
       return out.result;
     }
     let backoff = 500;
@@ -129,11 +131,15 @@
       }
       session.agent = next.agent;
       session.canExport = next.canExport;
+      if (!next.comments.available && comments.on) setMode(false);
       session.comments = next.comments;
       if (!next.comments.available) {
         views?.close();
         setList(false);
         comments.threads = [];
+        threadRead++;
+        pushThreads();
+        setPlaced({});
       }
       views?.setThreads(comments.threads);
       sendReport();
@@ -322,6 +328,7 @@
       subs.clear();
       closeCard();
       comments.custom = false;
+      comments.registration = null;
       comments.customPins = false;
       comments.movable = false;
       comments.pageButton = false;
@@ -428,7 +435,7 @@
         toPage({ __frame_host_visible: { visible: hostVisible() } });
         sendRoomState();
         sendCommentsState();
-        if (comments.on) toPage({ __open_artifacts_comments: true, op: "mode", on: true });
+        if (comments.on) reportMode();
         void refreshThreads();
         return;
       }
@@ -508,7 +515,7 @@
       }
       if (m.__frame_comments_request === true) return commentsRequest(m);
       if (m.__open_artifacts_comments_placed === true) {
-        if (session?.grants.includes("comments")) onPlaced(m.map);
+        if (session?.grants.includes("comments") && (m.registration === void 0 || m.registration === comments.registration?.id)) onPlaced(m.map);
         return;
       }
       if (m.__frame_escape === true) return onEscape();
@@ -1428,6 +1435,7 @@
     const LINK_RETRY_MS = 300;
     const LINK_TRIES = 30;
     const MAX_PLACED = 256;
+    const NEAR_PIN = 36 * 0.75;
     const comments = {
       on: false,
       listOpen: false,
@@ -1437,6 +1445,7 @@
       listed: false,
       /** The page registered custom anchors (`customAnchors`). */
       custom: false,
+      registration: null,
       /** …and wants its pins drawn outside comment mode too (`pinsOutsideMode`). */
       customPins: false,
       /** …and can move a thread to where a pin is dropped (`move`). */
@@ -1462,10 +1471,8 @@
           listChanged: (open) => setList(open),
           modeChanged: (on) => setMode(on),
           composingChanged: (open) => toPage({ __open_artifacts_comments: true, op: "composing", state: open }),
-          reveal: (id) => {
-            pushThreads();
-            toPage({ __open_artifacts_comments: true, op: "reveal", id });
-          },
+          draftsChanged: pushDrafts,
+          reveal: revealPin,
           move: (id, at) => movePin(id, at),
           toast
         },
@@ -1493,6 +1500,10 @@
       const available = !!session?.comments?.available;
       toPage({ __frame_comments: true, offered: available, available, showsList: available, on: comments.on, listOpen: comments.listOpen, count: comments.count });
     }
+    function reportMode() {
+      const color = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+      toPage({ __open_artifacts_comments: true, op: "mode", on: comments.on, color });
+    }
     function setMode(on) {
       if (!session?.comments?.available) return;
       on = !!on;
@@ -1503,7 +1514,8 @@
         if (!comments.customPins) setPlaced({});
       }
       ui()?.setMode(on);
-      toPage({ __open_artifacts_comments: true, op: "mode", on });
+      reportMode();
+      pushDrafts();
       sendCommentsState();
       sendReport();
     }
@@ -1565,17 +1577,64 @@
     }
     function pushThreads() {
       const active = views?.active() ?? null;
-      toPage({ __open_artifacts_comments: true, op: "threads", threads: comments.threads.map((t) => ({ id: t.id, anchor: t.anchor, resolved: t.resolved, active: t.id === active })) });
+      const threads = comments.threads.map((t) => ({ id: t.id, anchor: t.anchor, resolved: t.resolved, active: t.id === active }));
+      toPage({ __open_artifacts_comments: true, op: "threads", registration: comments.registration?.id, threads });
+    }
+    function visibleDrafts() {
+      return comments.registration?.drafts && comments.on && session?.comments.available ? views?.drafts() ?? [] : [];
+    }
+    function pushDrafts() {
+      const registration = comments.registration;
+      if (!registration?.drafts) return;
+      toPage({ __open_artifacts_comments: true, op: "drafts", registration: registration.id, drafts: visibleDrafts() });
+    }
+    function reportPosted(receiver, id) {
+      if (!receiver?.posted || receiver !== comments.registration || !session?.comments.available || typeof id !== "string") return;
+      toPage({ __open_artifacts_comments: true, op: "posted", registration: receiver.id, ids: [id] });
+    }
+    function revealPin(id) {
+      const drafts = visibleDrafts();
+      const pins = [...comments.threads.filter((t) => !t.resolved || t.id === id), ...drafts];
+      const chosen = pins.find((pin) => pin.id === id);
+      if (!chosen) return;
+      const at = comments.placed[id];
+      const ids = [id];
+      if (comments.custom) {
+        for (const pin of pins) {
+          if (pin.id === id) continue;
+          const p = comments.placed[pin.id];
+          const same = typeof chosen.anchor === "string" && chosen.anchor !== "" && pin.anchor === chosen.anchor;
+          if (same || p && at && Math.hypot(at.x - p.x, at.y - p.y) < NEAR_PIN) ids.push(pin.id);
+        }
+      }
+      pushThreads();
+      toPage({
+        __open_artifacts_comments: true,
+        op: "reveal",
+        id,
+        registration: comments.registration?.id,
+        ...ids.length > 1 ? { group: true, ids, whole: true } : {}
+      });
     }
     function commentsUi(method, a) {
       if (method === "custom") {
+        if (a.on && !session?.grants.includes("comments")) throw { code: "not_granted", message: "Comments are unavailable." };
+        if (!a.on && a.registration !== void 0 && a.registration !== comments.registration?.id) return {};
+        comments.registration = a.on ? {
+          ...Number.isSafeInteger(a.registration) ? { id: a.registration } : {},
+          drafts: a.drafts === true,
+          posted: a.posted === true
+        } : null;
         comments.custom = !!a.on;
         comments.customPins = !!a.on && !!a.pins;
         comments.movable = !!a.on && !!a.move;
         views?.setMovable(comments.movable);
-        if (!a.on) setPlaced({});
-        if (a.on && comments.on) toPage({ __open_artifacts_comments: true, op: "mode", on: true });
-        if (a.on) pushThreads();
+        setPlaced({});
+        if (a.on && comments.on) reportMode();
+        if (a.on) {
+          pushThreads();
+          pushDrafts();
+        }
         return {};
       }
       if (method === "mode") {
@@ -1600,7 +1659,12 @@
         return { opened: true };
       }
       if (method === "open") {
-        return { opened: !!needUi()?.openThread(String(a.id ?? ""), a.at || comments.placed[a.id]) };
+        if (a.registration !== void 0 && a.registration !== comments.registration?.id) return { opened: false };
+        const id = String(a.id ?? "");
+        const at = a.at || comments.placed[id];
+        const display = needUi();
+        if (visibleDrafts().some((draft) => draft.id === id)) return { opened: !!display?.openDraft(id, at) };
+        return { opened: !!display?.openThread(id, at) };
       }
       return {};
     }
@@ -1647,6 +1711,8 @@
     }
     const agentName = () => session?.agent?.name || "the agent";
     async function sendToAgent(a, own = false) {
+      const addsMessage = !a.threadId || typeof a.text === "string" && a.text.trim() || a.annotation;
+      const receiver = addsMessage ? comments.registration : null;
       if (await cap("comments", "canSendToAgent", {}, own) !== "available") {
         throw { code: "forbidden", message: "Sending to the agent is unavailable. You can still post a comment." };
       }
@@ -1681,6 +1747,7 @@
         if (!saved) throw error;
         out = saved;
       }
+      reportPosted(receiver, out?.threadId);
       void refreshThreads();
       return reply ? { ...out, reply } : out;
     }

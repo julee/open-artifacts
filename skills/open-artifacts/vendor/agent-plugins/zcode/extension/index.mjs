@@ -317,6 +317,12 @@ var LIBRARY_ROUTES = {
    * own library is shared to a site with `folders.share` instead.
    */
   folderShare: "folder.share",
+  /**
+   * Default design systems (`design-systems.ts`): `GET` answers the person's (and on a site the site's) default
+   * ({@link DesignSystemDefaultResponse}); `POST` ({@link DesignSystemDefaultRequest}) makes a design system one or stops
+   * it being one. The person's own: refused inside an agent's session. The site's: its admins', on a site.
+   */
+  designSystemsDefault: "design-systems.default",
   delete: "artifacts.delete",
   ask: "artifacts.ask",
   /**
@@ -582,7 +588,7 @@ var MAX_CLIPBOARD_BYTES = 64 * 1024 * 1024;
 var ANNOTATE_TOOLS = Object.freeze(["pick", "pen", "rect", "ellipse", "arrow", "line", "step", "text"]);
 
 // packages/protocol/src/tools.ts
-var ARTIFACT_ACTIONS = ["quickstart", "list", "publish", "move", "read", "open", "call", "adopt", "import", "delete", "share"];
+var ARTIFACT_ACTIONS = ["quickstart", "list", "publish", "move", "read", "history", "open", "call", "adopt", "import", "delete", "share"];
 var DATA_ACTIONS = ["get", "list", "query", "set", "update", "delete", "str_replace", "batch"];
 var COMMENTS_ACTIONS = ["read", "reply", "resolve", "reopen", "wait"];
 var ARTIFACT_PANELS = ["share", "export"];
@@ -592,7 +598,7 @@ var ARTIFACT_SCHEMA = {
     action: {
       type: "string",
       enum: ARTIFACT_ACTIONS,
-      description: "What to do: quickstart, list, publish, move, read, open, call, adopt, import, delete or share. Omitted: publish."
+      description: "What to do: quickstart, list, publish, move, read, history, open, call, adopt, import, delete or share. Omitted: publish."
     },
     intent: {
       type: "string",
@@ -601,11 +607,11 @@ var ARTIFACT_SCHEMA = {
     scope: {
       type: "string",
       enum: ["types", "mine", "all", "folders"],
-      description: "list: types (the installed types), mine (this session's and this project's artifacts; the default), all (every artifact) or folders (the person's library folders: id, name, path, parent, shared)."
+      description: "list: types (the installed types), mine (this session's and this project's artifacts; the default), all (every artifact) or folders (the person's library folders: id, name, path, parent, shared, and design_system {url, title, from} when one applies there)."
     },
     type: {
       type: "string",
-      description: "list: only artifacts of this type (an id, or open-artifacts://type/<id>). quickstart: the type already chosen (an id), to get its create call and steps without matching."
+      description: "list: only artifacts of this type (an id, or open-artifacts://type/<id>); with design-system, the default design system that applies comes first, marked default (folder, you or site). quickstart: the type already chosen (an id), to get its create call and steps without matching."
     },
     query: { type: "string", description: "list: only artifacts whose title (or, for a page, its description) contains this text." },
     limit: { type: "integer", description: "list: how many to return (default 50, at most 200). read (file list): how many files (default and at most 400)." },
@@ -626,7 +632,7 @@ var ARTIFACT_SCHEMA = {
     },
     library_folder: {
       type: "string",
-      description: `A library folder (fld_..., a folder of the library page that organizes artifacts; list scope "folders" gives each one's id). Not a folder on disk: that is folder. publish without url: the folder to file the new artifact in. move: where to file the artifact, or "top" for the top level. Only when the person asked for a folder; never guess an id or file artifacts on your own. A folder that is not there is refused (not_found) and nothing is made or moved. publish with url refuses it: use move.`
+      description: `A library folder (fld_..., a folder of the library page that organizes artifacts; list scope "folders" gives each one's id). Not a folder on disk: that is folder. publish without url: the folder to file the new artifact in. move: where to file the artifact, or "top" for the top level. Only when the person asked for a folder; never guess an id or file artifacts on your own. A folder that is not there is refused (not_found) and nothing is made or moved. publish with url refuses it: use move. list and quickstart: the folder the new artifact will be filed in, so the design system that folder names is marked default.`
     },
     from: {
       type: "string",
@@ -658,9 +664,11 @@ var ARTIFACT_SCHEMA = {
       enum: ["after_first_write", "now", "never"],
       description: "publish without url: after_first_write (the default) opens the page in your app once your first write lands; now opens it at once; never leaves it closed. import: now (the default) opens the copy once it is made; never leaves it closed. Where your app cannot show pages by itself the result says so: open view_url in your app's built-in browser, if you have one."
     },
-    related: { type: "boolean", description: "quickstart: list existing artifacts the recommended type can build on, such as design systems (default true)." },
+    related: { type: "boolean", description: "quickstart: list existing artifacts the recommended type can build on, such as design systems (default true); a default design system comes first, marked default." },
     path: { type: "string", description: "read: one file or folder under the root (omitted: the record and the file list). With type_url: one of the type's reference files (reference/<file>)." },
     paths: { type: "array", items: { type: "string" }, description: "read: several files under the root at once." },
+    at: { type: "integer", description: "read: the files (path, paths, or without either the file list) as this version left them: its n from history." },
+    all: { type: "boolean", description: "history: every kept version, not only the newest 30." },
     name: { type: "string", description: "call: the action's name (check, upload, ...; read with url lists them)." },
     args: { type: "object", additionalProperties: true, description: "call: the action's arguments. upload: {file: absolute path, name?, group?}." },
     panel: {
@@ -735,7 +743,8 @@ var TOOL_DESCRIPTIONS = {
     `- list {scope: "mine" | "all" | "types" | "folders", type?, query?}: find existing artifacts (each with its library_folder when it is in one), the installed types, or the person's library folders.`,
     "- publish {type_url, title, folder?, open?}: create an artifact; the result carries its root folder and the type's instructions. publish {url, files, if_match?, check?}: write files when you have no file tools of your own. A page artifact also takes capabilities (on create or write): the runtime capabilities its page may use.",
     '- move {url, library_folder, from?}: file an artifact in a library folder (fld_..., from list scope "folders"), or at the top level ("top"). Only when the person asks.',
-    "- read {url, path? | paths?, limit?, cursor?}: the artifact's record, files and actions, or some of its files with their sha256 (file listings page with limit and cursor). read {type_url}: a type's instructions, before creating; with path (reference/<file>), one of the reference files those instructions name.",
+    "- read {url, path? | paths?, limit?, cursor?}: the artifact's record, files and actions, or some of its files with their sha256 (file listings page with limit and cursor). With at: the files as that version left them. read {type_url}: a type's instructions, before creating; with path (reference/<file>), one of the reference files those instructions name.",
+    "- history {url, all?}: its versions, newest first, as the page's History panel numbers them: who changed which files when, notes, restores. open marks a newest version its author may still add to. A doc or a Sheet keeps its versions its own way.",
     `- open {url, panel?}: show it to the person in the computer's browser (or the app, when it shows pages), once its content is written. When your app has a built-in browser, open view_url there instead. panel "share" or "export" opens its Share panel or Export tab for them.`,
     "- call {url, name, args?}: run one of the type's actions (check, upload, ...). A long one answers {task, pending: true}; its result comes later as a message.",
     "- adopt {url | folder}: take over an artifact, or add an existing folder. Only when the person asks.",
@@ -752,7 +761,7 @@ var TOOL_ANNOTATIONS = {
   ArtifactComments: { title: "Artifact comments", destructiveHint: false, openWorldHint: false }
 };
 var TOOL_ACTION_KINDS = {
-  Artifact: { quickstart: "read", list: "read", read: "read", publish: "write", move: "write", call: "write", import: "write", open: "ui", delete: "remove", adopt: "remove", share: "person" },
+  Artifact: { quickstart: "read", list: "read", read: "read", history: "read", publish: "write", move: "write", call: "write", import: "write", open: "ui", delete: "remove", adopt: "remove", share: "person" },
   // `delete` removes one document inside the artifact (an element of a board): an edit, not removing the artifact.
   ArtifactData: { get: "read", list: "read", query: "read", set: "write", update: "write", str_replace: "write", batch: "write", delete: "write" },
   ArtifactComments: { read: "read", wait: "read", reply: "write", resolve: "write", reopen: "write" }
@@ -1089,6 +1098,7 @@ coordinates named there) and a \`Picture:\` line: the path of a PNG of the marke
 is \`annotation.picture\` in \`ArtifactComments read\`). Open it with your file tools when the marks matter; do not change
 or remove \`_comments/\`, where the pictures are kept. Through a site's remote MCP alone the path is the site's, which
 \`Artifact read\` does not show: work from the marks in words.
+On pins with several avatars, \`+2\` counts other participants. Use the thread's \`#\` number to look it up.
 A reviewer can close the card and select something else before the comment reaches you.
 When a request points at the page ("this one", "make it bigger") and the thread's \`anchor\` does not settle what,
 \`Artifact {action: "call", url, name: "context"}\` tells you what the person has selected and where they are looking.
@@ -1135,6 +1145,11 @@ var LATER_ITEMS = [
   of its share and \`follow auto\` are the person's (\`open-artifacts folder share\` refuses inside your session); a
   shared folder is not deleted. On a site, creating through MCP without \`library_folder\` uses the person's saved
   default folder and its sharing. Use \`library_folder: "top"\` if they ask for the top level on that site.`,
+  `**Default design system**: a folder, the person or a site may choose the design system new designs and decks start
+  from. \`Artifact {action: "list", type: "design-system"}\` and quickstart's \`related\` put the one that applies first,
+  marked \`default: "folder" | "you" | "site"\` (both take \`library_folder\`: the folder the new artifact goes in); the
+  type's instructions say to use it without asking. \`list {scope: "folders"}\` gives each folder's \`design_system\`
+  (\`{url, title, from}\`). Only the person chooses a default, in the library.`,
   `A share call that answers \`scope_missing\` needs this computer connected again: the person runs
   \`open-artifacts site login <site>\`. One that answers \`upgrade_required\`: tell the person and give them its
   address (\`current.url\`); do not try another way.`,
@@ -1158,7 +1173,9 @@ var LATER_ITEMS = [
   to bring it over instead. \`open-artifacts import <file.zip>\` also turns a Motion film's source ZIP (**Code**)
   into an editable film. Keep any \`excerpt\` timing on its video assets. The archive carries only
   shared copies of footage kept on a device. Access to a folder in the editor stays with that browser.`,
-  `**An artifact no session owns** (the person made it on the home page, or opened its folder) belongs to the first
+  `If publish says no session could be identified, use the returned \`root\` and tell the person where the files are.
+  Comments wait until a session takes over. The person can choose one in the Ask pane.
+  **An artifact no session owns** (including one made on the home page or opened from a folder) belongs to the first
   session that writes it through the tools (files, rows, a type action that writes): that result's \`notes\` say it is
   yours now, and its comments come to you from then on. What was sent from its page meanwhile comes along, starting
   with a line that says why you have it. For an empty artifact, the instructions for taking over follow the
@@ -2597,7 +2614,7 @@ import { join as join5, resolve as resolve3 } from "node:path";
 // packages/harness-kit/package.json
 var package_default = {
   name: "@openartifactsai/harness-kit",
-  version: "0.31.0",
+  version: "0.31.100",
   private: true,
   type: "module",
   description: "The SDK an agent app uses to integrate Open Artifacts: find or start the local daemon, hold a Harness API connection that reconnects, register the tools, take comment wakes and page opens, and follow the artifacts its sessions make.",
@@ -2608,7 +2625,7 @@ var package_default = {
     "./legacy": "./src/legacy.ts"
   },
   dependencies: {
-    "@openartifactsai/protocol": "0.31.0"
+    "@openartifactsai/protocol": "0.31.100"
   },
   sideEffects: false,
   engines: {
