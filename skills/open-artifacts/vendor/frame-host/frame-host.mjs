@@ -552,12 +552,16 @@ var LIBRARY_ROUTES = {
   import: "artifacts.import",
   /**
    * Local runtime version and updates (`GET runtime.status` → {@link RuntimeStatus}, `POST runtime.check` →
-   * {@link RuntimeStatus}, `POST runtime.update` → {@link RuntimeUpdateResult}, `GET runtime.changelog` →
-   * release notes). Same-origin or CLI only; `runtime.update` is refused inside an agent's session.
+   * {@link RuntimeStatus}, `POST runtime.update` → {@link RuntimeUpdateResult}, `POST runtime.policy` →
+   * {@link RuntimeStatus}, `POST runtime.restart` → {@link RuntimeRestartResult}, `GET runtime.changelog` →
+   * release notes). Same-origin or CLI only; `runtime.update`, `runtime.policy` and `runtime.restart` are refused
+   * inside an agent's session.
    */
   runtimeStatus: "runtime.status",
   runtimeCheck: "runtime.check",
   runtimeUpdate: "runtime.update",
+  runtimePolicy: "runtime.policy",
+  runtimeRestart: "runtime.restart",
   runtimeChangelog: "runtime.changelog",
   /**
    * Model sources, the permissions to use them, and usage ({@link SAMPLE_LIBRARY_ROUTES}, bodies in sample.ts):

@@ -1105,12 +1105,16 @@ var init_library = __esm({
       import: "artifacts.import",
       /**
        * Local runtime version and updates (`GET runtime.status` → {@link RuntimeStatus}, `POST runtime.check` →
-       * {@link RuntimeStatus}, `POST runtime.update` → {@link RuntimeUpdateResult}, `GET runtime.changelog` →
-       * release notes). Same-origin or CLI only; `runtime.update` is refused inside an agent's session.
+       * {@link RuntimeStatus}, `POST runtime.update` → {@link RuntimeUpdateResult}, `POST runtime.policy` →
+       * {@link RuntimeStatus}, `POST runtime.restart` → {@link RuntimeRestartResult}, `GET runtime.changelog` →
+       * release notes). Same-origin or CLI only; `runtime.update`, `runtime.policy` and `runtime.restart` are refused
+       * inside an agent's session.
        */
       runtimeStatus: "runtime.status",
       runtimeCheck: "runtime.check",
       runtimeUpdate: "runtime.update",
+      runtimePolicy: "runtime.policy",
+      runtimeRestart: "runtime.restart",
       runtimeChangelog: "runtime.changelog",
       /**
        * Model sources, the permissions to use them, and usage ({@link SAMPLE_LIBRARY_ROUTES}, bodies in sample.ts):
@@ -6729,7 +6733,7 @@ var init_package = __esm({
   "packages/daemon/package.json"() {
     package_default = {
       name: "@openartifactsai/daemon",
-      version: "0.31.300",
+      version: "0.31.400",
       private: true,
       type: "module",
       description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -6743,12 +6747,12 @@ var init_package = __esm({
         "./light-launcher": "./src/light-launcher.ts"
       },
       dependencies: {
-        "@openartifactsai/harness-kit": "0.31.300",
-        "@openartifactsai/library-page": "0.31.300",
-        "@openartifactsai/model-gateway": "0.31.300",
-        "@openartifactsai/motion-core": "0.31.300",
-        "@openartifactsai/protocol": "0.31.300",
-        "@openartifactsai/server-sdk": "0.31.300"
+        "@openartifactsai/harness-kit": "0.31.400",
+        "@openartifactsai/library-page": "0.31.400",
+        "@openartifactsai/model-gateway": "0.31.400",
+        "@openartifactsai/motion-core": "0.31.400",
+        "@openartifactsai/protocol": "0.31.400",
+        "@openartifactsai/server-sdk": "0.31.400"
       },
       license: "Apache-2.0"
     };
@@ -54613,6 +54617,7 @@ var init_runtime = __esm({
       startedAt = Date.now();
       checking = null;
       copying = null;
+      autoInstalling = null;
       switching = false;
       closed = false;
       constructor(options) {
@@ -54669,10 +54674,11 @@ var init_runtime = __esm({
           this.copying = null;
         });
       }
-      /** Waits for a copy in progress (tests, shutdown). */
+      /** Waits for a copy, check or auto-install in progress (tests, shutdown). */
       async settled() {
         await this.copying;
         await this.checking;
+        await this.autoInstalling;
       }
       /** The protocol ranges a runtime this daemon switches to must speak: those of the adapters connected now. */
       connectedProtocols() {
@@ -54691,16 +54697,90 @@ var init_runtime = __esm({
       status() {
         return runtimeStatus({ running: this.options.version, ...this.options.own ? { own: this.options.own } : {}, pending: this.pendingSwitch()?.version ?? null });
       }
-      /** Runs a registry check now (ignoring the once-a-day interval) and returns the updated status. */
+      /** Runs a registry check now (ignoring the once-a-day interval) and returns the updated status. Under `auto`, starts downloading an available update in the background. */
       async check() {
-        await checkForUpdate(this.options.own ? { own: this.options.own } : {});
+        const result2 = await checkForUpdate(this.options.own ? { own: this.options.own } : {});
+        if (!result2.error && result2.available && !this.closed && effectivePolicy().update === "auto") {
+          this.startAutoInstall(result2.available);
+        }
         return this.status();
       }
-      /** `runtime.update` from a host: downloads now (unless off for the computer); the switch follows once idle. */
-      async update(version) {
+      /** Downloads an available update in the background under `auto`, then broadcasts and switches once idle. */
+      startAutoInstall(version) {
+        if (this.closed || this.autoInstalling) return;
+        const pending = this.pendingSwitch();
+        if (pending && compareVersions(pending.version, version) >= 0) {
+          this.maybeSwitch();
+          return;
+        }
+        this.autoInstalling = this.runUpdate(version).then((result2) => {
+          if (result2.installed && !this.closed) {
+            this.options.broadcast({ type: "runtime/update", current: this.options.version, available: result2.installed, installed: true }, bundledHarnesses());
+            this.maybeSwitch();
+          }
+        }).catch((error) => this.options.log(`runtime: background update failed: ${error?.message ?? error}`)).finally(() => {
+          this.autoInstalling = null;
+        });
+      }
+      /**
+       * Changes the person's update policy (`auto`, `prompt`, `bundled`, or `default` to clear it). Refused when updates
+       * are switched off for the whole computer. Switching to `auto` starts checking/downloading right away.
+       */
+      setPolicy(policy) {
+        const off = machineOff();
+        if (off) throw new OpenArtifactsError("not_granted", `Runtime updates are switched off for this computer (${off}).`, { fix: "Ask whoever manages this computer." });
+        if (policy !== "default" && !isPolicy(policy)) {
+          throw new OpenArtifactsError("invalid_argument", `runtime.policy: policy must be auto, prompt, bundled or default (not ${String(policy)}).`);
+        }
+        saveRuntimeSettings({ update: policy === "default" ? null : policy });
+        const status = this.status();
+        this.options.log(`runtime: policy ${policy} (in effect: ${status.policy.update} from ${status.policy.source})`);
+        if (status.policy.update === "auto" && !this.closed) {
+          if (status.pending) {
+            this.maybeSwitch();
+          } else if (status.check?.available && compareVersions(status.check.available, this.options.version) > 0 && (!status.selected?.version || compareVersions(status.check.available, status.selected.version) > 0)) {
+            this.startAutoInstall(status.check.available);
+          } else if (!this.checking) {
+            this.checking = checkForUpdate(this.options.own ? { own: this.options.own } : {}).then((check) => {
+              if (check.error) return this.options.log(`runtime: update check failed: ${check.error}`);
+              if (check.available && !this.closed && effectivePolicy().update === "auto") this.startAutoInstall(check.available);
+            }).catch((error) => this.options.log(`runtime: background update failed: ${error?.message ?? error}`)).finally(() => {
+              this.checking = null;
+            });
+          }
+        }
+        return status;
+      }
+      /**
+       * Prepares an immediate switch to a pending newer runtime (even while pages are open), returning a callback for the
+       * caller to run once its HTTP reply has flushed. Returns `{ restarting: false, to: null }` when nothing newer waits.
+       */
+      prepareSwitchNow() {
+        if (this.switching || this.closed) return { restarting: false, to: null };
+        const next = this.pendingSwitch();
+        if (!next) return { restarting: false, to: null };
+        this.switching = true;
+        const candidates = runtimeCandidates(openArtifactsHome2(), this.options.own);
+        const env = runtimeEnv(process.env, next, candidates);
+        return {
+          restarting: true,
+          to: next.version,
+          run: () => {
+            if (this.closed) return;
+            this.options.log(`runtime: switching from ${this.options.version} to ${next.version} (${next.dir ?? next.bin}, requested)`);
+            this.options.switchTo(next, env);
+          }
+        };
+      }
+      async runUpdate(version) {
         const result2 = await updateRuntime({ ...version ? { version } : {}, ...this.options.own ? { own: this.options.own } : {}, running: this.options.version });
         this.options.log(`runtime: ${result2.message}`);
         return result2;
+      }
+      /** `runtime.update` from a host: downloads now (unless off for the computer); the switch follows once idle. */
+      async update(version) {
+        if (this.autoInstalling) await this.autoInstalling;
+        return this.runUpdate(version);
       }
       /** Answers the Harness API's `runtime.*` calls. */
       async call(method, raw) {
@@ -73883,6 +73963,35 @@ ${prompt}` : prompt)) userText = brief;
             }
             const body = await readJsonBody(req);
             return sendJson(res, 200, await this.runtime.call("runtime.update", body));
+          }
+          case R2.runtimePolicy: {
+            if (get3) throw new OpenArtifactsError("invalid_argument", `${R2.runtimePolicy} is a write (POST).`);
+            const refusal2 = this.originRefusal(req, name);
+            if (refusal2) throw new OpenArtifactsError("not_granted", refusal2);
+            if (req.headers["x-open-artifacts-agent"]) {
+              throw new OpenArtifactsError("not_granted", "Changing the Open Artifacts runtime update policy is for the person to decide: use the home page or run `open-artifacts runtime policy` in your own terminal.");
+            }
+            const body = await readJsonBody(req);
+            return sendJson(res, 200, this.runtime.setPolicy(body.policy));
+          }
+          case R2.runtimeRestart: {
+            if (get3) throw new OpenArtifactsError("invalid_argument", `${R2.runtimeRestart} is a write (POST).`);
+            const refusal2 = this.originRefusal(req, name);
+            if (refusal2) throw new OpenArtifactsError("not_granted", refusal2);
+            if (req.headers["x-open-artifacts-agent"]) {
+              throw new OpenArtifactsError("not_granted", "Restarting the Open Artifacts daemon is for the person to decide: use the home page or run `open-artifacts daemon restart` in your own terminal.");
+            }
+            const plan = this.runtime.prepareSwitchNow();
+            if (!plan.restarting) return sendJson(res, 200, { restarting: false, to: null });
+            let fired = false;
+            const fire = () => {
+              if (fired) return;
+              fired = true;
+              setTimeout(() => plan.run(), 25).unref();
+            };
+            res.once("finish", fire);
+            setTimeout(fire, 150).unref();
+            return sendJson(res, 200, { restarting: true, to: plan.to });
           }
           case "session.attach":
             return sendJson(res, 200, this.harnesses.pollAttach(await this.pollBody(req), { legacyNames: this.legacyRequests.has(req) }));

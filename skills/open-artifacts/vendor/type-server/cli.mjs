@@ -588,12 +588,16 @@ var init_library = __esm({
       import: "artifacts.import",
       /**
        * Local runtime version and updates (`GET runtime.status` → {@link RuntimeStatus}, `POST runtime.check` →
-       * {@link RuntimeStatus}, `POST runtime.update` → {@link RuntimeUpdateResult}, `GET runtime.changelog` →
-       * release notes). Same-origin or CLI only; `runtime.update` is refused inside an agent's session.
+       * {@link RuntimeStatus}, `POST runtime.update` → {@link RuntimeUpdateResult}, `POST runtime.policy` →
+       * {@link RuntimeStatus}, `POST runtime.restart` → {@link RuntimeRestartResult}, `GET runtime.changelog` →
+       * release notes). Same-origin or CLI only; `runtime.update`, `runtime.policy` and `runtime.restart` are refused
+       * inside an agent's session.
        */
       runtimeStatus: "runtime.status",
       runtimeCheck: "runtime.check",
       runtimeUpdate: "runtime.update",
+      runtimePolicy: "runtime.policy",
+      runtimeRestart: "runtime.restart",
       runtimeChangelog: "runtime.changelog",
       /**
        * Model sources, the permissions to use them, and usage ({@link SAMPLE_LIBRARY_ROUTES}, bodies in sample.ts):
@@ -44278,7 +44282,9 @@ function checkDesignProject(files, options = {}) {
   const launch2 = raw.launch;
   if (launch2) {
     if (launch2.view === "focused") {
+      const count2 = Object.keys(boards).length;
       if (typeof launch2.file !== "string" || !boards[launch2.file]) add("canvas.json", "error", "launch.file must name a board.");
+      else if (count2 > 1) add("canvas.json", "warning", `launch opens ${launch2.file} alone, full window, so whoever opens the design sees it and not the canvas of its ${count2} artboards. Use {"view":"canvas"} unless the person asked for this.`);
     } else if (launch2.view === "canvas") {
       if (launch2.page !== void 0 && !pageIds.has(String(launch2.page))) add("canvas.json", "error", "launch.page must name a listed page.");
     } else {
@@ -71122,7 +71128,7 @@ function createTypeServer(options) {
     const held = copy.frozen;
     held.until = Math.max(held.until, until);
     if (held.timer) clearTimeout(held.timer);
-    held.timer = setTimeout(() => closeFrozen(copy), Math.max(0, held.until - Date.now()) + FROZEN_GRACE_MS);
+    held.timer = setTimeout(() => void closeFrozen(copy), Math.max(0, held.until - Date.now()) + FROZEN_GRACE_MS);
     held.timer.unref?.();
   };
   const openFrozen = (id, root, title, type, at2, until, shared) => {
@@ -71159,11 +71165,11 @@ function createTypeServer(options) {
   };
   const closeFrozen = (copy) => {
     const held = copy.frozen;
-    if (!held || frozen.get(held.key) !== copy) return;
+    if (!held || frozen.get(held.key) !== copy) return Promise.resolve();
     if (held.timer) clearTimeout(held.timer);
     release(copy);
     frozen.delete(held.key);
-    void rm8(copy.root, { recursive: true, force: true }).catch(() => void 0);
+    return rm8(copy.root, { recursive: true, force: true }).catch(() => void 0);
   };
   let internalInFlight = 0;
   const stopIdle = (artifact) => {
@@ -71817,7 +71823,7 @@ data: ${JSON.stringify(payload)}
     try {
       png = await withSnapshotPage(shown, (target) => snapshotPage(chrome, { ...target, width: width2, height: height2 }));
     } finally {
-      if (shown !== artifact) closeFrozen(shown);
+      if (shown !== artifact) await closeFrozen(shown);
     }
     const files = new WorkspaceDirectory(root);
     const dir = files.resolve("_agent/snapshots");
@@ -72583,7 +72589,7 @@ Content-Length: 0\r
     async stop() {
       if (idleTimer) clearInterval(idleTimer);
       for (const id of [...byId.keys()]) close(id);
-      for (const copy of [...frozen.values()]) closeFrozen(copy);
+      await Promise.all([...frozen.values()].map(closeFrozen));
       sharing.close();
       await ownConnectors?.close();
       const closed = new Promise((done2) => server.close(() => done2()));

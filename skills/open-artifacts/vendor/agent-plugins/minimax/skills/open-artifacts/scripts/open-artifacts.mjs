@@ -323,12 +323,16 @@ var LIBRARY_ROUTES = {
   import: "artifacts.import",
   /**
    * Local runtime version and updates (`GET runtime.status` → {@link RuntimeStatus}, `POST runtime.check` →
-   * {@link RuntimeStatus}, `POST runtime.update` → {@link RuntimeUpdateResult}, `GET runtime.changelog` →
-   * release notes). Same-origin or CLI only; `runtime.update` is refused inside an agent's session.
+   * {@link RuntimeStatus}, `POST runtime.update` → {@link RuntimeUpdateResult}, `POST runtime.policy` →
+   * {@link RuntimeStatus}, `POST runtime.restart` → {@link RuntimeRestartResult}, `GET runtime.changelog` →
+   * release notes). Same-origin or CLI only; `runtime.update`, `runtime.policy` and `runtime.restart` are refused
+   * inside an agent's session.
    */
   runtimeStatus: "runtime.status",
   runtimeCheck: "runtime.check",
   runtimeUpdate: "runtime.update",
+  runtimePolicy: "runtime.policy",
+  runtimeRestart: "runtime.restart",
   runtimeChangelog: "runtime.changelog",
   /**
    * Model sources, the permissions to use them, and usage ({@link SAMPLE_LIBRARY_ROUTES}, bodies in sample.ts):
@@ -1327,7 +1331,7 @@ function publishFolder(home, staging, version) {
 // packages/daemon/package.json
 var package_default = {
   name: "@openartifactsai/daemon",
-  version: "0.31.300",
+  version: "0.31.400",
   private: true,
   type: "module",
   description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -1341,12 +1345,12 @@ var package_default = {
     "./light-launcher": "./src/light-launcher.ts"
   },
   dependencies: {
-    "@openartifactsai/harness-kit": "0.31.300",
-    "@openartifactsai/library-page": "0.31.300",
-    "@openartifactsai/model-gateway": "0.31.300",
-    "@openartifactsai/motion-core": "0.31.300",
-    "@openartifactsai/protocol": "0.31.300",
-    "@openartifactsai/server-sdk": "0.31.300"
+    "@openartifactsai/harness-kit": "0.31.400",
+    "@openartifactsai/library-page": "0.31.400",
+    "@openartifactsai/model-gateway": "0.31.400",
+    "@openartifactsai/motion-core": "0.31.400",
+    "@openartifactsai/protocol": "0.31.400",
+    "@openartifactsai/server-sdk": "0.31.400"
   },
   license: "Apache-2.0"
 };
