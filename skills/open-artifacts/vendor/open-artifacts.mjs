@@ -6733,7 +6733,7 @@ var init_package = __esm({
   "packages/daemon/package.json"() {
     package_default = {
       name: "@openartifactsai/daemon",
-      version: "0.31.400",
+      version: "0.32.0",
       private: true,
       type: "module",
       description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -6747,12 +6747,12 @@ var init_package = __esm({
         "./light-launcher": "./src/light-launcher.ts"
       },
       dependencies: {
-        "@openartifactsai/harness-kit": "0.31.400",
-        "@openartifactsai/library-page": "0.31.400",
-        "@openartifactsai/model-gateway": "0.31.400",
-        "@openartifactsai/motion-core": "0.31.400",
-        "@openartifactsai/protocol": "0.31.400",
-        "@openartifactsai/server-sdk": "0.31.400"
+        "@openartifactsai/harness-kit": "0.32.0",
+        "@openartifactsai/library-page": "0.32.0",
+        "@openartifactsai/model-gateway": "0.32.0",
+        "@openartifactsai/motion-core": "0.32.0",
+        "@openartifactsai/protocol": "0.32.0",
+        "@openartifactsai/server-sdk": "0.32.0"
       },
       license: "Apache-2.0"
     };
@@ -47022,8 +47022,8 @@ function applyModelsSet(current, request2, checkHarness) {
     const choice = cleanHarnessChoice(asked2.choice);
     const harness = { ...current.harness };
     if (chose(choice)) {
-      const refused3 = checkHarness ? checkHarness(name, choice) : "there are no agent apps here.";
-      if (refused3) throw new OpenArtifactsError("invalid_argument", `harness: ${refused3}`);
+      const refused4 = checkHarness ? checkHarness(name, choice) : "there are no agent apps here.";
+      if (refused4) throw new OpenArtifactsError("invalid_argument", `harness: ${refused4}`);
       harness[name] = choice;
       said4.push(`set the model of ${name}'s command line to ${JSON.stringify(choice)}`);
     } else {
@@ -50998,8 +50998,8 @@ var init_web_share = __esm({
             fix: "The person turns it on: open-artifacts config set share.enabled true."
           });
         }
-        const refused3 = endpoint ? this.o.refusal?.(endpoint) : null;
-        if (refused3) throw refused3;
+        const refused4 = endpoint ? this.o.refusal?.(endpoint) : null;
+        if (refused4) throw refused4;
       }
       /** Who this computer is signed in as at `endpoint` (no token), or `null`. */
       signedInUser(endpoint) {
@@ -51565,8 +51565,8 @@ var init_web_share = __esm({
         const meta = await this.meta(endpoint);
         stopped();
         const listing = this.listing(record6);
-        const refused3 = this.refusal(record6, listing, meta);
-        if (refused3) throw refused3;
+        const refused4 = this.refusal(record6, listing, meta);
+        if (refused4) throw refused4;
         const manifest = { type: record6.type, type_release: record6.typeRelease ?? null, runtime: this.o.version, files: manifestFiles(listing.files) };
         const title = options.title !== void 0 ? options.title.slice(0, 200) || record6.id : sharedTitle(record6);
         stopped();
@@ -51960,9 +51960,9 @@ var init_web_share = __esm({
           Object.assign(state, { lastError: "Sharing to the web is turned off on this computer.", code: WEB_SHARE_DISABLED });
           return;
         }
-        const refused3 = this.o.refusal?.(record6.share.endpoint);
-        if (refused3) {
-          Object.assign(state, { lastError: refused3.message, code: refused3.code });
+        const refused4 = this.o.refusal?.(record6.share.endpoint);
+        if (refused4) {
+          Object.assign(state, { lastError: refused4.message, code: refused4.code });
           return;
         }
         if (this.ops.has(id)) return this.schedule(id, this.delay());
@@ -55899,6 +55899,50 @@ button:disabled{opacity:.55;cursor:default}
   }
 });
 
+// packages/daemon/src/daemon-lock.ts
+import { statSync as statSync21 } from "node:fs";
+import { connect } from "node:net";
+async function staleLockReason(pid, lock, stateFile, now3 = Date.now()) {
+  if (!Number.isInteger(pid) || pid <= 0) return "it names no process";
+  if (pid === process.pid) return "it names this process";
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return `process ${pid} is gone`;
+  }
+  const state = readJson(stateFile, null);
+  if (state?.pid === pid && Number.isInteger(state.port) && state.port > 0) {
+    return await refused2(state.port) ? `process ${pid} does not listen on port ${state.port} as daemon.json says (its id now belongs to another program)` : null;
+  }
+  let age;
+  try {
+    age = now3 - statSync21(lock).mtimeMs;
+  } catch {
+    return "it was removed meanwhile";
+  }
+  return age > LOCK_START_MS ? `process ${pid} wrote no daemon.json in ${Math.round(age / 1e3)} s (its id now belongs to another program)` : null;
+}
+function refused2(port, timeoutMs = 1500) {
+  return new Promise((resolve38) => {
+    const socket = connect({ host: "127.0.0.1", port });
+    const done = (answer) => {
+      socket.destroy();
+      resolve38(answer);
+    };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once("connect", () => done(false));
+    socket.once("error", (error) => done(error.code === "ECONNREFUSED"));
+  });
+}
+var LOCK_START_MS;
+var init_daemon_lock = __esm({
+  "packages/daemon/src/daemon-lock.ts"() {
+    "use strict";
+    init_paths();
+    LOCK_START_MS = 6e4;
+  }
+});
+
 // packages/daemon/src/data-refresh.ts
 import { existsSync as existsSync27, readFileSync as readFileSync24, readdirSync as readdirSync21 } from "node:fs";
 import { join as join62 } from "node:path";
@@ -56914,7 +56958,7 @@ var init_artifact_titles = __esm({
 
 // packages/daemon/src/preset.ts
 import { createHash as createHash9 } from "node:crypto";
-import { statSync as statSync21 } from "node:fs";
+import { statSync as statSync22 } from "node:fs";
 function presetFrom(source, plugin = false) {
   const get3 = (key) => text4(source[PRESET_KEYS[key]]);
   const out2 = {};
@@ -56959,7 +57003,7 @@ function readPreset(env = process.env) {
 function readableByOthers(path4) {
   if (process.platform === "win32") return null;
   try {
-    const mode2 = statSync21(path4).mode & 511;
+    const mode2 = statSync22(path4).mode & 511;
     return mode2 & 36 ? mode2 : null;
   } catch {
     return null;
@@ -56992,7 +57036,7 @@ var init_preset = __esm({
 
 // packages/daemon/src/ask-attachments.ts
 import { randomBytes as randomBytes11 } from "node:crypto";
-import { existsSync as existsSync28, lstatSync as lstatSync5, mkdirSync as mkdirSync12, openSync as openSync8, readSync as readSync5, closeSync as closeSync8, readdirSync as readdirSync25, realpathSync as realpathSync10, rmSync as rmSync19, statSync as statSync22, writeFileSync as writeFileSync11 } from "node:fs";
+import { existsSync as existsSync28, lstatSync as lstatSync5, mkdirSync as mkdirSync12, openSync as openSync8, readSync as readSync5, closeSync as closeSync8, readdirSync as readdirSync25, realpathSync as realpathSync10, rmSync as rmSync19, statSync as statSync23, writeFileSync as writeFileSync11 } from "node:fs";
 import { join as join66, sep as sep15 } from "node:path";
 function within5(root, path4) {
   const real2 = realpathSync10(root);
@@ -57068,7 +57112,7 @@ function sweepAskAttachments(root, now3 = Date.now()) {
     const folder = join66(dir, id);
     try {
       if (existsSync28(join66(folder, SENT))) continue;
-      if (now3 - statSync22(folder).mtimeMs < UNSENT_ATTACHMENT_MS) continue;
+      if (now3 - statSync23(folder).mtimeMs < UNSENT_ATTACHMENT_MS) continue;
       rmSync19(folder, { recursive: true, force: true });
     } catch {
     }
@@ -57446,7 +57490,7 @@ var init_wake2 = __esm({
 
 // packages/daemon/src/link.ts
 import { createHash as createHash10, randomBytes as randomBytes13 } from "node:crypto";
-import { existsSync as existsSync29, mkdirSync as mkdirSync13, readFileSync as readFileSync27, readdirSync as readdirSync26, rmSync as rmSync20, statSync as statSync23, watch as watch3 } from "node:fs";
+import { existsSync as existsSync29, mkdirSync as mkdirSync13, readFileSync as readFileSync27, readdirSync as readdirSync26, rmSync as rmSync20, statSync as statSync24, watch as watch3 } from "node:fs";
 import { dirname as dirname25, extname as extname3, join as join68, sep as sep16 } from "node:path";
 function wakeIdsOf(event) {
   const withId = (list) => Array.isArray(list) ? list.filter((item) => !!item && typeof item === "object" && typeof item.id === "string") : [];
@@ -58322,8 +58366,8 @@ var init_link2 = __esm({
           if (record6.remote.name === name) return record6;
           throw new OpenArtifactsError("conflict", `${artifactUrl(record6.id)} is published to ${record6.remote.name} already.`, { fix: "Unpublish it first (open-artifacts unpublish <id>)." });
         }
-        const refused3 = this.publishRefusal(name);
-        if (refused3) throw refused3;
+        const refused4 = this.publishRefusal(name);
+        if (refused4) throw refused4;
         const client = this.client(name);
         if (!client.signedIn()) throw new OpenArtifactsError("unauthorized", `not signed in to ${name}`, { fix: `Sign in again: open-artifacts remote add ${name} ${client.host}` });
         const page = this.o.needsPages?.(record6) === true;
@@ -58752,7 +58796,7 @@ var init_link2 = __esm({
             if (entry2.isDirectory()) walk3(file, path4);
             else if (entry2.isFile()) {
               try {
-                const stat3 = statSync23(file);
+                const stat3 = statSync24(file);
                 const known = state.hashes.get(path4);
                 if (known && known.size === stat3.size && known.mtimeMs === stat3.mtimeMs) out2.set(path4, known.etag);
                 else {
@@ -60425,20 +60469,20 @@ var init_shares2 = __esm({
       }
       /** Configure a new artifact while it is still restricted. A site can apply access before links in a single request. */
       async startLiveLink(record6, entry2, role, first) {
-        const refused3 = () => new OpenArtifactsError("conflict", `${entry2.id} did not confirm the requested ${role} invitation.`, {
+        const refused4 = () => new OpenArtifactsError("conflict", `${entry2.id} did not confirm the requested ${role} invitation.`, {
           status: 409,
           fix: "Check the sharing settings on the site before sending an invitation."
         });
         const existing = first ? null : await this.o.link.shareView(record6, 1e4);
-        if (!first && !existing?.cloud) throw refused3();
+        if (!first && !existing?.cloud) throw refused4();
         const opening2 = first || existing?.cloud?.access === "restricted";
         const verified2 = (view3) => !!view3.links[role]?.on && (!opening2 || !SHARE_ROLES_WIDEST_FIRST.some((key) => key !== role && view3.links[key]?.on));
         if (opening2) {
           const prepared = await this.changeLive(record6, { links: initialLinks(role, this.sites.caps(entry2).live?.roles) });
-          if (prepared.cloud?.access !== "restricted" || !verified2(prepared)) throw refused3();
+          if (prepared.cloud?.access !== "restricted" || !verified2(prepared)) throw refused4();
         }
         const view2 = await this.changeLive(record6, opening2 ? { access: "link" } : { access: "link", links: { [role]: true } });
-        if (view2.cloud?.access !== "link" || !verified2(view2) || !view2.links[role]?.url) throw refused3();
+        if (view2.cloud?.access !== "link" || !verified2(view2) || !view2.links[role]?.url) throw refused4();
       }
       /** `GET shares?id=`: one entry per site that is on, and the shares left on sites that are off. */
       async view(rawId, fresh = false) {
@@ -60686,8 +60730,8 @@ var init_shares2 = __esm({
           }
           if (at2 === entry2.id) throw new OpenArtifactsError("conflict", `${artifactUrl(record6.id)} is shared on ${entry2.id} already.`, { status: 409, fix: `Update it: open-artifacts share ${record6.id} --update --site ${entry2.id}.` });
           const caps = this.sites.caps(entry2);
-          const refused3 = standingRefusal(accessStanding(caps, "snapshot", access ?? "link"), `${access ?? "link"} access`, entry2.id) ?? standingRefusal(roleStanding(caps, "snapshot", role ?? "viewer"), `the ${role ?? "viewer"} role`, entry2.id);
-          if (refused3) throw refused3;
+          const refused4 = standingRefusal(accessStanding(caps, "snapshot", access ?? "link"), `${access ?? "link"} access`, entry2.id) ?? standingRefusal(roleStanding(caps, "snapshot", role ?? "viewer"), `the ${role ?? "viewer"} role`, entry2.id);
+          if (refused4) throw refused4;
           this.starting.set(record6.id, entry2.id);
           try {
             await this.o.webShare.share(record6.id, { endpoint: entry2.url, ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {}, ...typeof body.title === "string" ? { title: body.title } : {} });
@@ -60717,8 +60761,8 @@ var init_shares2 = __esm({
           const requested = role ?? (access === "link" ? "viewer" : null);
           if (requested) {
             const caps = this.sites.caps(entry2);
-            const refused3 = standingRefusal(accessStanding(caps, "live", "link"), "link access", entry2.id) ?? standingRefusal(roleStanding(caps, "live", requested), `the ${requested} role`, entry2.id);
-            if (refused3) throw refused3;
+            const refused4 = standingRefusal(accessStanding(caps, "live", "link"), "link access", entry2.id) ?? standingRefusal(roleStanding(caps, "live", requested), `the ${requested} role`, entry2.id);
+            if (refused4) throw refused4;
           }
           let next;
           try {
@@ -62233,8 +62277,8 @@ async function jsonOf2(url, max, ms, refusal2) {
   }
   if (!response.ok) {
     const error = body?.error;
-    const refused3 = refusal2(response.status, typeof error?.code === "string" ? error.code : "", plain2(error?.message));
-    if (refused3) throw refused3;
+    const refused4 = refusal2(response.status, typeof error?.code === "string" ? error.code : "", plain2(error?.message));
+    if (refused4) throw refused4;
     throw new OpenArtifactsError("download_failed", `${url} answered ${response.status}${error?.message ? ` (${plain2(error.message)})` : ""}.`, { status: 502 });
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) throw badAnswer(`${url} did not answer a JSON object.`);
@@ -64367,13 +64411,13 @@ var init_folder_shares2 = __esm({
 
 // packages/daemon/src/folders.ts
 import { EventEmitter as EventEmitter5 } from "node:events";
-import { existsSync as existsSync31, readFileSync as readFileSync31, renameSync as renameSync11, statSync as statSync24 } from "node:fs";
+import { existsSync as existsSync31, readFileSync as readFileSync31, renameSync as renameSync11, statSync as statSync25 } from "node:fs";
 function newFolderId() {
   return `fld_${newIdSuffix()}`;
 }
 function stampOf2(file) {
   try {
-    const stat3 = statSync24(file);
+    const stat3 = statSync25(file);
     return `${stat3.mtimeMs}:${stat3.size}`;
   } catch {
     return null;
@@ -64382,7 +64426,7 @@ function stampOf2(file) {
 function notFound(what) {
   return new OpenArtifactsError(FOLDER_ERRORS.notFound, `No ${what}.`, { status: 404 });
 }
-function refused2(code, message8, fix) {
+function refused3(code, message8, fix) {
   const bad3 = [FOLDER_ERRORS.nameInvalid, FOLDER_ERRORS.homeInvalid, FOLDER_ERRORS.descriptionInvalid];
   return new OpenArtifactsError(code, message8, { status: bad3.includes(code) ? 400 : 409, ...fix ? { fix } : {} });
 }
@@ -64397,7 +64441,7 @@ function sourceOf3(raw) {
 function descriptionOf(raw) {
   const checked4 = folderDescription(typeof raw === "string" ? raw : "");
   if ("problem" in checked4) {
-    throw refused2(
+    throw refused3(
       FOLDER_ERRORS.descriptionInvalid,
       checked4.problem === "too_long" ? `A folder's description is at most ${FOLDER_DESCRIPTION_MAX} characters.` : "A folder's description is plain text: no control characters but line breaks and tabs."
     );
@@ -64668,19 +64712,19 @@ var init_folders2 = __esm({
        */
       create(name, parentId = null, extra = {}) {
         const checked4 = folderName(typeof name === "string" ? name : "");
-        if ("problem" in checked4) throw refused2(FOLDER_ERRORS.nameInvalid, `A folder name cannot be ${nameProblem(checked4.problem)}.`);
+        if ("problem" in checked4) throw refused3(FOLDER_ERRORS.nameInvalid, `A folder name cannot be ${nameProblem(checked4.problem)}.`);
         const description = extra.description === void 0 || extra.description === null ? "" : descriptionOf(extra.description);
         const follow = extra.follow === void 0 ? void 0 : followOf(extra.follow);
         const loaded = this.load();
         const { folders } = loaded;
         const byId = byIdOf(folders);
         if (parentId !== null && !byId.has(parentId)) throw notFound(`folder ${JSON.stringify(parentId)} to make it in`);
-        if (folders.length >= FOLDER_LIMITS.folders) throw refused2(FOLDER_ERRORS.limit, `The library holds ${FOLDER_LIMITS.folders} folders, as many as it can.`);
+        if (folders.length >= FOLDER_LIMITS.folders) throw refused3(FOLDER_ERRORS.limit, `The library holds ${FOLDER_LIMITS.folders} folders, as many as it can.`);
         if (folders.filter((folder) => parentIn2(byId, folder) === parentId).length >= FOLDER_LIMITS.children) {
-          throw refused2(FOLDER_ERRORS.full, `${parentId === null ? "The top level" : "That folder"} holds ${FOLDER_LIMITS.children} folders, as many as it can.`);
+          throw refused3(FOLDER_ERRORS.full, `${parentId === null ? "The top level" : "That folder"} holds ${FOLDER_LIMITS.children} folders, as many as it can.`);
         }
         if (parentId !== null && folderLevel(folders, parentId) >= FOLDER_LIMITS.depth) {
-          throw refused2(FOLDER_ERRORS.depthLimit, `Folders go ${FOLDER_LIMITS.depth} levels deep at most.`);
+          throw refused3(FOLDER_ERRORS.depthLimit, `Folders go ${FOLDER_LIMITS.depth} levels deep at most.`);
         }
         const now3 = (/* @__PURE__ */ new Date()).toISOString();
         const record6 = {
@@ -64710,7 +64754,7 @@ var init_folders2 = __esm({
         let name;
         if (change.name !== void 0) {
           const checked4 = folderName(typeof change.name === "string" ? change.name : "");
-          if ("problem" in checked4) throw refused2(FOLDER_ERRORS.nameInvalid, `A folder name cannot be ${nameProblem(checked4.problem)}.`);
+          if ("problem" in checked4) throw refused3(FOLDER_ERRORS.nameInvalid, `A folder name cannot be ${nameProblem(checked4.problem)}.`);
           name = checked4.name;
         }
         const description = change.description === void 0 ? void 0 : change.description === null ? "" : descriptionOf(change.description);
@@ -64719,7 +64763,7 @@ var init_folders2 = __esm({
         else if (change.home !== void 0) {
           const artifact = artifactIdOf(change.home) ?? "";
           if (!isFolderHome(id, artifact, this.artifactNodes())) {
-            throw refused2(FOLDER_ERRORS.homeInvalid, `${JSON.stringify(change.home)} is not an artifact directly in the folder: only one of those can be its home page.`);
+            throw refused3(FOLDER_ERRORS.homeInvalid, `${JSON.stringify(change.home)} is not an artifact directly in the folder: only one of those can be its home page.`);
           }
           home2 = artifact;
         }
@@ -64798,7 +64842,7 @@ var init_folders2 = __esm({
         if (stale(record6, options.etag)) throw staleError(record6);
         if (folderSharedWithin(folders, id)) {
           const own = Object.keys(record6.shares ?? {});
-          throw refused2(
+          throw refused3(
             FOLDER_ERRORS.shared,
             own.length ? `The folder is shared on ${own.join(", ")}: stop sharing it first.` : "A folder inside it is shared: stop sharing that one first.",
             own.length ? `open-artifacts folder share ${id} --stop --site ${own[0]}` : void 0
@@ -64809,12 +64853,12 @@ var init_folders2 = __esm({
         const filed = this.artifacts.list().filter((artifact) => artifact.folderId === id);
         if (options.contents !== "up") {
           if (children.length || filed.length) {
-            throw refused2(FOLDER_ERRORS.notEmpty, `The folder holds ${children.length} folder(s) and ${filed.length} artifact(s).`);
+            throw refused3(FOLDER_ERRORS.notEmpty, `The folder holds ${children.length} folder(s) and ${filed.length} artifact(s).`);
           }
         } else if (children.length) {
           const there = folders.filter((folder) => folder.id !== id && parentIn2(byId, folder) === parent).length;
           if (there + children.length > FOLDER_LIMITS.children) {
-            throw refused2(FOLDER_ERRORS.full, `${parent === null ? "The top level" : "Its parent"} cannot take ${children.length} more folders (${FOLDER_LIMITS.children} at most).`);
+            throw refused3(FOLDER_ERRORS.full, `${parent === null ? "The top level" : "Its parent"} cannot take ${children.length} more folders (${FOLDER_LIMITS.children} at most).`);
           }
         }
         const now3 = (/* @__PURE__ */ new Date()).toISOString();
@@ -64839,7 +64883,7 @@ var init_folders2 = __esm({
         if (from !== void 0 && from !== now3) throw movedElsewhere(now3);
         const refusal2 = moveRefusal(folders, FOLDER_LIMITS, { kind: "folder", id }, to);
         if (refusal2 === "here") return { folder: record6, moved: false };
-        if (refusal2) throw refused2(MOVE_REFUSAL_ERRORS[refusal2], moveMessage(refusal2));
+        if (refusal2) throw refused3(MOVE_REFUSAL_ERRORS[refusal2], moveMessage(refusal2));
         const next = { ...record6, parentId: to, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), etag: record6.etag + 1 };
         this.write(loaded, folders.map((folder) => folder.id === id ? next : folder));
         return { folder: next, moved: true };
@@ -64859,7 +64903,7 @@ var init_folders2 = __esm({
         if (from !== void 0 && from !== now3) throw movedElsewhere(now3);
         const refusal2 = moveRefusal(folders, FOLDER_LIMITS, { kind: "artifact", folderId: now3 }, to);
         if (refusal2 === "here") return { artifact, moved: false };
-        if (refusal2) throw refused2(MOVE_REFUSAL_ERRORS[refusal2], moveMessage(refusal2));
+        if (refusal2) throw refused3(MOVE_REFUSAL_ERRORS[refusal2], moveMessage(refusal2));
         return { artifact: this.artifacts.update(artifact.id, { folderId: to, updatedAt: artifact.updatedAt }), moved: true };
       }
     };
@@ -66010,7 +66054,7 @@ var init_mcp_client = __esm({
 });
 
 // packages/server-sdk/src/connectors/connectors.ts
-import { lstatSync as lstatSync6, readFileSync as readFileSync33, statSync as statSync25 } from "node:fs";
+import { lstatSync as lstatSync6, readFileSync as readFileSync33, statSync as statSync26 } from "node:fs";
 import { homedir as homedir11 } from "node:os";
 import { join as join75, resolve as resolve34 } from "node:path";
 function expandHome3(path4) {
@@ -66121,7 +66165,7 @@ var init_connectors3 = __esm({
       refresh() {
         let stamp = "missing";
         try {
-          const stats = statSync25(this.file);
+          const stats = statSync26(this.file);
           stamp = `${stats.mtimeMs}:${stats.size}`;
         } catch {
         }
@@ -67037,7 +67081,7 @@ ${artifactId}`)) this.#hostLists.delete(cached3);
 
 // packages/daemon/src/tools.ts
 import { createHash as createHash16 } from "node:crypto";
-import { existsSync as existsSync32, mkdirSync as mkdirSync14, readFileSync as readFileSync35, readdirSync as readdirSync27, realpathSync as realpathSync12, rmSync as rmSync22, statSync as statSync26, writeFileSync as writeFileSync14 } from "node:fs";
+import { existsSync as existsSync32, mkdirSync as mkdirSync14, readFileSync as readFileSync35, readdirSync as readdirSync27, realpathSync as realpathSync12, rmSync as rmSync22, statSync as statSync27, writeFileSync as writeFileSync14 } from "node:fs";
 import { homedir as homedir12 } from "node:os";
 import { basename as basename11, dirname as dirname28, isAbsolute as isAbsolute23, join as join77, resolve as resolve35, sep as sep17 } from "node:path";
 import { fileURLToPath as fileURLToPath6 } from "node:url";
@@ -67961,7 +68005,7 @@ ${body ?? `(The type ${type.id} has no SKILL.md: ${type.description})`}`;
       /** A file's sha256, `null` when there is none. */
       hashOf(file) {
         try {
-          return statSync26(file).isFile() ? sha2563(readFileSync35(file)) : null;
+          return statSync27(file).isFile() ? sha2563(readFileSync35(file)) : null;
         } catch {
           return null;
         }
@@ -68122,7 +68166,7 @@ ${body ?? `(The type ${type.id} has no SKILL.md: ${type.description})`}`;
         for (const entry2 of found10.slice(page.offset, page.offset + page.limit)) {
           try {
             const file = directory?.resolve(entry2.requested) ?? entry2.requested;
-            const bytes = statSync26(file).size;
+            const bytes = statSync27(file).size;
             files2.push({ path: entry2.path, bytes, ...hashes && bytes <= MAX_LIST_HASH ? { sha256: sha2563(readFileSync35(file)) } : {} });
           } catch {
           }
@@ -68138,7 +68182,7 @@ ${body ?? `(The type ${type.id} has no SKILL.md: ${type.description})`}`;
         const requested = inside(record6.root, path4);
         const file = directory?.resolve(requested) ?? requested;
         if (!existsSync32(file)) throw new OpenArtifactsError("not_found", `No file ${path4} in ${record6.root}.`);
-        const stat3 = statSync26(file);
+        const stat3 = statSync27(file);
         if (stat3.isDirectory()) return { path: path4, ...this.listFiles(file, true, directory, page) };
         const buffer = readFileSync35(file);
         const hash = sha2563(buffer);
@@ -68297,7 +68341,7 @@ ${body ?? `(The type ${type.id} has no SKILL.md: ${type.description})`}`;
           });
         }
         const file = inside(type.dir, rel);
-        if (!existsSync32(file) || !statSync26(file).isFile()) {
+        if (!existsSync32(file) || !statSync27(file).isFile()) {
           const names = typeReferenceFiles(type.dir);
           throw new OpenArtifactsError("not_found", `The type ${type.id} has no ${rel}.`, {
             fix: names.length ? `Its reference files: ${names.join(", ")}.` : "It has no reference files."
@@ -68812,7 +68856,7 @@ ${body ?? `(The type ${type.id} has no SKILL.md: ${type.description})`}`;
 });
 
 // packages/daemon/src/page-meta.ts
-import { closeSync as closeSync9, openSync as openSync9, readSync as readSync6, statSync as statSync27 } from "node:fs";
+import { closeSync as closeSync9, openSync as openSync9, readSync as readSync6, statSync as statSync28 } from "node:fs";
 import { extname as extname4, join as join78, relative as relative14, resolve as resolve36, sep as sep18 } from "node:path";
 function readHead2(file) {
   let fd = null;
@@ -68841,7 +68885,7 @@ function pictureAt(root, href) {
   const type = ext === ".png" ? "image/png" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : null;
   if (!type) return null;
   try {
-    const st = statSync27(path4);
+    const st = statSync28(path4);
     if (!st.isFile() || st.size === 0 || st.size > PAGE_THUMBNAIL_MAX_BYTES) return null;
     return { file: path4, type, mtimeMs: Math.floor(st.mtimeMs) };
   } catch {
@@ -68862,7 +68906,7 @@ var init_page_meta = __esm({
         const file = join78(root, "index.html");
         let stamp;
         try {
-          const st = statSync27(file);
+          const st = statSync28(file);
           stamp = `${st.mtimeMs}:${st.size}`;
         } catch {
           this.seen.delete(root);
@@ -69853,7 +69897,7 @@ __export(daemon_exports, {
 });
 import { randomBytes as randomBytes17 } from "node:crypto";
 import { EventEmitter as EventEmitter6 } from "node:events";
-import { appendFileSync as appendFileSync6, createReadStream as createReadStream2, existsSync as existsSync34, mkdirSync as mkdirSync15, openSync as openSync11, readFileSync as readFileSync38, readdirSync as readdirSync28, rmSync as rmSync24, statSync as statSync28, watch as watch4, writeFileSync as writeFileSync15, writeSync as writeSync2, closeSync as closeSync11 } from "node:fs";
+import { appendFileSync as appendFileSync6, createReadStream as createReadStream2, existsSync as existsSync34, mkdirSync as mkdirSync15, openSync as openSync11, readFileSync as readFileSync38, readdirSync as readdirSync28, rmSync as rmSync24, statSync as statSync29, watch as watch4, writeFileSync as writeFileSync15, writeSync as writeSync2, closeSync as closeSync11 } from "node:fs";
 import { cp as cp4 } from "node:fs/promises";
 import { createServer as createServer3 } from "node:http";
 import { userInfo } from "node:os";
@@ -70029,6 +70073,7 @@ var init_daemon2 = __esm({
   "packages/daemon/src/daemon.ts"() {
     "use strict";
     init_workspace_files();
+    init_daemon_lock();
     init_src();
     init_zip();
     init_data_refresh();
@@ -70844,15 +70889,10 @@ data: ${JSON.stringify({ view: view2, key: claimed.key, session: claimed.session
           closeSync11(fd);
         } catch {
           const other = Number(readFileSync38(lock, "utf8"));
-          let alive2 = false;
-          try {
-            process.kill(other, 0);
-            alive2 = other !== process.pid;
-          } catch {
-            alive2 = false;
-          }
-          if (alive2) throw new OpenArtifactsError("conflict", `Another open-artifacts daemon (pid ${other}) runs for ${openArtifactsHome2()}.`);
+          const stale2 = await staleLockReason(other, lock, files.daemon());
+          if (stale2 === null) throw new OpenArtifactsError("conflict", `Another open-artifacts daemon (pid ${other}) runs for ${openArtifactsHome2()}.`);
           writeFileSync15(lock, String(process.pid), { mode: 384 });
+          if (other !== process.pid) this.log(`took over the lock left by pid ${other}: ${stale2}`);
         }
         let port = this.wantPort;
         for (let i = 0; ; i++) {
@@ -71281,7 +71321,7 @@ data: ${JSON.stringify({ view: view2, key: claimed.key, session: claimed.session
        * say the new session's id: the session takes the artifact over itself, as its first message says.
        */
       async startByHost(id, harness, app, record6, request2) {
-        const project = record6.project && statSync28(record6.project, { throwIfNoEntry: false })?.isDirectory() ? record6.project : null;
+        const project = record6.project && statSync29(record6.project, { throwIfNoEntry: false })?.isDirectory() ? record6.project : null;
         const out2 = await this.hostStarters.start(id, { ...request2, cwd: project ?? record6.root, title: record6.title });
         if (out2.started) return { harness, result: { started: true } };
         if (out2.reason === "invalid_model") {
@@ -71386,10 +71426,10 @@ data: ${JSON.stringify({ view: view2, key: claimed.key, session: claimed.session
       sendFile(req, res, file, cache) {
         let stat3;
         try {
-          stat3 = statSync28(file);
+          stat3 = statSync29(file);
           if (stat3.isDirectory()) {
             file = join81(file, "index.html");
-            stat3 = statSync28(file);
+            stat3 = statSync29(file);
           }
         } catch {
           return this.notFound(req, res);
@@ -71589,7 +71629,7 @@ ${rows}
               if (depth < 5) walk3(full, path4, depth + 1);
             } else {
               try {
-                newest = Math.max(newest, statSync28(full).mtimeMs);
+                newest = Math.max(newest, statSync29(full).mtimeMs);
               } catch {
               }
             }
@@ -71618,7 +71658,7 @@ ${rows}
               if (depth < 8 && entry2.name !== "node_modules") walk3(full, depth + 1);
             } else if (entry2.isFile()) {
               try {
-                bytes += statSync28(full).size;
+                bytes += statSync29(full).size;
               } catch {
               }
             }
@@ -71665,7 +71705,7 @@ ${rows}
         const root = resolve37(expandHome(given));
         let dir = false;
         try {
-          dir = statSync28(root).isDirectory();
+          dir = statSync29(root).isDirectory();
         } catch {
         }
         if (!dir) throw new OpenArtifactsError("not_found", `No folder ${root}.`);
@@ -72946,7 +72986,7 @@ data: ${JSON.stringify({ type: "presence", id, ...this.presenceOf(record6) })}
        */
       async sitesCall(req, res, name, url, get3) {
         const S = SITES_ROUTES;
-        const refused3 = this.sharingGate(req, name, get3, [S.list], {
+        const refused4 = this.sharingGate(req, name, get3, [S.list], {
           [S.add]: "Adding a site to share to",
           [S.addWait]: "Signing this computer in to a site",
           [S.addCancel]: "Signing this computer in to a site",
@@ -72956,9 +72996,9 @@ data: ${JSON.stringify({ type: "presence", id, ...this.presenceOf(record6) })}
           [S.setDefault]: "Choosing the default site",
           [S.settings]: "Changing the sharing settings"
         });
-        if (refused3) {
+        if (refused4) {
           req.resume();
-          return sendJson(res, refused3.status, { code: refused3.code, message: refused3.message });
+          return sendJson(res, refused4.status, { code: refused4.code, message: refused4.message });
         }
         const body = get3 ? {} : await readJsonBody(req);
         const sites = this.sites;
@@ -73043,15 +73083,15 @@ data: ${JSON.stringify({ type: "presence", id, ...this.presenceOf(record6) })}
        */
       async sharesCall(req, res, name, url, get3) {
         const H = SHARES_ROUTES;
-        const refused3 = this.sharingGate(req, name, get3, [H.get, H.facts, H.list], {
+        const refused4 = this.sharingGate(req, name, get3, [H.get, H.facts, H.list], {
           [H.start]: "Sharing an artifact",
           [H.update]: "Updating a shared artifact",
           [H.settings]: "Changing a shared artifact's settings",
           [H.stop]: "Stopping sharing an artifact"
         });
-        if (refused3) {
+        if (refused4) {
           req.resume();
-          return sendJson(res, refused3.status, { code: refused3.code, message: refused3.message });
+          return sendJson(res, refused4.status, { code: refused4.code, message: refused4.message });
         }
         const body = get3 ? {} : await readJsonBody(req);
         const shares = this.shares;
@@ -74161,8 +74201,8 @@ ${prompt}` : prompt)) userText = brief;
           close = this.mcpEvents.stream({ ref, ...ref.session ? {} : { again: find } }, message8.id, request2, sink);
         } catch (error) {
           if (!(error instanceof McpEventsError)) throw error;
-          const refused3 = mcpError(error.code, error.message, message8.id ?? null, error.data);
-          return sendJson(res, modernHttpStatus(refused3), refused3);
+          const refused4 = mcpError(error.code, error.message, message8.id ?? null, error.data);
+          return sendJson(res, modernHttpStatus(refused4), refused4);
         }
         res.on("close", () => close?.());
       }
@@ -80420,26 +80460,26 @@ var rulesStep = {
   run: async (context2) => {
     const run2 = runOf(context2);
     const profile = harnessProfile(context2.harness ?? "unknown");
-    const refused3 = refusedOf(profile.policy?.roles);
-    if (!profile.rules?.trim() && !refused3) return na("rules", "the host declares no rules and no policy.roles that refuse anything", "Nothing to check.");
+    const refused4 = refusedOf(profile.policy?.roles);
+    if (!profile.rules?.trim() && !refused4) return na("rules", "the host declares no rules and no policy.roles that refuse anything", "Nothing to check.");
     if (run2.blocked || !run2.artifact) return blocked("rules", run2);
     const found10 = [];
     if (profile.rules?.trim()) {
       const said4 = String(run2.quickstart?.rules ?? "");
       found10.push(said4.includes(profile.rules.trim().slice(0, 40)) ? { status: "ok", message: "Conformance rules: quickstart carries the profile's rules first" } : { status: "fail", message: "Conformance rules: quickstart does not carry the profile's rules", fix: "Send rules in the profile of hello (createHarness {rules})." });
     }
-    if (refused3) {
+    if (refused4) {
       run2.probe = `doctor-probe-${Math.random().toString(36).slice(2, 10)}`;
       try {
-        await run2.client.attach({ session: run2.probe, ...run2.workspace ? { workspace: run2.workspace } : {}, role: refused3.role });
-        const args = refused3.need === "create" ? { action: "publish", type_url: run2.typeUrl, title: `${CONFORMANCE_TITLE} (probe)`, folder: join57(run2.folder, "probe"), open: "never" } : refused3.need === "modify" ? { action: "publish", url: run2.artifact.url, files: { "doctor-probe.txt": "probe" } } : { action: "delete", url: run2.artifact.url };
+        await run2.client.attach({ session: run2.probe, ...run2.workspace ? { workspace: run2.workspace } : {}, role: refused4.role });
+        const args = refused4.need === "create" ? { action: "publish", type_url: run2.typeUrl, title: `${CONFORMANCE_TITLE} (probe)`, folder: join57(run2.folder, "probe"), open: "never" } : refused4.need === "modify" ? { action: "publish", url: run2.artifact.url, files: { "doctor-probe.txt": "probe" } } : { action: "delete", url: run2.artifact.url };
         try {
           const made = await call(run2, context2, "Artifact", args, run2.probe);
-          if (typeof made.url === "string" && refused3.need === "create") run2.extra.push(made.url);
-          if (refused3.need === "remove") run2.artifact = null;
-          found10.push({ status: "fail", message: `Conformance rules: a ${refused3.role} session was let ${refused3.need}, which policy.roles refuses`, fix: "Report this with the output of open-artifacts doctor --json." });
+          if (typeof made.url === "string" && refused4.need === "create") run2.extra.push(made.url);
+          if (refused4.need === "remove") run2.artifact = null;
+          found10.push({ status: "fail", message: `Conformance rules: a ${refused4.role} session was let ${refused4.need}, which policy.roles refuses`, fix: "Report this with the output of open-artifacts doctor --json." });
         } catch (error) {
-          found10.push(codeOf(error) === "not_granted" ? { status: "ok", message: `Conformance rules: a ${refused3.role} session may not ${refused3.need} (not_granted)` } : { status: "fail", message: `Conformance rules: the ${refused3.role} probe failed otherwise: ${message2(error)}`, fix: `See the daemon log (${files.daemonLog()}).` });
+          found10.push(codeOf(error) === "not_granted" ? { status: "ok", message: `Conformance rules: a ${refused4.role} session may not ${refused4.need} (not_granted)` } : { status: "fail", message: `Conformance rules: the ${refused4.role} probe failed otherwise: ${message2(error)}`, fix: `See the daemon log (${files.daemonLog()}).` });
         }
       } finally {
         await run2.client.detach({ session: run2.probe }).catch(() => void 0);
@@ -81525,7 +81565,7 @@ function watchWakes(options) {
     if (!me?.session || !artifact?.url || artifact.owner?.harness !== me.harness || artifact.owner?.session !== me.session) return;
     options.notify({ url: artifact.url, title: String(artifact.title ?? "an artifact").replace(/\s+/g, " ").slice(0, 120) });
   };
-  const connect = async () => {
+  const connect2 = async () => {
     for (; ; ) {
       try {
         const state = await options.daemon();
@@ -81557,7 +81597,7 @@ function watchWakes(options) {
       await new Promise((done) => setTimeout(done, 3e3));
     }
   };
-  void connect();
+  void connect2();
 }
 function wakeNotice(url, title) {
   return `The person sent comments or requests from the artifact "${title}". Call ArtifactComments {action: "read", url: "${url}"} to receive them, then handle them.`;

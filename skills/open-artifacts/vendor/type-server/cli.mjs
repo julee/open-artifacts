@@ -3564,6 +3564,24 @@ function send(res, status, body, contentType, headers = {}) {
   res.writeHead(status, { ...BASE_HEADERS, "content-type": contentType, "content-length": Buffer.byteLength(body), ...headers });
   res.end(body);
 }
+function sendBytes(req, res, bytes, contentType, headers = {}) {
+  const ranged = { ...BASE_HEADERS, ...headers, "accept-ranges": "bytes" };
+  const span = byteRange(req.headers.range, bytes.length);
+  if (span === "unsatisfiable") {
+    res.writeHead(416, { ...ranged, "content-range": `bytes */${bytes.length}` });
+    res.end();
+    return;
+  }
+  const { start, end } = span ?? { start: 0, end: bytes.length - 1 };
+  const slice = span ? bytes.subarray(start, end + 1) : bytes;
+  res.writeHead(span ? 206 : 200, {
+    "content-type": contentType,
+    ...ranged,
+    "content-length": slice.length,
+    ...span ? { "content-range": `bytes ${start}-${end}/${bytes.length}` } : {}
+  });
+  res.end(req.method === "HEAD" ? void 0 : slice);
+}
 function byteRange(header2, size3) {
   const match = /^bytes=(\d*)-(\d*)$/.exec(header2?.trim() ?? "");
   if (!match || match[1] === "" && match[2] === "") return null;
@@ -44461,15 +44479,34 @@ var init_src12 = __esm({
 });
 
 // packages/slides-core/src/limits.ts
-function normalizeDeckSize(value3) {
-  return value3 === "4:3" || value3 === "16:9" ? value3 : void 0;
+function parseDeckSize(value3) {
+  if (typeof value3 !== "string") return void 0;
+  const trimmed = value3.trim();
+  const match = RATIO_PATTERN.exec(trimmed);
+  if (!match) return void 0;
+  const w = Number(match[1]);
+  const h = Number(match[2]);
+  if (!(w > 0) || !(h > 0) || !Number.isFinite(w) || !Number.isFinite(h)) return void 0;
+  const aspect = Math.max(w / h, h / w);
+  if (aspect > MAX_SLIDE_ASPECT + 1e-6) return void 0;
+  const width2 = w >= h ? Math.round(SLIDE_SHORT_SIDE * w / h) : SLIDE_SHORT_SIDE;
+  const height2 = h > w ? Math.round(SLIDE_SHORT_SIDE * h / w) : SLIDE_SHORT_SIDE;
+  return { size: trimmed, width: width2, height: height2 };
 }
-var DECK_SIZE_WIDTHS, SLIDE_HEIGHT, LIMITS, LIST_LEVELS, SOURCE_MARK, TEXT_DEFAULTS, ID_PATTERN2, NAMESPACE_PATTERN, BLOB_PATTERN, FAMILY_PATTERN;
+function normalizeDeckSize(value3) {
+  return parseDeckSize(value3)?.size;
+}
+function slideDimensions(size3) {
+  const parsed3 = parseDeckSize(size3);
+  return parsed3 ? { width: parsed3.width, height: parsed3.height } : { width: 1920, height: 1080 };
+}
+var SLIDE_SHORT_SIDE, MAX_SLIDE_ASPECT, RATIO_PATTERN, LIMITS, LIST_LEVELS, SOURCE_MARK, TEXT_DEFAULTS, ID_PATTERN2, NAMESPACE_PATTERN, BLOB_PATTERN, FAMILY_PATTERN;
 var init_limits2 = __esm({
   "packages/slides-core/src/limits.ts"() {
     "use strict";
-    DECK_SIZE_WIDTHS = { "16:9": 1920, "4:3": 1440 };
-    SLIDE_HEIGHT = 1080;
+    SLIDE_SHORT_SIDE = 1080;
+    MAX_SLIDE_ASPECT = 3;
+    RATIO_PATTERN = /^(\d{1,4}(?:\.\d{1,3})?):(\d{1,4}(?:\.\d{1,3})?)$/;
     LIMITS = {
       /** Slides in one deck. */
       slides: 500,
@@ -44478,7 +44515,13 @@ var init_limits2 = __esm({
       /** Characters of one section description. */
       sectionDescription: 400,
       /** Font faces in one deck. */
-      faces: 4,
+      faces: 32,
+      /** Font files listed under one face entry. */
+      faceFiles: 24,
+      /** Saved slide layouts in one deck. */
+      layouts: 40,
+      /** Ruler guides per axis. */
+      guides: 50,
       /** Design systems installed in one deck. */
       designSystems: 4,
       /** Characters of a Google Fonts css2 link. */
@@ -44488,10 +44531,10 @@ var init_limits2 = __esm({
       /** Elements on one slide, as the authoring convention. */
       elements: 200,
       /** Elements on one slide, as the editor's hard limit. */
-      elementsHard: 800,
-      /** Nested `<div>`s. */
+      elementsHard: 5e3,
+      /** Nested `<div>`s (advisory for legacy/embedded decks). */
       divDepth: 15,
-      /** Positioned children of one host (`<section>` or `position:relative` div). */
+      /** Positioned children of one host (advisory for legacy/embedded decks). */
       pinnedPerHost: 24,
       /** Table cells on one slide. */
       slideCells: 4e3,
@@ -44503,7 +44546,7 @@ var init_limits2 = __esm({
       textChars: 2e4,
       /** Inline marks (b, i, u, a, span) of one text element. */
       inlineMarks: 100,
-      /** Characters of the speaker notes of one slide. */
+      /** Characters of the speaker notes of one slide (soft cap; longer notes stay editable). */
       notes: 4e3,
       /** Characters of an image's alt text. */
       alt: 500,
@@ -44522,19 +44565,31 @@ var init_limits2 = __esm({
       /** Tracks of one grid template. */
       gridTracks: 24,
       /** Bytes of one inline `<svg>`. */
-      svgBytes: 52 * 1024,
+      svgBytes: 500 * 1024,
       /** Bytes of one `<x-embed>`. */
       embedBytes: 16 * 1024,
       /** Embeds on one slide. */
       embedsPerSlide: 8,
+      /** Bytes of one `<style>` block inside a source slide. */
+      slideStyleBytes: 64 * 1024,
+      /** Bytes of one slide outside drawings and embeds. */
+      slideBodyBytes: 240 * 1024,
       /** Bytes of one slide file; larger files are held read-only. */
       slideFileBytes: 1024 * 1024,
+      /** Maximum kilobytes for serialized chart data. */
+      chartKb: 190,
       /** Bytes of one video upload. */
       videoBytes: 32 * 1024 * 1024,
       /** Clips playing at once on one slide. */
       playingVideos: 4,
       /** Seconds a self-starting clip may wait. */
       videoDelay: 60,
+      /** Maximum uniform border-radius in px. */
+      borderRadius: 2048,
+      /** Maximum per-corner varied border-radius in px. */
+      borderRadiusVaried: 256,
+      /** Maximum border width on an image in px. */
+      imageBorder: 32,
       /** Undo steps the editor keeps. */
       undo: 200,
       /** Entries of a view context `selected` list. */
@@ -44595,6 +44650,15 @@ function nodeText(node) {
     case "image":
     case "svg":
       return node.alt ?? "";
+    case "chart": {
+      const parts2 = [];
+      if (node.chart.title) parts2.push(node.chart.title);
+      if (node.chart.xTitle) parts2.push(node.chart.xTitle);
+      if (node.chart.yTitle) parts2.push(node.chart.yTitle);
+      if (node.chart.y2Title) parts2.push(node.chart.y2Title);
+      for (const s of node.chart.series) if (s.name) parts2.push(s.name);
+      return parts2.join("\n");
+    }
     default:
       return "";
   }
@@ -44617,7 +44681,10 @@ var init_model3 = __esm({
       "line-height",
       "letter-spacing",
       "text-transform",
-      "text-decoration-line"
+      "text-decoration-line",
+      "background",
+      "font-variant-caps",
+      "text-shadow"
     ];
     TEXT_TAGS = ["h1", "h2", "h3", "p"];
     SHAPE_KINDS = [
@@ -44631,7 +44698,7 @@ var init_model3 = __esm({
       "arrow-down",
       "line"
     ];
-    HEAD_KINDS = ["none", "open", "filled"];
+    HEAD_KINDS = ["none", "open", "filled", "dot", "diamond"];
     ROUTES = ["straight", "hv", "vh", "elbow"];
     CORNERS = ["tl", "tr", "bl", "br"];
   }
@@ -44714,9 +44781,240 @@ var init_icons = __esm({
   }
 });
 
+// packages/slides-core/src/timing.ts
+function normalizeNodeTiming(raw) {
+  if (raw === "none") return "none";
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return void 0;
+  const src = raw;
+  const out = {};
+  if (typeof src.effect === "string" && TIMING_EFFECTS.includes(src.effect)) {
+    out.effect = src.effect;
+  }
+  if (src.exit === true) out.exit = true;
+  const step = clampInt(src.step, 0, LIMITS.buildOrder);
+  if (step !== void 0) out.step = step;
+  const leaves = clampInt(src.leaves, 0, LIMITS.buildOrder);
+  if (leaves !== void 0) out.leaves = leaves;
+  const was = clampInt(src.was, 1, LIMITS.buildOrder);
+  if (was !== void 0) out.was = was;
+  if (typeof src.auto === "boolean") out.auto = src.auto;
+  if (src.with === true) out.with = true;
+  const x = clampInt(src.x, -TIMING_BOUNDS.coordMax, TIMING_BOUNDS.coordMax);
+  if (x !== void 0) out.x = x;
+  const y = clampInt(src.y, -TIMING_BOUNDS.coordMax, TIMING_BOUNDS.coordMax);
+  if (y !== void 0) out.y = y;
+  const duration = clampInt(src.duration, TIMING_BOUNDS.durationMin, TIMING_BOUNDS.durationMax);
+  if (duration !== void 0) out.duration = duration;
+  const delay = clampInt(src.delay, 0, TIMING_BOUNDS.durationMax);
+  if (delay !== void 0) out.delay = delay;
+  if (typeof src.easing === "string" && TIMING_EASINGS.includes(src.easing)) {
+    out.easing = src.easing;
+  }
+  return Object.keys(out).length > 0 ? out : void 0;
+}
+function readDurationMs(raw) {
+  if (!raw) return void 0;
+  let multiplier = 0;
+  let body = "";
+  if (raw.endsWith("ms")) {
+    multiplier = 1;
+    body = raw.slice(0, -2);
+  } else if (raw.endsWith("s")) {
+    multiplier = 1e3;
+    body = raw.slice(0, -1);
+  } else {
+    return void 0;
+  }
+  if (!body || body.length > 13) return void 0;
+  const parts2 = body.split(".");
+  if (parts2.length > 2) return void 0;
+  const [whole, frac] = parts2;
+  if (!whole || whole.length > 6 || !/^\d+$/.test(whole)) return void 0;
+  if (frac !== void 0 && (!frac || frac.length > 6 || !/^\d+$/.test(frac))) return void 0;
+  const val2 = Number(body);
+  return Number.isFinite(val2) ? val2 * multiplier : void 0;
+}
+function parseNodeTiming(raw) {
+  const trimmed = raw.trim();
+  if (trimmed === "none") return "none";
+  const parsed3 = {};
+  const toNum = (s) => {
+    if (!s) return void 0;
+    const n2 = Number(s);
+    return Number.isFinite(n2) ? n2 : void 0;
+  };
+  for (const segment of trimmed.split(";", 16)) {
+    const sep7 = segment.indexOf(":");
+    if (sep7 <= 0) continue;
+    const k = segment.slice(0, sep7).trim();
+    const v = segment.slice(sep7 + 1).trim();
+    switch (k) {
+      case "effect":
+      case "easing":
+        parsed3[k] = v;
+        break;
+      case "exit":
+      case "with":
+        if (v === "true") parsed3[k] = true;
+        break;
+      case "auto":
+        parsed3.auto = v === "true";
+        break;
+      case "step":
+      case "leaves":
+      case "was":
+      case "x":
+      case "y":
+        parsed3[k] = toNum(v);
+        break;
+      case "duration":
+      case "delay":
+        parsed3[k] = readDurationMs(v);
+        break;
+      default:
+        break;
+    }
+  }
+  return normalizeNodeTiming(parsed3);
+}
+function parseTransitionStyle(raw) {
+  if (typeof raw !== "string") return void 0;
+  const tokens = raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0 || tokens.length > 5) return void 0;
+  const out = {};
+  for (const token2 of tokens) {
+    if (TRANSITION_SET.has(token2)) {
+      out.as = token2;
+    } else if (token2 === "in") {
+      out.inward = true;
+    } else if (SIDES.has(token2)) {
+      out.from = token2;
+    } else if (/^\d{1,6}ms$/.test(token2)) {
+      const n2 = parseInt(token2, 10);
+      out.ms = Math.min(TIMING_BOUNDS.transitionMax, Math.max(TIMING_BOUNDS.transitionMin, n2));
+    } else {
+      return void 0;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : void 0;
+}
+function normalizeSlideAdvance(raw) {
+  let seconds3 = NaN;
+  if (typeof raw === "number") {
+    seconds3 = raw;
+  } else if (typeof raw === "string") {
+    const m = /^(\d{1,6}(?:\.\d{1,3})?)s?$/i.exec(raw.trim());
+    if (m) seconds3 = Number(m[1]);
+  }
+  if (!Number.isFinite(seconds3)) return void 0;
+  const clamped = Math.min(TIMING_BOUNDS.advanceMax, Math.max(TIMING_BOUNDS.advanceMin, seconds3));
+  return Math.round(clamped * 10) / 10;
+}
+function isSlideMailLink(href) {
+  if (!href.toLowerCase().startsWith("mailto:")) return false;
+  const rest = href.slice(7);
+  const qIdx = rest.indexOf("?");
+  const addrPart = qIdx >= 0 ? rest.slice(0, qIdx) : rest;
+  const queryPart = qIdx >= 0 ? rest.slice(qIdx + 1) : null;
+  if (!addrPart) return false;
+  for (const recipient of addrPart.split(",")) {
+    const at2 = recipient.indexOf("@");
+    if (at2 <= 0 || at2 === recipient.length - 1) return false;
+    const local = recipient.slice(0, at2);
+    const domain = recipient.slice(at2 + 1);
+    if (MAIL_BAD_ADDR_CHARS.test(local) || MAIL_BAD_ADDR_CHARS.test(domain)) return false;
+  }
+  if (queryPart !== null) {
+    if (!queryPart) return false;
+    for (const pair2 of queryPart.split("&")) {
+      const eq = pair2.indexOf("=");
+      if (eq <= 0) return false;
+      const key2 = pair2.slice(0, eq).toLowerCase();
+      const val2 = pair2.slice(eq + 1);
+      if (!MAIL_QUERY_KEYS.has(key2) || MAIL_BAD_VAL_CHARS.test(val2)) return false;
+    }
+  }
+  return true;
+}
+function isInternalSlideLink(href) {
+  if (RELATIVE_JUMPS.has(href)) return true;
+  return href.startsWith("#") && ID_PATTERN2.test(href.slice(1));
+}
+function isSlideHref(href) {
+  const address = href.trim();
+  if (!address || address.length > 2048 || /[\s<>"\x00-\x1f]/.test(address)) return false;
+  if (isSlideMailLink(address)) return true;
+  if (!/^https?:\/\/[^\s<>"\x00-\x1f]+$/i.test(address)) return false;
+  try {
+    const parsed3 = new URL(address);
+    return parsed3.protocol === "http:" || parsed3.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+function isObjectLink(value3) {
+  return typeof value3 === "string" && (isSlideHref(value3) || isInternalSlideLink(value3));
+}
+var TIMING_EFFECTS, TIMING_EASINGS, TRANSITION_SET, TIMING_BOUNDS, clampInt, SIDES, MAIL_QUERY_KEYS, MAIL_BAD_ADDR_CHARS, MAIL_BAD_VAL_CHARS, RELATIVE_JUMPS, isSafeObjectHref, parseTiming, parseStyledTransition, parseSlideAdvance;
+var init_timing = __esm({
+  "packages/slides-core/src/timing.ts"() {
+    "use strict";
+    init_limits2();
+    TIMING_EFFECTS = [
+      "fade",
+      "rise",
+      "drop",
+      "left",
+      "right",
+      "scale",
+      "pop",
+      "move",
+      "scroll"
+    ];
+    TIMING_EASINGS = ["linear", "ease", "ease-in", "ease-out", "ease-in-out"];
+    TRANSITION_SET = /* @__PURE__ */ new Set([
+      "black",
+      "blinds",
+      "box",
+      "circle",
+      "clock",
+      "cover",
+      "cube",
+      "diamond",
+      "split",
+      "uncover",
+      "wipe",
+      "zoom"
+    ]);
+    TIMING_BOUNDS = {
+      durationMin: 334,
+      durationMax: 12e4,
+      transitionMin: 100,
+      transitionMax: 1e4,
+      advanceMin: 1,
+      advanceMax: 3600,
+      coordMax: 1e4
+    };
+    clampInt = (raw, lo, hi) => {
+      if (typeof raw !== "number" || !Number.isFinite(raw)) return void 0;
+      const clamped = Math.round(Math.min(hi, Math.max(lo, raw)));
+      return clamped === 0 ? 0 : clamped;
+    };
+    SIDES = /* @__PURE__ */ new Set(["left", "right", "top", "bottom"]);
+    MAIL_QUERY_KEYS = /* @__PURE__ */ new Set(["subject", "body", "cc", "bcc"]);
+    MAIL_BAD_ADDR_CHARS = /[\s@?#&%/,]/;
+    MAIL_BAD_VAL_CHARS = /[\s&#]/;
+    RELATIVE_JUMPS = /* @__PURE__ */ new Set(["next", "previous", "first", "last"]);
+    isSafeObjectHref = isObjectLink;
+    parseTiming = (raw) => raw === void 0 ? void 0 : parseNodeTiming(raw);
+    parseStyledTransition = parseTransitionStyle;
+    parseSlideAdvance = normalizeSlideAdvance;
+  }
+});
+
 // packages/slides-core/src/text.ts
 function marksEqual(a, b) {
-  return (a?.b ?? false) === (b?.b ?? false) && (a?.regular ?? false) === (b?.regular ?? false) && (a?.i ?? false) === (b?.i ?? false) && (a?.u ?? false) === (b?.u ?? false) && (a?.color ?? "") === (b?.color ?? "") && (a?.href ?? "") === (b?.href ?? "") && wordsLooksEqual(a?.look, b?.look);
+  return (a?.b ?? false) === (b?.b ?? false) && (a?.regular ?? false) === (b?.regular ?? false) && (a?.i ?? false) === (b?.i ?? false) && (a?.u ?? false) === (b?.u ?? false) && (a?.sup ?? false) === (b?.sup ?? false) && (a?.sub ?? false) === (b?.sub ?? false) && (a?.math ?? false) === (b?.math ?? false) && (a?.color ?? "") === (b?.color ?? "") && (a?.href ?? "") === (b?.href ?? "") && wordsLooksEqual(a?.look, b?.look);
 }
 function wordsLooksEqual(a, b) {
   return WORDS_LOOK_PROPERTIES.every((property2) => (a?.[property2] ?? "") === (b?.[property2] ?? ""));
@@ -44739,6 +45037,9 @@ function cleanMarks(marks) {
   else if (marks.regular) out.regular = true;
   if (marks.i) out.i = true;
   if (marks.u) out.u = true;
+  if (marks.sup) out.sup = true;
+  else if (marks.sub) out.sub = true;
+  if (marks.math) out.math = true;
   if (marks.color) out.color = marks.color;
   if (marks.href) out.href = marks.href;
   const look = cleanWordsLook(marks.look);
@@ -44773,19 +45074,441 @@ function countMarks(runs) {
     if (m.regular) n2++;
     if (m.i) n2++;
     if (m.u) n2++;
+    if (m.sup) n2++;
+    if (m.sub) n2++;
+    if (m.math) n2++;
     if (m.color) n2++;
     if (m.href) n2++;
   }
   return n2;
 }
 function isSafeHref(href) {
-  const address = href.trim();
-  return address.length <= 2048 && /^https?:\/\/[^\s<>"\x00-\x1f]+$/i.test(address);
+  return isSlideHref(href);
 }
 var init_text3 = __esm({
   "packages/slides-core/src/text.ts"() {
     "use strict";
     init_model3();
+    init_timing();
+  }
+});
+
+// packages/slides-core/src/charts/model.ts
+function isHexDigits(s) {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    const ok2 = c >= 48 && c <= 57 || c >= 65 && c <= 70 || c >= 97 && c <= 102;
+    if (!ok2) return false;
+  }
+  return true;
+}
+function normalizeChartColor(raw) {
+  if (typeof raw !== "string") return void 0;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("#")) return void 0;
+  const digits = trimmed.slice(1);
+  if (!isHexDigits(digits)) return void 0;
+  if (digits.length === 6 || digits.length === 8) return `#${digits.toLowerCase()}`;
+  if (digits.length === 3) {
+    const [r, g, b] = digits.toLowerCase();
+    return `#${r}${r}${g}${g}${b}${b}`;
+  }
+  return void 0;
+}
+function axisOptionParsers(prefix) {
+  return {
+    [`${prefix}Title`]: optText,
+    [`${prefix}TitleAt`]: coordsOption(2),
+    [`${prefix}Min`]: numOption(-MAX_NUM, MAX_NUM),
+    [`${prefix}Max`]: numOption(-MAX_NUM, MAX_NUM),
+    [`${prefix}Step`]: numOption(1e-12, MAX_NUM),
+    [`${prefix}Format`]: optText,
+    [`${prefix}Labels`]: boolOption,
+    [`${prefix}Grid`]: boolOption,
+    [`${prefix}Reverse`]: boolOption,
+    [`${prefix}Log`]: boolOption
+  };
+}
+function toKebab(key2) {
+  return key2.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+}
+function parseChartOptionAttrs(read) {
+  const out = {};
+  for (const [key2, parse6] of Object.entries(CHART_OPTION_PARSERS)) {
+    const val2 = parse6(read(toKebab(key2)));
+    if (val2 !== void 0) out[key2] = val2;
+  }
+  return out;
+}
+function parseChartSeriesAttrs(read) {
+  const out = {};
+  for (const [key2, parse6] of Object.entries(CHART_SERIES_PARSERS)) {
+    const val2 = parse6(read(`data-${toKebab(key2)}`));
+    if (val2 !== void 0) out[key2] = val2;
+  }
+  return out;
+}
+function parseChartPointAttrs(read) {
+  const out = {};
+  for (const [key2, parse6] of Object.entries(CHART_POINT_PARSERS)) {
+    const val2 = parse6(read(`data-${toKebab(key2)}`));
+    if (val2 !== void 0) out[key2] = val2;
+  }
+  return out;
+}
+function unpackCompactChartRows(raw) {
+  try {
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr) || arr.length < 2) return [];
+    const cols = Number(arr[0]);
+    if (!Number.isInteger(cols) || cols < 2 || cols > MAX_SERIES + 1) return [];
+    const rows = [];
+    for (let i = 1; i + cols <= arr.length; i += cols) {
+      const row = [];
+      for (let c = 0; c < cols; c++) {
+        const cell2 = arr[i + c];
+        row.push(cell2 === null || cell2 === void 0 ? "" : String(cell2));
+      }
+      rows.push(row);
+    }
+    return rows;
+  } catch {
+    return [];
+  }
+}
+function parseChartNumber(raw) {
+  const cleaned = raw.trim().replace(/[$,%\s]/g, "").replace(/,/g, "");
+  if (!cleaned) return null;
+  const n2 = Number(cleaned);
+  if (!Number.isFinite(n2) || Math.abs(n2) > MAX_NUM) return null;
+  return raw.trim().endsWith("%") ? n2 / 100 : n2;
+}
+function normalizeChartSpec(raw) {
+  const kind = CHART_KINDS.includes(raw.kind) ? raw.kind : "column";
+  const categories = (raw.categories ?? []).slice(0, MAX_CELLS).map((c) => String(c ?? "").slice(0, MAX_TEXT));
+  const series = (raw.series ?? []).slice(0, MAX_SERIES).map((s, idx) => {
+    const values = Array.from({ length: categories.length }, (_, r) => {
+      const v = s.values[r];
+      return typeof v === "number" && Number.isFinite(v) ? v : null;
+    });
+    return {
+      ...s,
+      name: String(s.name ?? `Series ${idx + 1}`).slice(0, MAX_TEXT),
+      values,
+      ...s.color ? { color: normalizeChartColor(s.color) } : {}
+    };
+  });
+  return {
+    ...raw,
+    kind,
+    categories: categories.length > 0 ? categories : ["Category 1"],
+    series: series.length > 0 ? series : [{ name: "Series 1", values: [0] }]
+  };
+}
+function attrLookup(el) {
+  const map = /* @__PURE__ */ new Map();
+  for (const attr of el.attrs) map.set(attr.name.toLowerCase(), attr.value);
+  return map;
+}
+function innerText(nodes) {
+  let out = "";
+  for (const n2 of nodes) {
+    if (n2.type === "text") out += n2.value;
+    else if (n2.type === "element") {
+      if (n2.tag === "br") out += "\n";
+      else out += innerText(n2.children);
+    }
+  }
+  return out.trim();
+}
+function readChartElement(el, attrs2) {
+  const readAttr = (name) => attrs2.get(name) ?? void 0;
+  const kindRaw = (attrs2.get("kind") ?? "column").trim().toLowerCase();
+  const kind = CHART_KINDS.includes(kindRaw) ? kindRaw : "column";
+  const options = parseChartOptionAttrs(readAttr);
+  const alt = attrs2.get("alt")?.trim();
+  const tableEl = el.children.find((c) => c.type === "element" && c.tag === "table");
+  let title = options.title ?? (attrs2.get("title")?.trim() || void 0);
+  let corner = options.corner;
+  const categories = [];
+  const series = [];
+  if (tableEl) {
+    const tableAttrs = attrLookup(tableEl);
+    const captionEl = tableEl.children.find((c) => c.type === "element" && c.tag === "caption");
+    if (captionEl) {
+      const cap = innerText(captionEl.children);
+      if (cap) title = cap;
+    }
+    const rowEls = [];
+    const gatherRows = (nodes) => {
+      for (const n2 of nodes) {
+        if (n2.type !== "element") continue;
+        if (n2.tag === "tr") rowEls.push(n2);
+        else if (n2.tag === "thead" || n2.tag === "tbody" || n2.tag === "tfoot") gatherRows(n2.children);
+      }
+    };
+    gatherRows(tableEl.children);
+    if (rowEls.length > 0) {
+      const headerCells = rowEls[0].children.filter((c) => c.type === "element" && (c.tag === "th" || c.tag === "td"));
+      if (headerCells.length > 0) {
+        const firstText = innerText(headerCells[0].children);
+        if (firstText) corner = firstText;
+        for (let i = 1; i < headerCells.length; i++) {
+          const th = headerCells[i];
+          const thAttrs = attrLookup(th);
+          const sOpts = parseChartSeriesAttrs((name) => thAttrs.get(name) ?? void 0);
+          const color3 = normalizeChartColor(thAttrs.get("data-color") ?? void 0);
+          series.push({
+            ...sOpts,
+            name: innerText(th.children) || `Series ${i}`,
+            ...color3 ? { color: color3 } : {},
+            values: []
+          });
+        }
+      }
+    }
+    const compactRaw = tableAttrs.get("data-rows") ?? attrs2.get("data-rows");
+    if (compactRaw) {
+      const rows = unpackCompactChartRows(compactRaw);
+      for (const row of rows) {
+        categories.push(row[0] ?? "");
+        for (let s = 0; s < series.length; s++) {
+          series[s].values.push(parseChartNumber(row[s + 1] ?? ""));
+        }
+      }
+    } else {
+      for (let r = 1; r < rowEls.length; r++) {
+        const cells = rowEls[r].children.filter((c) => c.type === "element" && (c.tag === "td" || c.tag === "th"));
+        if (cells.length === 0) continue;
+        const rowIdx = categories.length;
+        categories.push(innerText(cells[0].children));
+        for (let s = 0; s < series.length; s++) {
+          const td = cells[s + 1];
+          const val2 = td ? parseChartNumber(innerText(td.children)) : null;
+          series[s].values.push(val2);
+          if (td) {
+            const tdAttrs = attrLookup(td);
+            const ptOpts = parseChartPointAttrs((name) => tdAttrs.get(name) ?? void 0);
+            const ptColor = normalizeChartColor(tdAttrs.get("data-color") ?? void 0);
+            if (ptColor) ptOpts.color = ptColor;
+            if (Object.keys(ptOpts).length > 0) {
+              series[s].points = { ...series[s].points ?? {}, [rowIdx]: ptOpts };
+            }
+          }
+        }
+      }
+    }
+  } else {
+    const compactRaw = attrs2.get("data-rows");
+    if (compactRaw) {
+      const rows = unpackCompactChartRows(compactRaw);
+      if (rows.length > 0) {
+        const cols = rows[0].length - 1;
+        for (let s = 0; s < cols; s++) series.push({ name: `Series ${s + 1}`, values: [] });
+        for (const row of rows) {
+          categories.push(row[0] ?? "");
+          for (let s = 0; s < cols; s++) series[s].values.push(parseChartNumber(row[s + 1] ?? ""));
+        }
+      }
+    }
+  }
+  if (categories.length === 0 || series.length === 0) {
+    return { ok: false, error: "chart has no data rows or series" };
+  }
+  const normalized = normalizeChartSpec({
+    ...options,
+    kind,
+    ...title !== void 0 ? { title } : {},
+    ...corner !== void 0 ? { corner } : {},
+    categories,
+    series
+  });
+  if (alt) normalized.alt = alt;
+  const approxKb = JSON.stringify(normalized).length / 1024;
+  if (approxKb > LIMITS.chartKb) {
+    return { ok: false, error: `chart data is over ${LIMITS.chartKb} KB` };
+  }
+  return { ok: true, chart: normalized };
+}
+var CHART_KINDS, CHART_COMBO_KINDS, CHART_LABEL_MODES, CHART_LABEL_PLACES, CHART_LEGEND_POSITIONS, CHART_PALETTE, MAX_CELLS, MAX_SERIES, MAX_TEXT, MAX_NUM, optText, boolOption, numOption, enumOption, coordsOption, LABEL_OPTION_PARSERS, CHART_OPTION_PARSERS, CHART_SERIES_PARSERS, CHART_POINT_PARSERS;
+var init_model4 = __esm({
+  "packages/slides-core/src/charts/model.ts"() {
+    "use strict";
+    init_html();
+    init_limits2();
+    CHART_KINDS = ["column", "bar", "line", "area", "pie", "doughnut", "scatter"];
+    CHART_COMBO_KINDS = ["column", "line", "area"];
+    CHART_LABEL_MODES = ["none", "value", "percent", "name", "name value", "name percent"];
+    CHART_LABEL_PLACES = ["outside", "inside", "center", "below", "left", "right", "fit"];
+    CHART_LEGEND_POSITIONS = ["none", "top", "bottom", "left", "right", "end"];
+    CHART_PALETTE = Object.freeze([
+      "#257de0",
+      "#f47230",
+      "#00b894",
+      "#f2a600",
+      "#ee7fac",
+      "#008a17",
+      "#6a4ce2",
+      "#ec4647"
+    ]);
+    MAX_CELLS = LIMITS.chartKb * 200;
+    MAX_SERIES = 200;
+    MAX_TEXT = 200;
+    MAX_NUM = 1e15;
+    optText = (raw) => {
+      if (typeof raw !== "string") return void 0;
+      const s = raw.replace(/\r\n?/g, "\n").trim().slice(0, MAX_TEXT);
+      return s === "" ? void 0 : s;
+    };
+    boolOption = (raw) => {
+      if (raw === true || raw === "on" || raw === "true" || raw === "") return true;
+      if (raw === false || raw === "off" || raw === "false") return false;
+      return void 0;
+    };
+    numOption = (lo, hi) => (raw) => {
+      const n2 = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw.replace(/px$/, "")) : NaN;
+      return Number.isFinite(n2) && n2 >= lo && n2 <= hi ? n2 : void 0;
+    };
+    enumOption = (allowed) => (raw) => typeof raw === "string" ? allowed.find((item) => item === raw) : void 0;
+    coordsOption = (...lengths) => (raw) => {
+      if (typeof raw !== "string") return void 0;
+      const parts2 = raw.trim().split(/\s+/);
+      return lengths.includes(parts2.length) && parts2.every((p) => /^(?:0(?:\.\d{1,6})?|1)$/.test(p)) ? parts2.join(" ") : void 0;
+    };
+    LABEL_OPTION_PARSERS = {
+      labels: (v) => v === "" ? "value" : enumOption(CHART_LABEL_MODES)(v),
+      labelsAt: enumOption(CHART_LABEL_PLACES),
+      labelsColor: normalizeChartColor,
+      labelsBackColor: normalizeChartColor,
+      labelsEdgeColor: normalizeChartColor,
+      labelsFormat: optText
+    };
+    CHART_OPTION_PARSERS = {
+      stack: enumOption(["stacked", "percent"]),
+      totals: boolOption,
+      waterfall: enumOption(["joined", "apart"]),
+      funnel: boolOption,
+      radar: enumOption(["lines", "filled"]),
+      legend: enumOption(CHART_LEGEND_POSITIONS),
+      align: enumOption(["center"]),
+      format: optText,
+      ...LABEL_OPTION_PARSERS,
+      labelsSize: numOption(4, 200),
+      labelsBold: boolOption,
+      labelsUpright: boolOption,
+      labelsJoin: enumOption([",", ";", ".", "space"]),
+      legendSize: numOption(4, 200),
+      legendOver: boolOption,
+      legendColor: normalizeChartColor,
+      legendBold: boolOption,
+      legendBackColor: normalizeChartColor,
+      legendEdgeColor: normalizeChartColor,
+      ySize: numOption(4, 200),
+      yColor: normalizeChartColor,
+      yBold: boolOption,
+      y2Color: normalizeChartColor,
+      y2TitleColor: normalizeChartColor,
+      axisTitlesSize: numOption(4, 200),
+      axisTitlesColor: normalizeChartColor,
+      plotColor: normalizeChartColor,
+      plotEdgeColor: normalizeChartColor,
+      minorGridColor: normalizeChartColor,
+      xMinorGridColor: normalizeChartColor,
+      minorSteps: numOption(2, 50),
+      xAt: enumOption(["axis", "far"]),
+      yCross: numOption(-MAX_NUM, MAX_NUM),
+      titleSize: numOption(4, 200),
+      titleColor: normalizeChartColor,
+      titleBold: boolOption,
+      ...axisOptionParsers("x"),
+      ...axisOptionParsers("y"),
+      ...axisOptionParsers("y2"),
+      gridColor: normalizeChartColor,
+      axisColor: normalizeChartColor,
+      gridWidth: numOption(0.5, 32),
+      axisWidth: numOption(0.5, 32),
+      ticks: boolOption,
+      axisTitlesBold: boolOption,
+      xTurn: boolOption,
+      xUpright: boolOption,
+      xEdge: boolOption,
+      xEvery: numOption(1, MAX_CELLS),
+      plot: coordsOption(4),
+      titleAt: coordsOption(2),
+      legendAt: coordsOption(2, 4),
+      table: boolOption,
+      xDates: boolOption,
+      buildWipe: enumOption(["left", "right", "top", "bottom"]),
+      yLine: boolOption,
+      y2Line: boolOption,
+      yLineColor: normalizeChartColor,
+      ySide: enumOption(["far"]),
+      edges: boolOption,
+      gap: numOption(0, 500),
+      overlap: numOption(-100, 100),
+      hole: numOption(10, 90),
+      angle: numOption(0, 360),
+      tilt: numOption(10, 90),
+      bubbleScale: numOption(0, 300),
+      bubbleBy: enumOption(["width"]),
+      blanks: enumOption(["zero", "join"]),
+      build: enumOption(["series", "category"]),
+      buildAxes: enumOption(["shown"])
+    };
+    CHART_SERIES_PARSERS = {
+      kind: enumOption(CHART_COMBO_KINDS),
+      axis: enumOption(["right"]),
+      ...LABEL_OPTION_PARSERS,
+      line: boolOption,
+      width: numOption(0.5, 32),
+      dashed: boolOption,
+      dotted: boolOption,
+      smooth: boolOption,
+      markers: boolOption,
+      markerSize: numOption(2, 64),
+      symbol: enumOption(["square", "diamond", "triangle", "plus", "x", "star", "dash"]),
+      markerColor: normalizeChartColor,
+      leaderColor: normalizeChartColor,
+      edgeColor: normalizeChartColor,
+      fadeColor: normalizeChartColor,
+      fadeAcross: boolOption,
+      key: boolOption,
+      total: boolOption,
+      sizes: boolOption,
+      trend: boolOption,
+      trendKind: enumOption(["exp", "log", "power", "poly", "average"]),
+      trendOrder: numOption(2, 255),
+      trendBefore: numOption(0, MAX_NUM),
+      trendAfter: numOption(0, MAX_NUM),
+      trendFrom: numOption(-MAX_NUM, MAX_NUM),
+      trendName: optText,
+      trendColor: normalizeChartColor,
+      trendWidth: numOption(0.5, 32),
+      trendDashed: boolOption,
+      error: (v) => typeof v === "string" && /^\d{1,15}(?:\.\d{1,15})?%?$/.test(v) ? v : void 0,
+      errorColor: normalizeChartColor,
+      errorWidth: numOption(0.5, 32)
+    };
+    CHART_POINT_PARSERS = {
+      pull: numOption(1, 100),
+      edgeColor: normalizeChartColor,
+      labelColor: normalizeChartColor,
+      labelBackColor: normalizeChartColor,
+      labelSize: numOption(4, 200),
+      labelBold: boolOption,
+      labelRoom: numOption(0.01, 1),
+      labelAt: enumOption(CHART_LABEL_PLACES),
+      shift: (raw) => {
+        if (typeof raw !== "string") return void 0;
+        const p = raw.trim().split(/\s+/);
+        return p.length === 2 && p.every((s) => /^-?(?:0(?:\.\d{1,6})?|1)$/.test(s)) ? p.join(" ") : void 0;
+      },
+      error: (raw) => {
+        if (typeof raw !== "string") return void 0;
+        const p = raw.trim().split(/\s+/);
+        return p.length === 2 && p.every((s) => /^\d{1,15}(?:\.\d{1,15})?$/.test(s)) ? p.join(" ") : void 0;
+      }
+    };
   }
 });
 
@@ -44860,15 +45583,39 @@ var init_edit4 = __esm({
   }
 });
 
+// packages/slides-core/src/notes.ts
+function emphasisPattern(before, delim) {
+  return `(${before}${delim}(?!\\s)([^*]+)(?<!\\s)(?:(?<!\\d)${delim}|${delim}(?!\\*?\\d)))`;
+}
+var OPEN_BOUNDARY, BEFORE_STRONG, MIDWORD_STAR, EMPHASIS_RE;
+var init_notes = __esm({
+  "packages/slides-core/src/notes.ts"() {
+    "use strict";
+    OPEN_BOUNDARY = `^|[\\s\\\\\\p{Ps}\\u2014\\u00a1\\u00bf]|(?<!\\S)["'\\p{Pi}\\p{Pf}]`;
+    BEFORE_STRONG = "(?<![\\w\\u00c0-\\u052f\\u1e00-\\u1eff)]\\*{0,2})";
+    MIDWORD_STAR = new RegExp(`(?<!\\*|${OPEN_BOUNDARY})\\*(?=[\\p{L}\\p{N}_])`, "gu");
+    EMPHASIS_RE = new RegExp(
+      [
+        emphasisPattern(BEFORE_STRONG, "\\*{3}"),
+        emphasisPattern(BEFORE_STRONG, "\\*{2}"),
+        emphasisPattern(`(?<=${OPEN_BOUNDARY}|\\*{3})`, "\\*")
+      ].join("|"),
+      "gu"
+    );
+  }
+});
+
 // packages/slides-core/src/search.ts
 var init_search = __esm({
   "packages/slides-core/src/search.ts"() {
     "use strict";
+    init_model4();
     init_edit4();
     init_ids();
     init_limits2();
     init_locks2();
     init_model3();
+    init_notes();
     init_text3();
   }
 });
@@ -44903,6 +45650,68 @@ var init_video = __esm({
   "packages/slides-core/src/video.ts"() {
     "use strict";
     init_video_links();
+  }
+});
+
+// packages/slides-core/src/unicode-math.ts
+var FENCE_PAIRS, CLOSE_FENCES;
+var init_unicode_math = __esm({
+  "packages/slides-core/src/unicode-math.ts"() {
+    "use strict";
+    FENCE_PAIRS = { "(": ")", "[": "]", "{": "}", "\u230A": "\u230B", "\u2308": "\u2309", "\u27E8": "\u27E9" };
+    CLOSE_FENCES = new Set(Object.values(FENCE_PAIRS));
+  }
+});
+
+// packages/slides-core/src/kept-markup.ts
+function safeKeptMarkup(raw) {
+  if (!raw) return void 0;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 64 * 1024) return void 0;
+  if (/<\/?(?:script|style|link)\b/i.test(trimmed)) return void 0;
+  if (/\son[a-z]+\s*=/i.test(trimmed)) return void 0;
+  return trimmed;
+}
+var init_kept_markup = __esm({
+  "packages/slides-core/src/kept-markup.ts"() {
+    "use strict";
+    init_model3();
+  }
+});
+
+// packages/slides-core/src/media-options.ts
+function isSoundFile(path22) {
+  return typeof path22 === "string" && SOUND_FILE_PATTERN.test(path22);
+}
+function parseClipTrim(raw) {
+  if (typeof raw !== "string") return void 0;
+  const m = TRIM_PATTERN.exec(raw.trim());
+  if (!m) return void 0;
+  const from2 = Number(m[1]);
+  const to = m[2] !== void 0 ? Number(m[2]) : void 0;
+  if (!Number.isFinite(from2) || from2 < 0) return void 0;
+  if (to !== void 0 && (!Number.isFinite(to) || to >= 0 && to <= from2)) return void 0;
+  return to === void 0 ? { from: from2 } : { from: from2, to };
+}
+function parseVideoAfter(raw) {
+  if (raw === "none") return "none";
+  const n2 = typeof raw === "number" ? raw : typeof raw === "string" && /^\d{1,2}$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
+  return Number.isInteger(n2) && n2 >= 1 && n2 <= LIMITS.buildOrder ? n2 : void 0;
+}
+function parsePictureStrength(raw) {
+  if (raw === void 0) return void 0;
+  const trimmed = raw.trim();
+  if (!/^\d{1,3}(?:\.\d+)?$/.test(trimmed)) return void 0;
+  const n2 = Math.round(Number(trimmed));
+  return n2 >= 0 && n2 <= 100 ? n2 : void 0;
+}
+var SOUND_FILE_PATTERN, TRIM_PATTERN;
+var init_media_options = __esm({
+  "packages/slides-core/src/media-options.ts"() {
+    "use strict";
+    init_limits2();
+    SOUND_FILE_PATTERN = /^project\/sound\/[a-z0-9_-]{1,64}\.(?:mp3|wav)$/i;
+    TRIM_PATTERN = /^(\d{1,5}(?:\.\d{1,3})?)(?:\s+(-?\d{1,5}(?:\.\d{1,3})?))?$/;
   }
 });
 
@@ -45200,6 +46009,304 @@ var init_color2 = __esm({
   }
 });
 
+// packages/slides-core/src/line-looks.ts
+function normalizeAlign(raw) {
+  if (!raw || !VALID_ALIGNS.has(raw)) return void 0;
+  return raw;
+}
+function finiteNumber(raw, lo, hi) {
+  if (!raw) return void 0;
+  const n2 = Number(raw);
+  if (!Number.isFinite(n2) || n2 < lo || n2 > hi) return void 0;
+  return Math.round(n2 * 1e3) / 1e3;
+}
+function parseLineSpaces(raw) {
+  if (!raw) return void 0;
+  const tokens = raw.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0 || tokens.length > 200) return void 0;
+  const out = [];
+  for (const token2 of tokens) {
+    const n2 = finiteNumber(token2, 0, 1e3);
+    if (n2 === void 0) return void 0;
+    out.push(n2);
+  }
+  return out;
+}
+function parseTextColumns(raw) {
+  if (!raw) return void 0;
+  const parts2 = raw.trim().split(/\s+/);
+  if (parts2.length !== 2) return void 0;
+  const count2 = Number(parts2[0]);
+  const gap2 = Number(parts2[1]);
+  if (!Number.isInteger(count2) || count2 < 2 || count2 > 8) return void 0;
+  if (!Number.isFinite(gap2) || gap2 < 0 || gap2 > 400) return void 0;
+  return { count: count2, gap: Math.round(gap2 * 100) / 100 };
+}
+function parseTextTabs(raw) {
+  if (!raw) return void 0;
+  const tokens = raw.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0 || tokens.length > 32) return void 0;
+  const stops = [];
+  for (const token2 of tokens) {
+    const m = /^([rcd])?(\d{1,5}(?:\.\d{1,2})?)$/i.exec(token2);
+    if (!m) return void 0;
+    const at2 = Number(m[2]);
+    if (!Number.isFinite(at2) || at2 <= 0 || at2 > 1e4) return void 0;
+    const kind = m[1]?.toLowerCase();
+    stops.push(kind ? { at: at2, to: kind } : { at: at2 });
+  }
+  return stops;
+}
+function parseSingleLineLook(chunk) {
+  const declarations = chunk.split(";").map((segment) => {
+    const idx = segment.indexOf(":");
+    if (idx <= 0) return null;
+    return [segment.slice(0, idx).trim().toLowerCase(), segment.slice(idx + 1).trim()];
+  }).filter((pair2) => Boolean(pair2 && pair2[1]));
+  if (declarations.length === 0) return null;
+  const look = {};
+  for (const [key2, val2] of declarations) {
+    switch (key2) {
+      case "align": {
+        const a = normalizeAlign(val2.toLowerCase());
+        if (a) look.align = a;
+        break;
+      }
+      case "shift": {
+        const n2 = finiteNumber(val2, -1920, 1920);
+        if (n2 !== void 0) look.shift = n2;
+        break;
+      }
+      case "end": {
+        const n2 = finiteNumber(val2, -1920, 1920);
+        if (n2 !== void 0) look.end = n2;
+        break;
+      }
+      case "first": {
+        const n2 = finiteNumber(val2, -1920, 1920);
+        if (n2 !== void 0) look.first = n2;
+        break;
+      }
+      case "line": {
+        const n2 = finiteNumber(val2, 0.5, 4);
+        if (n2 !== void 0) look.line = n2;
+        break;
+      }
+      case "type":
+        look.type = val2.slice(0, 64);
+        break;
+      case "color": {
+        const c = parseColor(val2);
+        if (c) look.color = c;
+        break;
+      }
+      case "inside":
+        if (val2 === "true" || val2 === "false") look.inside = val2 === "true";
+        break;
+      case "start": {
+        const n2 = finiteNumber(val2, 0, 9999);
+        if (n2 !== void 0 && Number.isInteger(n2)) look.start = n2;
+        break;
+      }
+      case "step": {
+        const n2 = finiteNumber(val2, 0, 50);
+        if (n2 !== void 0 && Number.isInteger(n2)) look.step = n2;
+        break;
+      }
+      case "image":
+        if (/^(?:\/_blob\/[0-9a-f]{32}|project\/ds\/[^\s"<>]+)$/.test(val2)) look.image = val2;
+        break;
+      case "font": {
+        const parts2 = val2.split(",");
+        const font = {};
+        for (const p of parts2) {
+          const [k, v] = p.split("=").map((s) => s.trim());
+          if (k === "size") {
+            const n2 = finiteNumber(v, 0.2, 5);
+            if (n2 !== void 0) font.size = n2;
+          } else if (k === "gap") {
+            const n2 = finiteNumber(v, 0, 5);
+            if (n2 !== void 0) font.gap = n2;
+          } else if (k === "face" && v) {
+            font.face = v.slice(0, 80);
+          }
+        }
+        if (Object.keys(font).length > 0) look.font = font;
+        break;
+      }
+    }
+  }
+  return Object.keys(look).length > 0 ? look : null;
+}
+function parseLineLooks(raw) {
+  if (!raw) return void 0;
+  const entries = raw.split("|").slice(0, 500).map(parseSingleLineLook);
+  return entries.some((e) => e !== null) ? entries : void 0;
+}
+var VALID_ALIGNS;
+var init_line_looks = __esm({
+  "packages/slides-core/src/line-looks.ts"() {
+    "use strict";
+    init_color2();
+    VALID_ALIGNS = /* @__PURE__ */ new Set(["left", "center", "right", "justify", "start", "end"]);
+  }
+});
+
+// packages/slides-core/src/table-spans.ts
+var init_table_spans = __esm({
+  "packages/slides-core/src/table-spans.ts"() {
+    "use strict";
+  }
+});
+
+// packages/slides-core/src/shape-geometry.ts
+function normalizeShapeOutline(raw) {
+  if (!raw) return void 0;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 16e3) return void 0;
+  const tokens = trimmed.match(OUTLINE_CMD);
+  if (!tokens || tokens.length === 0) return void 0;
+  if (/[^MLQCZmlqcz0-9.,+\-\s]/.test(trimmed)) return void 0;
+  const out = [];
+  let i = 0;
+  let hasMove = false;
+  const readNum = () => {
+    if (i >= tokens.length) return null;
+    const n2 = Number(tokens[i]);
+    if (!Number.isFinite(n2) || n2 < -200 || n2 > 300) return null;
+    i++;
+    return Math.round(n2 * 100) / 100;
+  };
+  while (i < tokens.length) {
+    const cmd = tokens[i].toUpperCase();
+    if (!/^[MLQCZ]$/.test(cmd)) return void 0;
+    i++;
+    if (cmd === "Z") {
+      out.push("Z");
+      continue;
+    }
+    const arity = cmd === "M" || cmd === "L" ? 2 : cmd === "Q" ? 4 : 6;
+    let count2 = 0;
+    while (i < tokens.length && !/^[MLQCZmlqcz]$/.test(tokens[i])) {
+      const nums = [];
+      for (let k = 0; k < arity; k++) {
+        const n2 = readNum();
+        if (n2 === null) return void 0;
+        nums.push(n2);
+      }
+      const op = cmd === "M" && count2 > 0 ? "L" : cmd;
+      if (op === "M") hasMove = true;
+      out.push(`${op}${nums.join(" ")}`);
+      count2++;
+    }
+    if (count2 === 0) return void 0;
+  }
+  return hasMove ? out.join(" ") : void 0;
+}
+function parseTextInset(raw) {
+  if (!raw) return void 0;
+  const nums = raw.trim().split(/\s+/).map(Number);
+  if (nums.length === 0 || nums.length > 4 || nums.some((n2) => !Number.isFinite(n2) || n2 < 0 || n2 > 90)) return void 0;
+  const top = nums[0];
+  const right = nums[1] ?? top;
+  const bottom = nums[2] ?? top;
+  const left = nums[3] ?? right;
+  return { top, right, bottom, left };
+}
+function parseStrokeDash(raw) {
+  if (!raw) return void 0;
+  const parts2 = raw.trim().split(/\s+/).filter(Boolean);
+  if (parts2.length === 0 || parts2.length > 16) return void 0;
+  const nums = parts2.map(Number);
+  if (nums.some((n2) => !Number.isFinite(n2) || n2 < 0 || n2 > 100)) return void 0;
+  return nums.map((n2) => Math.round(n2 * 100) / 100);
+}
+function parseShapeShades(raw) {
+  if (!raw) return void 0;
+  const out = [];
+  for (const part of raw.split("|").slice(0, 32)) {
+    const at2 = part.lastIndexOf("@");
+    if (at2 < 0) continue;
+    const path22 = normalizeShapeOutline(part.slice(0, at2));
+    const alpha = Number(part.slice(at2 + 1).trim());
+    if (!path22 || !Number.isFinite(alpha) || alpha < -1 || alpha > 1) continue;
+    out.push({ path: path22, alpha: Math.round(alpha * 1e3) / 1e3 });
+  }
+  return out.length > 0 ? out : void 0;
+}
+function parseHeadSize(raw) {
+  if (!raw) return void 0;
+  const parts2 = raw.trim().split(/\s+/).map(Number);
+  if (parts2.length !== 2 || parts2.some((n2) => !Number.isFinite(n2) || n2 < 0.5 || n2 > 20)) return void 0;
+  return { width: Math.round(parts2[0] * 100) / 100, length: Math.round(parts2[1] * 100) / 100 };
+}
+function parseConnectorTurn(raw) {
+  if (!raw) return void 0;
+  const tokens = raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.length < 2 || tokens.length > 6) return void 0;
+  const first = tokens[0];
+  if (first !== "h" && first !== "v") return void 0;
+  let curved;
+  const rest = tokens.slice(1);
+  if (rest[rest.length - 1] === "curved") {
+    curved = true;
+    rest.pop();
+  }
+  if (rest.length === 0 || rest.length > 3) return void 0;
+  if (rest.length === 1 && /^-?\d+(?:\.\d+)?$/.test(rest[0])) {
+    const at2 = Number(rest[0]);
+    if (!Number.isFinite(at2) || at2 < -500 || at2 > 600) return void 0;
+    return { first, at: Math.round(at2 * 100) / 100, ...curved ? { curved } : {} };
+  }
+  const validStop = (s) => /^-?\d+(?:\.\d+)?(?:px)?$/.test(s);
+  if (!rest.every(validStop)) return void 0;
+  const primary = parseFloat(rest[0]);
+  return {
+    first,
+    at: Number.isFinite(primary) ? Math.round(primary * 100) / 100 : 50,
+    ...curved ? { curved } : {},
+    stops: rest
+  };
+}
+var OUTLINE_CMD;
+var init_shape_geometry = __esm({
+  "packages/slides-core/src/shape-geometry.ts"() {
+    "use strict";
+    OUTLINE_CMD = /[MLQCZmlqcz]|-?(?:\d+\.?\d*|\.\d+)/g;
+  }
+});
+
+// packages/slides-core/src/charts/draw.ts
+var init_draw = __esm({
+  "packages/slides-core/src/charts/draw.ts"() {
+    "use strict";
+    init_model4();
+  }
+});
+
+// packages/slides-core/src/diagram/diagram.ts
+function isDiagramKind(raw) {
+  return typeof raw === "string" && DIAGRAM_KINDS.includes(raw);
+}
+var DIAGRAM_KINDS;
+var init_diagram = __esm({
+  "packages/slides-core/src/diagram/diagram.ts"() {
+    "use strict";
+    init_model3();
+    DIAGRAM_KINDS = [
+      "list",
+      "row",
+      "steps",
+      "grid",
+      "cycle",
+      "hub",
+      "tree",
+      "pyramid",
+      "venn"
+    ];
+  }
+});
+
 // packages/slides-core/src/css/values.ts
 function ok(value3, extra = {}) {
   return { ok: true, value: value3, ...extra };
@@ -45336,6 +46443,8 @@ function parseGap(raw) {
 function parseRadius(raw) {
   const parts2 = splitTopLevel2(raw, "space");
   if (parts2.length < 1 || parts2.length > 4) return reject("border-radius takes 1\u20134 values (no / form)");
+  const allSame = parts2.every((p) => p.toLowerCase() === parts2[0].toLowerCase());
+  const maxPx = allSame ? LIMITS.borderRadius : LIMITS.borderRadiusVaried;
   const out = [];
   let note;
   for (const part of parts2) {
@@ -45344,7 +46453,7 @@ function parseRadius(raw) {
       out.push(`${formatNumber(Math.max(0, Math.min(50, pct.value)), 2)}%`);
       continue;
     }
-    const len = parseLength(part, { min: 0, max: 1e4, clamp: true });
+    const len = parseLength(part, { min: 0, max: maxPx, clamp: true });
     if (!len.ok) return len;
     note ??= len.note;
     out.push(px(len.value));
@@ -45914,6 +47023,8 @@ function tagName(ctx) {
       return "<x-icon>";
     case "connector":
       return "<x-connector>";
+    case "chart":
+      return "<x-chart>";
     case "embed":
       return "<x-embed>";
     case "list":
@@ -46001,7 +47112,7 @@ function parseFontShorthand(raw, ctx) {
     else if (lower === "bold") set.push(["font-weight", "700"]);
     else if (/^[1-9]00$/.test(lower)) set.push(["font-weight", lower]);
   }
-  const size3 = parseLength(m[2], { min: 8, max: 400, clamp: true });
+  const size3 = parseLength(m[2], { min: 8, max: 1e3, clamp: true });
   if (!size3.ok) return fail2(size3.reason);
   set.push(["font-size", px(size3.value)]);
   if (m[3]) {
@@ -46222,6 +47333,18 @@ function parseDeclaration(name, raw, ctx) {
     case "align-items":
       if (!(ctx.element === "section" || isDiv(ctx))) return notHere();
       return keyword(property2, value3, ALIGN, ALIGN_ALIASES);
+    case "align-content":
+      if (!(ctx.element === "section" || isDiv(ctx) || text)) return notHere();
+      return keyword(property2, value3, ["start", "center", "end"], ALIGN_ALIASES);
+    case "column-count": {
+      if (!text) return notHere();
+      const num4 = parseNumber(value3, 1, 6);
+      if (!num4.ok || !Number.isInteger(num4.value)) return fail2("column-count takes an integer 1\u20136");
+      return done(property2, String(num4.value));
+    }
+    case "column-gap":
+      if (!text) return notHere();
+      return from(property2, mapLen(parseLength(value3, { min: 0, max: 200, clamp: true })));
     case "justify-content":
       if (!(ctx.element === "section" || isDiv(ctx)) || ctx.display === "grid") return notHere();
       return keyword(property2, value3, ["start", "center", "end", "space-between", "space-around", "space-evenly"], { "flex-start": "start", "flex-end": "end", normal: "start", left: "start", right: "end" });
@@ -46256,7 +47379,7 @@ function parseDeclaration(name, raw, ctx) {
       if (!ctx.gridChild) return fail2(`${property2} applies to grid children only`);
       return parseSpan(property2, value3);
     case "padding": {
-      if (ctx.element === "cell") return from(property2, parsePadding(value3, 64));
+      if (ctx.element === "cell") return from(property2, parsePadding(value3, ctx.ownCells ? 256 : 64));
       if (!(container || text || ctx.element === "table")) return notHere();
       return from(property2, parsePadding(value3, 1920));
     }
@@ -46281,13 +47404,13 @@ function parseDeclaration(name, raw, ctx) {
       if (!(text || container || ["span", "cell", "icon", "connector", "hr", "table"].includes(ctx.element))) return notHere();
       return from(property2, parseColorValue(value3));
     case "font-family": {
-      if (!(text || container || ctx.element === "table")) return notHere();
+      if (!(text || container || ctx.element === "table" || ctx.element === "chart" || ctx.element === "cell" && ctx.ownCells)) return notHere();
       return from(property2, parseFontFamily(value3, ctx.faces));
     }
     case "font-size": {
-      if (!(text || container || ctx.element === "table")) return notHere();
-      const len = parseLength(value3, { min: 8, max: 400, clamp: true });
-      if (!len.ok) return fail2(`font-size:${value3} \u2014 use Npx 8\u2013400 (no em, rem, %)`);
+      if (!(text || container || ctx.element === "table" || ctx.element === "chart" || ctx.element === "cell" && ctx.ownCells)) return notHere();
+      const len = parseLength(value3, { min: 8, max: 1e3, clamp: true });
+      if (!len.ok) return fail2(`font-size:${value3} \u2014 use Npx 8\u20131000 (no em, rem, %)`);
       return done(property2, px(len.value), { note: len.note, warning: len.warning });
     }
     case "font-weight":
@@ -46297,27 +47420,48 @@ function parseDeclaration(name, raw, ctx) {
       if (!(text || container || ["span", "cell", "table"].includes(ctx.element))) return notHere();
       return keyword(property2, value3, ["normal", "italic"], { oblique: "italic" });
     case "line-height":
-      if (!(text || container || ctx.element === "table")) return notHere();
+      if (!(text || container || ctx.element === "table" || ctx.element === "cell" && ctx.ownCells)) return notHere();
       return parseLineHeight(value3);
     case "letter-spacing":
-      if (!(text || container || ctx.element === "table")) return notHere();
+      if (!(text || container || ctx.element === "table" || ctx.element === "cell" && ctx.ownCells)) return notHere();
       return parseLetterSpacing(value3);
     case "text-align":
       if (!(text || container || ctx.element === "cell")) return notHere();
-      if (ctx.element === "cell" && value3.toLowerCase() === "justify") return fail2("a cell aligns left, center or right");
+      if (ctx.element === "cell" && !ctx.ownCells && value3.toLowerCase() === "justify") return fail2("a cell aligns left, center or right");
       return keyword(property2, value3, ["left", "center", "right", "justify"], { start: "left", end: "right" });
+    case "text-indent": {
+      if (!(text || ctx.element === "cell" && ctx.ownCells)) return notHere();
+      const parts2 = splitTopLevel2(value3.toLowerCase(), "space");
+      const eachLine = parts2.includes("each-line");
+      const lenPart = parts2.find((p) => p !== "each-line") ?? "";
+      const len = parseLength(lenPart, { min: -500, max: 500, clamp: true });
+      if (!len.ok) return fail2(`text-indent:${value3} \u2014 use Npx [each-line]`);
+      return done(property2, eachLine ? `${px(len.value)} each-line` : px(len.value), { note: len.note, warning: len.warning });
+    }
     case "text-transform":
-      if (!(text || container)) return notHere();
+      if (!(text || container || ctx.element === "cell" && ctx.ownCells)) return notHere();
       return keyword(property2, value3, ["none", "uppercase", "lowercase", "capitalize"]);
+    case "text-wrap":
+      if (!text) return notHere();
+      return keyword(property2, value3, ["wrap", "pretty", "balance", "nowrap"]);
+    case "writing-mode":
+      if (!text) return notHere();
+      return keyword(property2, value3, ["horizontal-tb", "vertical-rl", "vertical-lr"]);
+    case "vertical-align":
+      if (ctx.element !== "cell") return notHere();
+      return keyword(property2, value3, ["top", "middle", "bottom"], { baseline: "top" });
     case "white-space":
       if (!(text || ctx.element === "cell")) return notHere();
       return keyword(property2, value3, ["normal", "nowrap"], { pre: "nowrap", "pre-line": "normal", "pre-wrap": "normal" });
     case "text-decoration":
-      if (!(text || ctx.element === "span")) return notHere();
+      if (!(text || ctx.element === "span" || ctx.element === "cell" && ctx.ownCells)) return notHere();
       return parseTextDecoration(value3, ctx);
     case "font-variant-numeric":
-      if (!(text || ctx.element === "table")) return notHere();
+      if (!(text || ctx.element === "table" || ctx.element === "cell" && ctx.ownCells)) return notHere();
       return keyword(property2, value3, ["normal", "tabular-nums"]);
+    case "font-variant-caps":
+      if (!text) return notHere();
+      return keyword(property2, value3, ["normal", "small-caps", "all-small-caps"]);
     case "-webkit-text-stroke":
       if (!text) return notHere();
       return parseTextStroke(value3);
@@ -46328,8 +47472,10 @@ function parseDeclaration(name, raw, ctx) {
     }
     case "border": {
       const strokeOnly = ctx.element === "shape" || ctx.element === "hr" || ctx.element === "connector";
-      if (!(isDiv(ctx) || text || strokeOnly || ["img", "table", "icon"].includes(ctx.element))) return notHere();
-      const b = parseBorder(value3, strokeOnly ? 32 : 16);
+      const cellBorder = ctx.element === "cell" && ctx.ownCells;
+      if (!(isDiv(ctx) || text || strokeOnly || cellBorder || ["img", "table", "icon", "chart"].includes(ctx.element))) return notHere();
+      const maxBorder = strokeOnly || ctx.element === "img" ? LIMITS.imageBorder : 16;
+      const b = parseBorder(value3, maxBorder);
       if (b.ok && ctx.element === "connector") {
         const { width: width2, style, color: color3 } = b.value;
         const set = [
@@ -46349,8 +47495,10 @@ function parseDeclaration(name, raw, ctx) {
         const b2 = parseBorder(value3, 32);
         return b2.ok ? done("border", formatBorder(b2.value), { note: `${property2} on <hr> \u2192 border` }) : fail2(b2.reason);
       }
-      if (!(isDiv(ctx) || text || ["img", "table", "icon"].includes(ctx.element))) return notHere();
-      const b = parseBorder(value3, 16);
+      const cellBorder = ctx.element === "cell" && ctx.ownCells;
+      if (!(isDiv(ctx) || text || cellBorder || ["img", "table", "icon", "chart"].includes(ctx.element))) return notHere();
+      const maxBorder = ctx.element === "img" ? LIMITS.imageBorder : 16;
+      const b = parseBorder(value3, maxBorder);
       return b.ok ? done(property2, formatBorder(b.value), { note: b.note, warning: b.warning }) : fail2(b.reason);
     }
     case "border-width": {
@@ -46407,14 +47555,14 @@ function parseDeclaration(name, raw, ctx) {
       if (!(isDiv(ctx) || text || ["img", "shape"].includes(ctx.element))) return notHere();
       return keyword(property2, value3, ["normal", "multiply", "screen", "overlay", "darken", "lighten"]);
     case "list-style-type":
-      if (ctx.element !== "list") return notHere();
+      if (ctx.element !== "list" && !(ctx.element === "cell" && ctx.ownCells)) return notHere();
       return parseListMarker(value3);
     case "list-style-position":
-      if (ctx.element !== "list") return notHere();
+      if (ctx.element !== "list" && !(ctx.element === "cell" && ctx.ownCells)) return notHere();
       return keyword(property2, value3, ["outside", "inside"]);
     case "object-fit":
       if (ctx.element !== "img") return notHere();
-      return keyword(property2, value3, ["cover", "contain"], { fill: "cover", "scale-down": "contain" });
+      return keyword(property2, value3, ["cover", "contain", "fill"], { "scale-down": "contain" });
   }
   return fail2(`${property2} is not in the subset`);
 }
@@ -46603,6 +47751,10 @@ function foldAliases(declarations, element) {
       case "column-gap":
       case "grid-column-gap":
       case "grid-gap": {
+        if (name === "column-gap" && (element === "text" || element === "list" || element === "textbox")) {
+          out.push(["column-gap", v]);
+          continue;
+        }
         if (name === "grid-gap") {
           const [row = "0", col = row] = splitTopLevel2(v, "space");
           gap2 = [row, col];
@@ -46777,6 +47929,7 @@ var init_properties = __esm({
       "flex-wrap",
       "gap",
       "align-items",
+      "align-content",
       "justify-content",
       "justify-items",
       "align-self",
@@ -46789,6 +47942,8 @@ var init_properties = __esm({
       "grid-template-rows",
       "grid-column",
       "grid-row",
+      "column-count",
+      "column-gap",
       "padding",
       "margin",
       "overflow",
@@ -46803,10 +47958,15 @@ var init_properties = __esm({
       "line-height",
       "letter-spacing",
       "text-align",
+      "text-indent",
       "text-transform",
+      "text-wrap",
+      "writing-mode",
+      "vertical-align",
       "white-space",
       "text-decoration",
       "font-variant-numeric",
+      "font-variant-caps",
       "list-style-type",
       "list-style-position",
       "-webkit-text-stroke",
@@ -46833,7 +47993,27 @@ var init_properties = __esm({
     CONTAINERS2 = /* @__PURE__ */ new Set(["section", "div", "textbox"]);
     ALIGN = ["start", "center", "end", "stretch", "baseline"];
     ALIGN_ALIASES = { "flex-start": "start", "flex-end": "end", "self-start": "start", "self-end": "end", normal: "stretch" };
-    LIST_MARKERS = ["none", "disc", "circle", "square", "decimal", "lower-alpha", "upper-alpha", "lower-roman", "upper-roman"];
+    LIST_MARKERS = [
+      "none",
+      "disc",
+      "circle",
+      "square",
+      "decimal",
+      "decimal-paren",
+      "lower-alpha",
+      "lower-alpha-paren",
+      "lower-alpha-parens",
+      "upper-alpha",
+      "upper-alpha-paren",
+      "upper-alpha-parens",
+      "lower-roman",
+      "lower-roman-paren",
+      "lower-roman-parens",
+      "upper-roman",
+      "upper-roman-paren",
+      "upper-roman-parens",
+      "circled-decimal"
+    ];
     LIST_MARKER_TEXT = 8;
     ITEM_MARGIN_SIDES = {
       "margin-top": [0],
@@ -46868,15 +48048,17 @@ function cardLink(value3, hostOrigin) {
   if (!id || !ARTIFACT_ID.test(id) || hash && !/^#[A-Za-z0-9_.~:@+=%&/-]{1,200}$/.test(hash)) return;
   return { id, hash, href: artifactUrl(id) + hash };
 }
-function readCard(href, live, size3) {
+function readCard(href, live, size3, call) {
   const address = cardLink(href);
   if (!address) return;
   const card = { href: address.href };
-  if (live === "read" || live === "edit") {
-    card.live = live;
+  if (live === null || live === "" || live === "read" || live === "edit") {
+    card.live = live === "edit" ? "edit" : "read";
     const [width2, height2, extra] = (size3 ?? "").trim().split(/\s+/).map(Number);
     if (width2 && height2 && extra === void 0 && width2 > 0 && width2 <= 1e5 && height2 > 0 && height2 <= 1e5) card.size = [width2, height2];
   }
+  const label2 = call?.trim();
+  if (label2) card.call = label2.slice(0, 120);
   return card;
 }
 var init_cards2 = __esm({
@@ -47171,6 +48353,14 @@ function pinnedRect(style) {
   return [left, top, width2, height2];
 }
 function parseCrop(value3) {
+  const four = /^\s*([\d.]+)\s+([\d.]+)\s+(-?[\d.]+)%\s+(-?[\d.]+)%\s*$/.exec(value3);
+  if (four) {
+    const zoom2 = Number(four[1]);
+    const down = Number(four[2]);
+    if (!(zoom2 >= 1 && zoom2 <= 50) || !(down >= 1 && down <= 50)) return null;
+    const clamp6 = (n2) => Math.min(100, Math.max(0, n2));
+    return { zoom: zoom2, down, x: clamp6(Number(four[3])), y: clamp6(Number(four[4])) };
+  }
   const m = /^\s*([\d.]+)\s+(-?[\d.]+)%\s+(-?[\d.]+)%\s*$/.exec(value3);
   if (!m) return null;
   const zoom = Number(m[1]);
@@ -47213,12 +48403,19 @@ var init_compile = __esm({
   "packages/slides-core/src/compile.ts"() {
     "use strict";
     init_cards2();
+    init_model4();
     init_html();
     init_properties();
     init_color2();
     init_values();
+    init_diagram();
     init_icons();
+    init_kept_markup();
+    init_line_looks();
+    init_media_options();
+    init_shape_geometry();
     init_svg_guard();
+    init_timing();
     init_limits2();
     init_model3();
     init_language();
@@ -47241,10 +48438,11 @@ var init_compile = __esm({
       "x-shape",
       "x-icon",
       "x-connector",
+      "x-chart",
       "x-embed"
     ]);
-    INLINE_TAGS = /* @__PURE__ */ new Set(["b", "strong", "i", "em", "u", "a", "span", "br"]);
-    SOFT_INLINE_TAGS = /* @__PURE__ */ new Set(["code", "s", "del", "ins", "mark", "small", "sup", "sub", "abbr", "cite", "q", "kbd", "time"]);
+    INLINE_TAGS = /* @__PURE__ */ new Set(["b", "strong", "i", "em", "u", "sup", "sub", "a", "span", "br"]);
+    SOFT_INLINE_TAGS = /* @__PURE__ */ new Set(["code", "s", "del", "ins", "mark", "small", "abbr", "cite", "q", "kbd", "time"]);
     Lines = class {
       starts = [0];
       constructor(source2) {
@@ -47314,7 +48512,12 @@ var init_compile = __esm({
       compile() {
         const bytes = new TextEncoder().encode(this.source).length;
         if (bytes > LIMITS.slideFileBytes) {
-          this.error(`the file is ${Math.round(bytes / 1024)} KB, over the 1 MB limit for one slide \u2014 shorten it or split it into two slides`);
+          this.error(`the file is ${Math.round(bytes / 1024)} KB, over the ${Math.round(LIMITS.slideFileBytes / 1024)} KB limit for one slide \u2014 shorten it or split it into two slides`);
+        }
+        const stripped = this.source.replace(/<svg\b[\s\S]*?<\/svg>/gi, "").replace(/<x-embed\b[\s\S]*?<\/x-embed>/gi, "");
+        const bodyBytes = new TextEncoder().encode(stripped).length;
+        if (bodyBytes > LIMITS.slideBodyBytes) {
+          this.error(`the slide markup is ${Math.round(bodyBytes / 1024)} KB, over the ${Math.round(LIMITS.slideBodyBytes / 1024)} KB body limit \u2014 shorten it or split it into two slides`);
         }
         const roots = parseHtml(this.source);
         this.checkClosed(roots);
@@ -47415,6 +48618,26 @@ var init_compile = __esm({
               else if (t && t !== "none") this.warn(`data-transition="${t}" \u2014 one of fade, push, magic; dropped`, el);
               break;
             }
+            case "data-transition-style": {
+              const styled = parseStyledTransition(value3 ?? void 0);
+              if (styled) slide.transitionStyle = styled;
+              else if ((value3 ?? "").trim()) this.warn(`data-transition-style="${(value3 ?? "").slice(0, 40)}" \u2014 unrecognized transition style; dropped`, el);
+              break;
+            }
+            case "data-advance": {
+              const adv = parseSlideAdvance(value3 ?? void 0);
+              if (adv) slide.advance = adv;
+              else if ((value3 ?? "").trim()) this.warn(`data-advance="${(value3 ?? "").slice(0, 24)}" \u2014 use seconds 0\u20133600; dropped`, el);
+              break;
+            }
+            case "data-loop":
+              slide.loop = true;
+              break;
+            case "data-not-shown": {
+              const safe = safeKeptMarkup(value3 ?? void 0);
+              if (safe) slide.notShown = safe;
+              break;
+            }
             case "data-locked":
               if (!this.options.source) this.note("<section> data-locked= is ignored: lock the elements on the slide", el);
               break;
@@ -47474,8 +48697,6 @@ ${notes2}` : notes2;
           this.warn(`speaker notes are over ${LIMITS.notes} characters; cut`);
           slide.notes = slide.notes.slice(0, LIMITS.notes);
         }
-        const pinned = slide.children.filter(isPinned).length;
-        if (pinned > LIMITS.pinnedPerHost) this.error(`${pinned} positioned children in <section> \u2014 at most ${LIMITS.pinnedPerHost} per host; split them across position:relative <div>s`, el);
         if (this.elements > LIMITS.elementsHard) this.error(`${this.elements} elements \u2014 at most ${LIMITS.elementsHard} on one slide (split it)`, el);
         else if (this.elements > LIMITS.elements) this.warn(`${this.elements} elements \u2014 keep a slide to ${LIMITS.elements} (split it)`, el);
         if (this.cells > LIMITS.slideCells) this.error(`${this.cells} table cells \u2014 at most ${LIMITS.slideCells} on one slide`, el);
@@ -47483,25 +48704,76 @@ ${notes2}` : notes2;
         this.lintOverlaps();
         return slide;
       }
-      /** Speaker notes: the plain text of `<aside>`, line breaks kept. */
+      /** Speaker notes: `<aside>` supports bold, italic, and nested lists (stored as normalized markdown text). */
       notes(el) {
         const parts2 = [];
+        let droppedOther = false;
+        const inlineNotes = (nodes) => {
+          let out = "";
+          for (const node of nodes) {
+            if (node.type === "text") out += node.value;
+            else if (node.type === "element") {
+              if (node.tag === "br") out += "\n";
+              else if (node.tag === "b" || node.tag === "strong") out += `**${inlineNotes(node.children)}**`;
+              else if (node.tag === "i" || node.tag === "em") out += `*${inlineNotes(node.children)}*`;
+              else {
+                droppedOther = true;
+                out += inlineNotes(node.children);
+              }
+            }
+          }
+          return out;
+        };
+        const walkList = (listEl, ordered2, depth) => {
+          let idx = 1;
+          const indent = "  ".repeat(Math.min(depth, 3));
+          for (const child2 of listEl.children) {
+            if (child2.type !== "element" || child2.tag !== "li") continue;
+            const ownInline = child2.children.filter((c) => !(c.type === "element" && (c.tag === "ul" || c.tag === "ol")));
+            const text = inlineNotes(ownInline).replace(/[ \t\r\f]+/g, " ").trim();
+            if (text) {
+              if (parts2.length && !parts2[parts2.length - 1].endsWith("\n")) parts2.push("\n");
+              parts2.push(`${indent}${ordered2 ? `${idx++}.` : "-"} ${text}
+`);
+            }
+            for (const sub of child2.children) {
+              if (sub.type === "element" && (sub.tag === "ul" || sub.tag === "ol")) {
+                walkList(sub, sub.tag === "ol", depth + 1);
+              }
+            }
+          }
+        };
         const walk3 = (nodes) => {
           for (const node of nodes) {
             if (node.type === "text") parts2.push(node.value);
             else if (node.type === "element") {
               if (node.tag === "br") parts2.push("\n");
-              else {
-                if (node.tag === "p" && parts2.length) parts2.push("\n");
+              else if (node.tag === "b" || node.tag === "strong") parts2.push(`**${inlineNotes(node.children)}**`);
+              else if (node.tag === "i" || node.tag === "em") parts2.push(`*${inlineNotes(node.children)}*`);
+              else if (node.tag === "ul" || node.tag === "ol") walkList(node, node.tag === "ol", 0);
+              else if (node.tag === "p") {
+                if (parts2.length) parts2.push("\n");
+                parts2.push(inlineNotes(node.children));
+              } else {
+                droppedOther = true;
                 walk3(node.children);
               }
             }
           }
         };
         walk3(el.children);
-        const hasMarkup = el.children.some((n2) => n2.type === "element" && n2.tag !== "br" && n2.tag !== "p");
-        if (hasMarkup) this.note("<aside> holds plain text; markup inside it was dropped", el);
-        return parts2.join("").split("\n").map((line2) => line2.replace(/[ \t\r\f]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+        if (droppedOther) this.note("<aside> holds plain text, bold, italic, and lists; other markup inside it was dropped", el);
+        const rawLines = parts2.join("").split("\n");
+        while (rawLines.length > 0 && rawLines[0].trim() === "") rawLines.shift();
+        while (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() === "") rawLines.pop();
+        const indents = rawLines.filter((l) => l.trim() !== "").map((l) => /^ */.exec(l)[0].length);
+        const commonIndent = indents.length > 0 ? Math.min(...indents) : 0;
+        return rawLines.map((line2) => {
+          const dedented = line2.slice(Math.min(commonIndent, /^ */.exec(line2)[0].length));
+          const lead2 = /^(\s*)/.exec(dedented)?.[1] ?? "";
+          const body = dedented.slice(lead2.length).replace(/[ \t\r\f]+/g, " ").trimEnd();
+          return /^[-*\u2022]|^\d+\./.test(body) ? `${lead2}${body}` : body;
+        }).join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
       }
       /** An attribute the element does not take. */
       attribute(name, el, tag) {
@@ -47691,6 +48963,8 @@ ${notes2}` : notes2;
             return this.icon(el, attrs2, place);
           case "x-connector":
             return this.connector(el, attrs2, place);
+          case "x-chart":
+            return this.chart(el, attrs2, place);
           case "x-embed":
             return this.embed(el, attrs2, place);
         }
@@ -47737,6 +49011,37 @@ ${notes2}` : notes2;
                 if (name === "data-build-in") node.buildIn = build;
                 else node.buildOut = build;
               }
+              break;
+            }
+            case "data-timing": {
+              const parsed3 = parseTiming(value3 ?? void 0);
+              if (parsed3 !== void 0) {
+                node.timing = parsed3;
+                if (parsed3 !== "none") this.builds++;
+              } else if ((value3 ?? "").trim()) {
+                this.warn(`${tag} data-timing="${(value3 ?? "").slice(0, 40)}" \u2014 unrecognized timing specification; dropped`, el);
+              }
+              break;
+            }
+            case "data-href": {
+              const href = (value3 ?? "").trim();
+              if (href && isSafeObjectHref(href)) node.link = href;
+              else if (href) this.warn(`${tag} data-href="${String(href).slice(0, 60)}" \u2014 link must be http(s), mailto:, #slide-id, or next/previous/first/last; dropped`, el);
+              break;
+            }
+            case "data-keep-ratio": {
+              const v = (value3 ?? "").trim().toLowerCase();
+              node.keepRatio = v !== "false" && v !== "0" && v !== "off";
+              break;
+            }
+            case "data-not-shown": {
+              const safe = safeKeptMarkup(value3 ?? void 0);
+              if (safe) node.notShown = safe;
+              break;
+            }
+            case "data-diagram-level": {
+              const lvl = Number((value3 ?? "").trim());
+              if (Number.isInteger(lvl) && lvl >= 0 && lvl <= 6) node.diagramLevel = lvl;
               break;
             }
             case "data-locked":
@@ -47805,8 +49110,17 @@ ${notes2}` : notes2;
           for (const name of attrs2.keys()) if (name !== "style") this.attribute(name, el, describe2(el));
         } else {
           node.style = this.style(el, attrs2.get("style") ?? "", { element: "text", pinned, ...this.placeContext(place, pinned) });
-          this.common(node, el, attrs2, place, ["lang", "dir"], pinned);
+          this.common(node, el, attrs2, place, ["lang", "dir", "data-space", "data-lines", "data-columns", "data-tabs", "data-starter"], pinned);
           this.language(node, el, attrs2, place, true);
+          const spaces = parseLineSpaces(attrs2.get("data-space") ?? void 0);
+          if (spaces) node.lineSpaces = spaces;
+          const looks = parseLineLooks(attrs2.get("data-lines") ?? void 0);
+          if (looks) node.lineLooks = looks;
+          const cols = parseTextColumns(attrs2.get("data-columns") ?? void 0);
+          if (cols) node.columns = cols;
+          const tabs = parseTextTabs(attrs2.get("data-tabs") ?? void 0);
+          if (tabs) node.tabs = tabs;
+          if (attrs2.has("data-starter")) node.starter = true;
         }
         node.runs = trimRuns(this.inline(el.children, {}, el));
         this.textLimits(node.runs, el);
@@ -47830,8 +49144,16 @@ ${notes2}` : notes2;
         } else {
           node.style = this.style(el, attrs2.get("style") ?? "", { element: "list", pinned, ...this.placeContext(place, pinned) });
           this.numbering(node, el, attrs2);
-          this.common(node, el, attrs2, place, ["start", "reversed", "lang", "data-marker-color"], pinned);
+          this.common(node, el, attrs2, place, ["start", "reversed", "lang", "data-marker-color", "data-space", "data-lines", "data-columns", "data-tabs"], pinned);
           this.language(node, el, attrs2, place, false);
+          const spaces = parseLineSpaces(attrs2.get("data-space") ?? void 0);
+          if (spaces) node.lineSpaces = spaces;
+          const looks2 = parseLineLooks(attrs2.get("data-lines") ?? void 0);
+          if (looks2) node.lineLooks = looks2;
+          const cols = parseTextColumns(attrs2.get("data-columns") ?? void 0);
+          if (cols) node.columns = cols;
+          const tabs = parseTextTabs(attrs2.get("data-tabs") ?? void 0);
+          if (tabs) node.tabs = tabs;
         }
         this.markerColor(attrs2, node, 0);
         const looks = /* @__PURE__ */ new Map();
@@ -47967,8 +49289,16 @@ ${notes2}` : notes2;
         const pinned = this.rawPinned(attrs2);
         const node = { kind: "textbox", style: {}, blocks: [] };
         node.style = this.style(el, attrs2.get("style") ?? "", { element: "textbox", pinned, ...this.placeContext(place, pinned) });
-        this.common(node, el, attrs2, place, ["data-text", "lang", "dir"], pinned);
+        this.common(node, el, attrs2, place, ["data-text", "lang", "dir", "data-space", "data-lines", "data-columns", "data-tabs"], pinned);
         this.language(node, el, attrs2, place, true);
+        const spaces = parseLineSpaces(attrs2.get("data-space") ?? void 0);
+        if (spaces) node.lineSpaces = spaces;
+        const looks = parseLineLooks(attrs2.get("data-lines") ?? void 0);
+        if (looks) node.lineLooks = looks;
+        const cols = parseTextColumns(attrs2.get("data-columns") ?? void 0);
+        if (cols) node.columns = cols;
+        const tabs = parseTextTabs(attrs2.get("data-tabs") ?? void 0);
+        if (tabs) node.tabs = tabs;
         const indent = (attrs2.get("data-text") ?? "").trim();
         if (indent) {
           if (/^\d+$/.test(indent) && Number(indent) <= 256) node.indent = Number(indent);
@@ -48029,15 +49359,25 @@ ${notes2}` : notes2;
             case "u":
               next.u = true;
               break;
+            case "sup":
+              next.sup = true;
+              delete next.sub;
+              break;
+            case "sub":
+              next.sub = true;
+              delete next.sup;
+              break;
             case "a": {
               const href = (attrs2.get("href") ?? "").trim();
               if (isSafeHref(href)) next.href = href;
-              else this.warn(`<a href="${href.slice(0, 60)}"> \u2014 links are http(s) only; the link was dropped, the text kept`, node);
+              else this.warn(`<a href="${href.slice(0, 60)}"> \u2014 links must be http(s), mailto:, or a slide jump; the link was dropped, the text kept`, node);
               break;
             }
             case "span":
-              if (attrs2.has("data-words")) this.wordsMarks(node, attrs2.get("style") ?? "", next);
-              else this.spanMarks(node, attrs2.get("style") ?? "", next);
+              if (attrs2.has("data-words")) {
+                if ((attrs2.get("data-words") ?? "").trim().toLowerCase() === "math") next.math = true;
+                this.wordsMarks(node, attrs2.get("style") ?? "", next);
+              } else this.spanMarks(node, attrs2.get("style") ?? "", next);
               break;
             default:
               if (SOFT_INLINE_TAGS.has(tag)) {
@@ -48121,8 +49461,12 @@ ${notes2}` : notes2;
             else if (property2 === "text-decoration") {
               if (v.startsWith("underline")) marks.u = true;
               else if (v.startsWith("line-through")) look["text-decoration-line"] = "line-through";
+            } else if (property2 === "background") {
+              const bg = parseBackground(v);
+              if (bg.ok && bg.value.color && !bg.value.gradient && !bg.value.image) look.background = bg.value.color;
+              else this.unsupported("<span data-words> background \u2014 only a flat highlight color is kept; dropped", el);
             } else if (WORDS_LOOK_PROPERTIES.includes(property2)) look[property2] = v;
-            else this.unsupported(`<span data-words> ${property2} \u2014 the words keep their face, size, weight, slant, spacing and case only; dropped`, el);
+            else this.unsupported(`<span data-words> ${property2} \u2014 the words keep their face, size, weight, slant, spacing, highlight and case only; dropped`, el);
           }
         }
         if (Object.keys(look).length) marks.look = look;
@@ -48169,14 +49513,19 @@ ${notes2}` : notes2;
         const pinned = this.rawPinned(attrs2);
         const node = { kind: "box", style: {}, children: [] };
         node.style = this.style(el, attrs2.get("style") ?? "", { element: "div", pinned, ...this.placeContext(place, pinned) });
-        this.common(node, el, attrs2, place, ["data-group", "data-artifact", "data-live", "data-card-size", "lang", "dir"], pinned);
+        this.common(node, el, attrs2, place, ["data-group", "data-diagram", "data-artifact", "data-live", "data-call", "data-card-size", "lang", "dir"], pinned);
         if (attrs2.has("data-group")) node.group = true;
+        const diagram2 = attrs2.get("data-diagram")?.trim().toLowerCase();
+        if (diagram2) {
+          if (isDiagramKind(diagram2)) {
+            node.diagram = diagram2;
+            node.group = true;
+          } else {
+            this.warn(`data-diagram="${diagram2.slice(0, 32)}" \u2014 unknown diagram kind; dropped`, el);
+          }
+        }
         const language = this.inheritLanguage(el, attrs2, place);
         const depth = place.depth + 1;
-        if (depth > LIMITS.divDepth) {
-          this.error(`<div> nested ${depth} deep \u2014 at most ${LIMITS.divDepth} levels`, el);
-          return node;
-        }
         const inner = {
           section: false,
           parentDisplay: displayOf(node.style),
@@ -48192,7 +49541,7 @@ ${notes2}` : notes2;
         };
         node.children = this.children(el.children, inner);
         if (attrs2.has("data-artifact")) {
-          const card = readCard(attrs2.get("data-artifact") ?? "", attrs2.get("data-live"), attrs2.get("data-card-size"));
+          const card = readCard(attrs2.get("data-artifact") ?? "", attrs2.get("data-live"), attrs2.get("data-card-size"), attrs2.get("data-call"));
           if (card && node.children.length) node.artifact = card;
           else this.warn("A link card needs an artifact address and visible content. Kept the box alone.", el);
           if (card && attrs2.has("data-live") && !card.live) this.warn("Use read or edit for data-live. Kept the card closed.", el);
@@ -48201,7 +49550,6 @@ ${notes2}` : notes2;
         if (pinnedChildren > 0 && node.style.position !== "relative" && !pinned) {
           this.note("position:absolute inside a <div> without position:relative pins to the slide", el);
         }
-        if (pinnedChildren > LIMITS.pinnedPerHost) this.error(`${pinnedChildren} positioned children in one <div> \u2014 at most ${LIMITS.pinnedPerHost}`, el);
         if (node.group && node.children.length > LIMITS.group) this.warn(`a group of ${node.children.length} \u2014 at most ${LIMITS.group} in one group`, el);
         return node;
       }
@@ -48234,7 +49582,38 @@ ${notes2}` : notes2;
         const isVideo = el.tag === "video";
         const node = { kind: "image", style: {} };
         node.style = this.style(el, attrs2.get("style") ?? "", { element: "img", pinned, ...this.placeContext(place, pinned) });
-        const handled = ["src", "alt", "data-alt", "data-alt-kept", "data-crop", "poster", "aria-label", "data-video", "data-video-at", "data-video-start", "data-video-delay", "data-video-sound", "data-video-loop", "data-video-still", "autoplay", "loop", "muted", "playsinline", "controls", "width", "height", ...VIDEO_PROVIDERS.map((p) => `data-video-${p}`)];
+        const handled = [
+          "src",
+          "alt",
+          "data-alt",
+          "data-alt-kept",
+          "data-crop",
+          "data-flip",
+          "data-outline",
+          "data-reflection",
+          "data-contact-shadow",
+          "data-unloaded",
+          "poster",
+          "aria-label",
+          "data-video",
+          "data-video-at",
+          "data-video-start",
+          "data-video-delay",
+          "data-video-sound",
+          "data-video-loop",
+          "data-video-still",
+          "data-video-hidden",
+          "data-video-after",
+          "data-video-trim",
+          "autoplay",
+          "loop",
+          "muted",
+          "playsinline",
+          "controls",
+          "width",
+          "height",
+          ...VIDEO_PROVIDERS.map((p) => `data-video-${p}`)
+        ];
         this.common(node, el, attrs2, place, handled, pinned);
         if (isVideo) this.note("<video> is saved as <img data-video>", el);
         const still = isVideo ? attrs2.get("poster") : attrs2.get("src");
@@ -48251,8 +49630,25 @@ ${notes2}` : notes2;
         if (crop2) {
           const parsed3 = parseCrop(crop2);
           if (parsed3) node.crop = parsed3;
-          else this.warn(`data-crop="${crop2}" \u2014 "ZOOM X% Y%" with zoom 1\u201350; dropped`, el);
+          else this.warn(`data-crop="${crop2}" \u2014 "ZOOM [ZOOM_Y] X% Y%" with zoom 1\u201350; dropped`, el);
         }
+        const flip = attrs2.get("data-flip")?.trim().toLowerCase();
+        if (flip) {
+          if (flip === "x" || flip === "y" || flip === "xy") node.flip = flip;
+          else this.warn(`data-flip="${flip}" \u2014 use x, y, or xy; dropped`, el);
+        }
+        const outline2 = attrs2.get("data-outline");
+        if (outline2) {
+          const normalized = normalizeShapeOutline(outline2);
+          if (normalized) node.outline = normalized;
+          else this.warn("data-outline must be a valid percentage-space SVG path (M, L, Q, C, Z); dropped", el);
+        }
+        const reflection = parsePictureStrength(attrs2.get("data-reflection") ?? void 0);
+        if (reflection !== void 0) node.reflection = reflection;
+        const contactShadow = parsePictureStrength(attrs2.get("data-contact-shadow") ?? void 0);
+        if (contactShadow !== void 0) node.contactShadow = contactShadow;
+        const unloaded = attrs2.get("data-unloaded")?.trim();
+        if (unloaded) node.unloaded = unloaded.slice(0, 120);
         const video = this.video(el, attrs2, isVideo);
         if (video) node.video = video;
         else if (node.src && node.alt === "") this.decoration(node, attrs2);
@@ -48267,11 +49663,11 @@ ${notes2}` : notes2;
         const spec = {};
         const clip2 = (isVideo ? attrs2.get("src") : attrs2.get("data-video"))?.trim();
         if (clip2) {
-          if (BLOB_PATTERN.test(clip2)) {
+          if (BLOB_PATTERN.test(clip2) || isSoundFile(clip2)) {
             spec.src = clip2;
             this.assets.add(clip2);
           } else {
-            this.unsupported(`${isVideo ? "<video src>" : "data-video"}="${clip2.slice(0, 60)}" \u2014 a clip is an uploaded /_blob/<id>; dropped, the picture stays`, el);
+            this.unsupported(`${isVideo ? "<video src>" : "data-video"}="${clip2.slice(0, 60)}" \u2014 a clip is an uploaded /_blob/<id> or project/sound/<name>.mp3|wav; dropped, the picture stays`, el);
           }
         }
         for (const provider of VIDEO_PROVIDERS) {
@@ -48309,6 +49705,14 @@ ${notes2}` : notes2;
           }
           const still = attrs2.get("data-video-still")?.trim();
           if (still === "clip") spec.still = still;
+          if (attrs2.has("data-video-hidden")) {
+            const hv = (attrs2.get("data-video-hidden") ?? "").trim().toLowerCase();
+            if (hv !== "false" && hv !== "off" && hv !== "0") spec.hidden = true;
+          }
+          const after = parseVideoAfter(attrs2.get("data-video-after") ?? void 0);
+          if (after !== void 0) spec.after = after;
+          const trim = parseClipTrim(attrs2.get("data-video-trim") ?? void 0);
+          if (trim) spec.trim = trim;
         } else {
           const still = attrs2.get("data-video-still")?.trim();
           if (still && /^(?:auto|custom|\d{1,7})$/.test(still)) spec.still = still;
@@ -48317,9 +49721,19 @@ ${notes2}` : notes2;
       }
       table(el, attrs2, place) {
         const pinned = this.rawPinned(attrs2);
-        const node = { kind: "table", style: {}, rows: [] };
+        const ownCells = attrs2.has("data-cells");
+        const node = { kind: "table", style: {}, rows: [], ...ownCells ? { ownCells: true } : {} };
         node.style = this.style(el, attrs2.get("style") ?? "", { element: "table", pinned, ...this.placeContext(place, pinned) });
-        this.common(node, el, attrs2, place, [], pinned);
+        this.common(node, el, attrs2, place, ["data-cells"], pinned);
+        const colWidths = [];
+        const readCol = (colEl) => {
+          const colAttrs = attrMap(colEl);
+          const rawStyle = colAttrs.get("style") ?? "";
+          const widthMatch = /width\s*:\s*([\d.]+(?:px|%))/i.exec(rawStyle);
+          const widthAttr = colAttrs.get("width")?.trim();
+          const val2 = widthMatch?.[1] ?? (widthAttr && /^[\d.]+(?:px|%)?$/.test(widthAttr) ? /px|%$/.test(widthAttr) ? widthAttr : `${widthAttr}px` : void 0);
+          if (val2) colWidths.push(val2);
+        };
         const rowEls = [];
         const collect = (nodes, band) => {
           for (const child2 of nodes) {
@@ -48334,12 +49748,17 @@ ${notes2}` : notes2;
               const group3 = attrMap(child2).get("style");
               const fill2 = group3 ? this.style(child2, group3, { element: "tr", pinned: false, flowChild: false, gridChild: false }).background : void 0;
               collect(child2.children, fill2 ?? band);
-            } else if (child2.tag === "caption" || child2.tag === "colgroup" || child2.tag === "col") {
-              this.unsupported(`<${child2.tag}> is not in the subset; dropped`, child2);
+            } else if (child2.tag === "colgroup") {
+              for (const col of child2.children) if (col.type === "element" && col.tag === "col") readCol(col);
+            } else if (child2.tag === "col") {
+              readCol(child2);
+            } else if (child2.tag === "caption") {
+              this.unsupported("<caption> is not in the subset; dropped", child2);
             } else this.error(`<${child2.tag}> in <table> \u2014 a table holds <tr> rows of <th>/<td> cells`, child2);
           }
         };
         collect(el.children);
+        if (colWidths.length) node.colWidths = colWidths;
         let padding;
         let columns = 0;
         const filledUntil = [];
@@ -48348,9 +49767,15 @@ ${notes2}` : notes2;
           if (this.options.clipboardTable && node.rows.length > LIMITS.tableRows) break;
           const rowAttrs = attrMap(rowEl);
           const row = { style: {}, cells: [] };
-          row.style = this.style(rowEl, rowAttrs.get("style") ?? "", { element: "tr", pinned: false, flowChild: false, gridChild: false });
+          const rawRowStyle = rowAttrs.get("style") ?? "";
+          row.style = this.style(rowEl, rawRowStyle, { element: "tr", pinned: false, flowChild: false, gridChild: false });
           if (band) row.style.background ??= band;
-          for (const name of rowAttrs.keys()) if (name !== "style") this.attribute(name, rowEl, "<tr>");
+          const rowHeightAttr = rowAttrs.get("height")?.trim();
+          const rowHeightStyle = /(?:^|;)\s*(?:min-)?height\s*:\s*([\d.]+)px/i.exec(rawRowStyle)?.[1];
+          const rh = Number(rowHeightAttr ?? rowHeightStyle ?? "");
+          if (Number.isFinite(rh) && rh > 0 && rh <= 2e3) row.height = Math.round(rh * 100) / 100;
+          for (const name of rowAttrs.keys()) if (name !== "style" && name !== "height") this.attribute(name, rowEl, "<tr>");
+          let rowVisualCols = 0;
           for (const cellEl of rowEl.children) {
             if (cellEl.type === "comment") continue;
             if (cellEl.type === "text") {
@@ -48370,17 +49795,28 @@ ${notes2}` : notes2;
             cell2.style = this.style(cellEl, cellAttrs.get("style") ?? "", {
               element: "cell",
               header: cellEl.tag === "th",
+              ownCells,
               pinned: false,
               flowChild: false,
               gridChild: false
             });
+            const looks = parseLineLooks(cellAttrs.get("data-lines") ?? void 0);
+            if (looks) cell2.lineLooks = looks;
             for (const name of cellAttrs.keys()) {
-              if (name === "style") continue;
+              if (name === "style" || name === "data-lines") continue;
               if (name === "colspan" || name === "rowspan") {
-                if (!this.options.clipboardTable) this.unsupported(`<${cellEl.tag} ${name}> \u2014 no merged cells; dropped`, cellEl);
+                if (ownCells) {
+                  const span = extent(cellAttrs.get(name));
+                  if (span > 1) {
+                    if (name === "colspan") cell2.colspan = Math.min(LIMITS.tableColumns, span);
+                    else cell2.rowspan = Math.min(LIMITS.tableRows, span);
+                  }
+                } else if (!this.options.clipboardTable) {
+                  this.unsupported(`<${cellEl.tag} ${name}> \u2014 no merged cells without data-cells; dropped`, cellEl);
+                }
               } else this.attribute(name, cellEl, `<${cellEl.tag}>`);
             }
-            if (cell2.style.padding !== void 0) {
+            if (!ownCells && cell2.style.padding !== void 0) {
               if (padding === void 0) padding = cell2.style.padding;
               else if (padding !== cell2.style.padding) {
                 this.warn(`cell padding "${cell2.style.padding}" differs \u2014 one padding per table; using "${padding}"`, cellEl);
@@ -48393,6 +49829,7 @@ ${notes2}` : notes2;
             cell2.runs = trimRuns(this.inline(cellEl.children, {}, cellEl));
             this.textLimits(cell2.runs, cellEl);
             row.cells.push(cell2);
+            rowVisualCols += cell2.colspan ?? 1;
             if (this.options.clipboardTable) {
               const start = row.cells.length - 1;
               const stop = Math.min(LIMITS.tableColumns + 1, start + extent(cellAttrs.get("colspan")));
@@ -48403,7 +49840,7 @@ ${notes2}` : notes2;
               }
             }
           }
-          columns = Math.max(columns, row.cells.length);
+          columns = Math.max(columns, ownCells ? rowVisualCols : row.cells.length);
           node.rows.push(row);
         }
         if (node.rows.length > LIMITS.tableRows || columns > LIMITS.tableColumns) {
@@ -48411,10 +49848,13 @@ ${notes2}` : notes2;
           return node;
         }
         this.cells += node.rows.length * columns;
-        for (const row of node.rows) {
-          if (row.cells.length < columns) {
-            this.warn(`a row of ${row.cells.length} cells in a ${columns}-column table \u2014 filled with empty cells`, el);
-            while (row.cells.length < columns) row.cells.push({ tag: "td", runs: [], style: {} });
+        const hasMerges = ownCells && node.rows.some((r) => r.cells.some((c) => (c.colspan ?? 1) > 1 || (c.rowspan ?? 1) > 1));
+        if (!hasMerges) {
+          for (const row of node.rows) {
+            if (row.cells.length < columns) {
+              this.warn(`a row of ${row.cells.length} cells in a ${columns}-column table \u2014 filled with empty cells`, el);
+              while (row.cells.length < columns) row.cells.push({ tag: "td", runs: [], style: {} });
+            }
           }
         }
         if (node.rows.length === 0) this.warn("an empty <table>", el);
@@ -48508,7 +49948,23 @@ ${notes2}` : notes2;
         const pinned = this.rawPinned(attrs2);
         const node = { kind: "shape", shape: kind, style: {} };
         node.style = this.style(el, attrs2.get("style") ?? "", { element: "shape", shape: kind, pinned, ...this.placeContext(place, pinned) });
-        this.common(node, el, attrs2, place, ["kind"], pinned);
+        this.common(node, el, attrs2, place, ["kind", "outline", "lines", "shades", "dash", "text-inset", "aria-label"], pinned);
+        const outline2 = normalizeShapeOutline(attrs2.get("outline") ?? void 0);
+        if (outline2) node.outline = outline2;
+        else if (attrs2.has("outline")) this.warn("<x-shape outline> must be a valid SVG path (M, L, Q, C, Z); dropped", el);
+        const linesAttr = attrs2.get("lines");
+        if (linesAttr) {
+          const paths = linesAttr.split("|").map((s) => normalizeShapeOutline(s)).filter((s) => Boolean(s));
+          if (paths.length) node.lines = paths;
+        }
+        const shades = parseShapeShades(attrs2.get("shades") ?? void 0);
+        if (shades) node.shades = shades;
+        const dash = parseStrokeDash(attrs2.get("dash") ?? void 0);
+        if (dash) node.dash = dash;
+        const textInset = parseTextInset(attrs2.get("text-inset") ?? void 0);
+        if (textInset) node.textInset = textInset;
+        const ariaLabel = attrs2.get("aria-label")?.trim().replace(/\s+/g, " ");
+        if (ariaLabel) node.ariaLabel = ariaLabel.slice(0, LIMITS.alt);
         if (node.shape === "line") this.contentless(el);
         else {
           const fill2 = rgba(node.style.background);
@@ -48579,7 +50035,7 @@ ${notes2}` : notes2;
             delete node.style[property2];
           }
         }
-        this.common(node, el, attrs2, place, [...coordNames, "head", "head-start", "head-end", "route", "from", "to", "bend", "was"], pinned);
+        this.common(node, el, attrs2, place, [...coordNames, "head", "head-start", "head-end", "head-size", "dash", "turn", "route", "from", "to", "bend", "was"], pinned);
         const head = (attrs2.get("head") ?? "end").trim().toLowerCase();
         if (head === "end") [node.headStart, node.headEnd] = ["none", "filled"];
         else if (head === "both") [node.headStart, node.headEnd] = ["filled", "filled"];
@@ -48589,8 +50045,14 @@ ${notes2}` : notes2;
           const value3 = attrs2.get(name)?.trim().toLowerCase();
           if (value3 === void 0) continue;
           if (HEAD_KINDS.includes(value3)) node[key2] = value3;
-          else this.warn(`${name}="${value3}" \u2014 none, open or filled; ignored`, el);
+          else this.warn(`${name}="${value3}" \u2014 ${HEAD_KINDS.join(", ")}; ignored`, el);
         }
+        const headSize = parseHeadSize(attrs2.get("head-size") ?? void 0);
+        if (headSize) node.headSize = headSize;
+        const dash = parseStrokeDash(attrs2.get("dash") ?? void 0);
+        if (dash) node.dash = dash;
+        const turn = parseConnectorTurn(attrs2.get("turn") ?? void 0);
+        if (turn) node.turn = turn;
         const route = (attrs2.get("route") ?? "straight").trim().toLowerCase();
         if (ROUTES.includes(route)) node.route = route;
         else this.warn(`route="${route}" \u2014 straight, elbow, hv or vh (using straight)`, el);
@@ -48622,6 +50084,22 @@ ${notes2}` : notes2;
         this.contentless(el);
         return node;
       }
+      chart(el, attrs2, place) {
+        const pinned = this.rawPinned(attrs2);
+        const parsed3 = readChartElement(el, attrs2);
+        if (!parsed3.ok) {
+          this.error(`<x-chart>: ${parsed3.error}`, el);
+          return null;
+        }
+        const node = { kind: "chart", style: {}, chart: parsed3.chart };
+        node.style = this.style(el, attrs2.get("style") ?? "", { element: "chart", pinned, ...this.placeContext(place, pinned) });
+        const knownChartOptions = new Set(Object.keys(CHART_OPTION_PARSERS).map((k) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)));
+        const chartAttrs = [...attrs2.keys()].filter(
+          (k) => k === "kind" || k === "alt" || k === "title" || k === "data-rows" || knownChartOptions.has(k)
+        );
+        this.common(node, el, attrs2, place, chartAttrs, pinned);
+        return node;
+      }
       embed(el, attrs2, place) {
         const pinned = this.rawPinned(attrs2);
         if (!place.section) {
@@ -48637,9 +50115,17 @@ ${notes2}` : notes2;
         const html = el.closeStart >= 0 ? this.source.slice(el.openEnd, el.closeStart) : "";
         const bytes = new TextEncoder().encode(html).length;
         if (bytes > LIMITS.embedBytes) this.error(`an <x-embed> of ${Math.round(bytes / 1024)} KB \u2014 at most ${LIMITS.embedBytes / 1024} KB`, el);
-        const node = { kind: "embed", style: {}, html };
+        const ariaLabel = attrs2.get("aria-label")?.trim().replace(/\s+/g, " ");
+        const isScene = attrs2.has("data-scene") || /\bframe\s*\(\s*\{/.test(html);
+        const node = {
+          kind: "embed",
+          style: {},
+          html,
+          ...ariaLabel ? { ariaLabel: ariaLabel.slice(0, LIMITS.alt) } : {},
+          ...isScene ? { scene: true } : {}
+        };
         node.style = this.style(el, attrs2.get("style") ?? "", { element: "embed", pinned: true, flowChild: false, gridChild: false });
-        this.common(node, el, attrs2, place, [], true);
+        this.common(node, el, attrs2, place, ["aria-label", "data-scene"], true);
         if (node.style.width === void 0 || node.style.height === void 0) this.warn("<x-embed> needs a width and a height", el);
         return node;
       }
@@ -48652,8 +50138,13 @@ var init_serialize = __esm({
   "packages/slides-core/src/serialize.ts"() {
     "use strict";
     init_html();
+    init_model4();
     init_connectors4();
     init_properties();
+    init_line_looks();
+    init_media_options();
+    init_shape_geometry();
+    init_timing();
     init_limits2();
     init_model3();
     init_text3();
@@ -48666,6 +50157,7 @@ var init_table_format = __esm({
     "use strict";
     init_color2();
     init_edit4();
+    init_table_spans();
     init_text3();
   }
 });
@@ -48692,7 +50184,7 @@ function newDeckIndex(title = "Untitled", now2 = /* @__PURE__ */ new Date(), opt
     lists: "css",
     ...options.source ? { format: { v: 1, shared: ["project/deck.css"] } } : {},
     title,
-    ...options.size === "4:3" ? { size: options.size } : {},
+    ...options.size && options.size !== "16:9" ? { size: options.size } : {},
     order: [],
     sections: {},
     faces: {},
@@ -48720,6 +50212,19 @@ function normalizeDeckIndex(raw) {
       const face = { family: entry.family };
       if (typeof entry.href === "string") face.href = entry.href;
       if (typeof entry.src === "string" && !entry.src.startsWith("data:")) face.src = entry.src;
+      if (Array.isArray(entry.files)) {
+        const files = [];
+        for (const item of entry.files) {
+          if (!isObject3(item) || typeof item.src !== "string" || item.src.startsWith("data:")) continue;
+          const file = { src: item.src };
+          if (typeof item.weight === "number" && Number.isFinite(item.weight)) file.weight = item.weight;
+          else if (typeof item.weight === "string" && item.weight.trim()) file.weight = item.weight.trim();
+          if (item.style === "normal" || item.style === "italic" || item.style === "oblique") file.style = item.style;
+          if (typeof item.stretch === "string" && item.stretch.trim()) file.stretch = item.stretch.trim();
+          files.push(file);
+        }
+        if (files.length) face.files = files.slice(0, LIMITS.faceFiles);
+      }
       faces[key2] = face;
     }
   }
@@ -48753,7 +50258,87 @@ function normalizeDeckIndex(raw) {
   const size3 = normalizeDeckSize(value3.size);
   if (size3) index.size = size3;
   else delete index.size;
+  const guides = normalizeDeckGuides(value3.guides);
+  if (guides) index.guides = guides;
+  else delete index.guides;
+  if (isObject3(value3.moves)) {
+    const moves = {};
+    for (const [k, v] of Object.entries(value3.moves)) {
+      if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 30) moves[k] = Math.round(v * 1e3) / 1e3;
+      else if (isObject3(v)) {
+        const entry = {};
+        for (const unit of ["seconds", "duration"]) {
+          const value4 = v[unit];
+          if (typeof value4 === "number" && Number.isFinite(value4) && value4 >= 0 && value4 <= 30) {
+            entry[unit] = Math.round(value4 * 1e3) / 1e3;
+          }
+        }
+        if (typeof v.easing === "string" && v.easing.trim()) entry.easing = v.easing.trim().slice(0, 40);
+        if (Object.keys(entry).length) moves[k] = entry;
+      }
+    }
+    if (Object.keys(moves).length) index.moves = moves;
+    else delete index.moves;
+  } else delete index.moves;
+  const layouts2 = normalizeDeckLayouts(value3.layouts);
+  if (layouts2) index.layouts = layouts2;
+  else delete index.layouts;
+  if (isObject3(value3.importing)) {
+    const imp = {};
+    if (typeof value3.importing.mark === "string" && /^[a-f0-9]{64}$/.test(value3.importing.mark)) imp.mark = value3.importing.mark;
+    if (typeof value3.importing.last === "string" && ID_PATTERN2.test(value3.importing.last)) imp.last = value3.importing.last;
+    if (typeof value3.importing.name === "string") imp.name = value3.importing.name.slice(0, 200);
+    if (value3.importing.kind === "pptx" || value3.importing.kind === "pdf") imp.kind = value3.importing.kind;
+    if (typeof value3.importing.total === "number" && Number.isInteger(value3.importing.total) && value3.importing.total >= 0) imp.total = value3.importing.total;
+    if (typeof value3.importing.done === "number" && Number.isInteger(value3.importing.done) && value3.importing.done >= 0) imp.done = value3.importing.done;
+    if (typeof value3.importing.at === "string") imp.at = value3.importing.at.slice(0, 64);
+    index.importing = imp;
+  } else delete index.importing;
   return index;
+}
+function normalizeDeckGuides(raw) {
+  if (!isObject3(raw)) return void 0;
+  const cleanAxis = (list2) => {
+    if (!Array.isArray(list2)) return void 0;
+    const seen = /* @__PURE__ */ new Set();
+    const out2 = [];
+    for (const item of list2) {
+      if (typeof item !== "number" || !Number.isFinite(item)) continue;
+      const v = Math.round(item * 100) / 100;
+      if (v < -5e3 || v > 5e3 || seen.has(v)) continue;
+      seen.add(v);
+      out2.push(v);
+      if (out2.length >= LIMITS.guides) break;
+    }
+    out2.sort((a, b) => a - b);
+    return out2.length ? out2 : void 0;
+  };
+  const x = cleanAxis(raw.x);
+  const y = cleanAxis(raw.y);
+  const zero = raw.zero === "center" ? "center" : raw.zero === "top-left" ? "top-left" : void 0;
+  if (!x && !y && !zero) return void 0;
+  const out = {};
+  if (x) out.x = x;
+  if (y) out.y = y;
+  if (zero) out.zero = zero;
+  return out;
+}
+function normalizeDeckLayouts(raw) {
+  if (!Array.isArray(raw)) return void 0;
+  const collected = /* @__PURE__ */ new Map();
+  for (const candidate of raw) {
+    if (collected.size >= LIMITS.layouts) break;
+    if (!isObject3(candidate)) continue;
+    const id = typeof candidate.id === "string" ? candidate.id : "";
+    if (!ID_PATTERN2.test(id) || collected.has(id)) continue;
+    const name = typeof candidate.name === "string" ? candidate.name.trim().slice(0, 80) : "";
+    const file = typeof candidate.file === "string" ? candidate.file.trim().slice(0, 120) : "";
+    const record5 = { id };
+    if (name) record5.name = name;
+    if (file) record5.file = file;
+    collected.set(id, record5);
+  }
+  return collected.size > 0 ? [...collected.values()] : void 0;
 }
 function parseDeckIndex(text) {
   if (text === void 0 || text.trim() === "") return { index: normalizeDeckIndex({}) };
@@ -48820,9 +50405,19 @@ function checkDeckIndex(index, slideIds2) {
   for (const [key2, face] of faceEntries) {
     if (!FAMILY_PATTERN.test(face.family)) add("error", `face "${key2}" family "${face.family.slice(0, 40)}" \u2014 a letter, then letters, digits, spaces, _ or - (40 at most)`);
     else if (key2 !== faceKey(face.family)) add("note", `face key "${key2}" should be "${faceKey(face.family)}"`);
-    if (face.href === void 0 && face.src === void 0) add("error", `face "${key2}" has neither href nor src`);
+    const hasFiles = Array.isArray(face.files) && face.files.length > 0;
+    if (face.href === void 0 && face.src === void 0 && !hasFiles) add("error", `face "${key2}" has neither href, src, nor files`);
     if (face.href !== void 0 && !isFontHref(face.href)) add("error", `face "${key2}" href is not a https://fonts.googleapis.com/css2?\u2026 link of at most ${LIMITS.fontHref} characters`);
     if (face.src !== void 0 && !isFontSrc(face.src)) add("error", `face "${key2}" src must be /_blob/<id> or project/ds/<folder>/\u2026.woff2|woff|ttf|otf`);
+    if (face.files) {
+      if (face.files.length > LIMITS.faceFiles) add("error", `face "${key2}" has ${face.files.length} files \u2014 at most ${LIMITS.faceFiles}`);
+      for (const file of face.files) {
+        if (!isFontSrc(file.src)) add("error", `face "${key2}" file src "${file.src.slice(0, 60)}" must be /_blob/<id> or project/ds/<folder>/\u2026.woff2|woff|ttf|otf`);
+      }
+    }
+  }
+  if (index.layouts && index.layouts.length > LIMITS.layouts) {
+    add("error", `${index.layouts.length} layouts \u2014 at most ${LIMITS.layouts}`);
   }
   if (index.designSystems.length > LIMITS.designSystems) add("error", `${index.designSystems.length} design systems \u2014 at most ${LIMITS.designSystems}`);
   const namespaces = /* @__PURE__ */ new Set();
@@ -48843,7 +50438,25 @@ var init_deck = __esm({
     SLIDES_DIR = "project/slides/";
     DECK_VERSION = 4;
     SOURCE_DECK_VERSION = 5;
-    KEY_ORDER = ["v", "createdOnFiles", "lists", "format", "title", "size", "cover", "order", "sections", "faces", "designSystems", "attachments", "style"];
+    KEY_ORDER = [
+      "v",
+      "createdOnFiles",
+      "lists",
+      "format",
+      "title",
+      "size",
+      "cover",
+      "order",
+      "sections",
+      "faces",
+      "guides",
+      "moves",
+      "layouts",
+      "importing",
+      "designSystems",
+      "attachments",
+      "style"
+    ];
   }
 });
 
@@ -49345,9 +50958,9 @@ function slideMarkupMadeFor(html) {
   return "inline";
 }
 function createSourceDeck(css, size3) {
-  const width2 = DECK_SIZE_WIDTHS[size3 ?? "16:9"];
-  const viewport = { width: width2, height: SLIDE_HEIGHT };
-  return { sheet: parseStylesheet(css ?? "", viewport), width: width2, height: SLIDE_HEIGHT, missing: css === void 0 };
+  const { width: width2, height: height2 } = slideDimensions(size3);
+  const viewport = { width: width2, height: height2 };
+  return { sheet: parseStylesheet(css ?? "", viewport), width: width2, height: height2, missing: css === void 0 };
 }
 function numberSourceElements(section) {
   const out = [section];
@@ -49602,6 +51215,7 @@ var init_source = __esm({
     init_limits2();
     init_model3();
     init_serialize();
+    init_timing();
     DECK_STYLESHEET_PATH = "project/deck.css";
     NEW_DECK_STYLESHEET = `/* The rules and --variables every slide of this deck shares. */
 section {
@@ -49694,12 +51308,14 @@ section {
       i: "i",
       em: "i",
       u: "u",
+      sup: "sup",
+      sub: "sub",
       a: "a",
       span: "span",
       br: "br"
     };
-    PLAIN_INLINE = /* @__PURE__ */ new Set(["code", "s", "del", "ins", "mark", "small", "sup", "sub", "abbr", "cite", "q", "kbd", "time", "var", "samp", "dfn", "bdi", "bdo", "data", "wbr"]);
-    SUBSET_BLOCKS = /* @__PURE__ */ new Set(["h1", "h2", "h3", "p", "ul", "ol", "div", "img", "video", "table", "svg", "hr", "x-shape", "x-icon", "x-connector", "x-embed"]);
+    PLAIN_INLINE = /* @__PURE__ */ new Set(["code", "s", "del", "ins", "mark", "small", "abbr", "cite", "q", "kbd", "time", "var", "samp", "dfn", "bdi", "bdo", "data", "wbr"]);
+    SUBSET_BLOCKS = /* @__PURE__ */ new Set(["h1", "h2", "h3", "p", "ul", "ol", "div", "img", "video", "table", "svg", "hr", "x-shape", "x-icon", "x-connector", "x-chart", "x-embed"]);
     SourceReader = class {
       diagnostics = [];
       out = "";
@@ -49757,9 +51373,46 @@ section {
         if (!section) return this.html;
         for (const [i, el] of numberSourceElements(section).entries()) this.marks.set(el, i);
         for (const { node, message } of misreadComments([section])) this.report("warning", message, node.start);
+        let slideCssBytes = 0;
+        const localCss = [];
         for (const el of numberSourceElements(section)) {
-          if (el.tag === "style") this.report("error", "<style> in a slide is not read: put the rules in project/deck.css", el.start);
-          else if (el.tag === "link") this.report("error", '<link> in a slide is not read: put the rules in project/deck.css, fonts in deck.json "faces"', el.start);
+          if (el.tag === "style") {
+            const cssText = el.closeStart >= 0 ? this.html.slice(el.openEnd, el.closeStart) : "";
+            slideCssBytes += new TextEncoder().encode(cssText).length;
+            if (slideCssBytes > LIMITS.slideStyleBytes) {
+              this.report("error", `<style> in a slide is over ${LIMITS.slideStyleBytes / 1024} KB \u2014 move shared rules into project/deck.css`, el.start);
+            } else {
+              localCss.push(cssText);
+            }
+          } else if (el.tag === "link") {
+            this.report("error", '<link> in a slide is not read: put the rules in project/deck.css, fonts in deck.json "faces"', el.start);
+          }
+        }
+        if (localCss.length > 0 && slideCssBytes <= LIMITS.slideStyleBytes) {
+          const parsed3 = parseStylesheet(localCss.join("\n"), { width: this.deck.width, height: this.deck.height });
+          for (const drop of parsed3.drops) this.report("warning", drop.what);
+          const offset2 = this.deck.sheet.rules.length;
+          const mergedRules = [
+            ...this.deck.sheet.rules,
+            ...parsed3.rules.map((r) => ({ ...r, order: r.order + offset2 }))
+          ];
+          const mergedStarting = [
+            ...this.deck.sheet.starting,
+            ...parsed3.starting.map((r) => ({ ...r, order: r.order + offset2 }))
+          ];
+          this.deck = {
+            ...this.deck,
+            sheet: {
+              ...this.deck.sheet,
+              rules: mergedRules,
+              starting: mergedStarting,
+              keyframes: [...this.deck.sheet.keyframes, ...parsed3.keyframes],
+              motion: [...this.deck.sheet.motion, ...parsed3.motion]
+            }
+          };
+          if (mergedStarting.length) {
+            this.startingDeck = { ...this.deck, sheet: { ...this.deck.sheet, rules: mergedStarting } };
+          }
         }
         const htmlEl = new SourceElement(null, "html", null);
         htmlEl.siblings = [htmlEl];
@@ -50063,6 +51716,11 @@ section {
           this.write(this.startTag(tag, el, style, extra) + inner + `</${el.rawTag}>`);
           return;
         }
+        if (tag === "x-chart") {
+          const inner = el.closeStart >= 0 ? this.html.slice(el.openEnd, el.closeStart) : "";
+          this.write(this.startTag(tag, el, style, extra) + inner + "</x-chart>");
+          return;
+        }
         if (VOID_ELEMENTS.has(tag)) {
           this.write(this.startTag(tag, el, style, extra));
           return;
@@ -50252,8 +51910,19 @@ section {
               this.write(`</${cell2.tag === "th" ? "th" : "td"}>`);
             }
             this.write("</tr>");
-          } else if (child2.tag === "caption" || child2.tag === "colgroup" || child2.tag === "col") {
-            this.report("unsupported", `<${child2.tag}> in a table is not read`, child2.start);
+          } else if (child2.tag === "colgroup") {
+            this.write("<colgroup>");
+            for (const [colEl, colSrc] of this.elementsOf(child2, sub)) {
+              if (colEl.tag !== "col") continue;
+              this.computeElement(colSrc, attributeValue(colEl, "style"));
+              this.write(this.startTag("col", colEl, this.flatStyle(colSrc), [], false));
+            }
+            this.write("</colgroup>");
+          } else if (child2.tag === "col") {
+            this.computeElement(sub, attributeValue(child2, "style"));
+            this.write(this.startTag("col", child2, this.flatStyle(sub), [], false));
+          } else if (child2.tag === "caption") {
+            this.report("unsupported", "<caption> in a table is not read", child2.start);
           } else this.write(this.html.slice(child2.start, child2.end));
         }
       }
@@ -50297,13 +51966,14 @@ section {
         }
         const wrap = [];
         const mark = Object.hasOwn(MARK_TAGS, tag) ? MARK_TAGS[tag] : void 0;
-        if (mark === "b" || mark === "i" || mark === "u") wrap.push(mark);
+        if (mark === "b" || mark === "i" || mark === "u" || mark === "sup" || mark === "sub") wrap.push(mark);
         let href;
         if (mark === "a") href = attributeValue(el, "href");
         let color3;
         let regular = false;
         const dropped = [];
         const words3 = tag === "span" && el.attrs.some((attr) => attr.name.toLowerCase() === "data-words");
+        const wordsAttrVal = words3 ? attributeValue(el, "data-words") : void 0;
         const look = [];
         for (const [name, value3] of element.own) {
           if (QUIET_DROP.test(name) || name.startsWith("--")) continue;
@@ -50339,7 +52009,8 @@ section {
           close = `</${w}>` + close;
         }
         if (words3) {
-          open5 += look.length ? `<span data-words style="${escapeAttribute(look.join(";"))}">` : "<span data-words>";
+          const wAttr = wordsAttrVal ? `data-words="${escapeAttribute(wordsAttrVal)}"` : "data-words";
+          open5 += look.length ? `<span ${wAttr} style="${escapeAttribute(look.join(";"))}">` : `<span ${wAttr}>`;
           close = "</span>" + close;
         }
         const span = [color3 !== void 0 ? `color:${escapeAttribute(color3)}` : "", regular ? "font-weight:400" : ""].filter(Boolean);
@@ -50420,7 +52091,9 @@ function validateViewContext2(value3) {
   if (r.sections !== void 0 && !isList(r.sections, LIMITS.contextSelected, ID_PATTERN2)) return null;
   if (r.slideSections !== void 0 && !isList(r.slideSections, LIMITS.contextSelected, SECTION_KEY)) return null;
   if (r.editingSection !== void 0 && r.editingSection !== null && !(typeof r.editingSection === "string" && SECTION_KEY.test(r.editingSection))) return null;
-  for (const key2 of ["typedFirst", "inNotes"]) if (r[key2] !== void 0 && r[key2] !== true) return null;
+  for (const key2 of ["typedFirst", "inNotes", "embeds", "codeFrames"]) if (r[key2] !== void 0 && r[key2] !== true) return null;
+  if (r.skippedSlides !== void 0 && !isList(r.skippedSlides, LIMITS.contextSelected, ID_PATTERN2)) return null;
+  if (r.skippedCount !== void 0 && !(typeof r.skippedCount === "number" && Number.isInteger(r.skippedCount) && r.skippedCount >= 0)) return null;
   if (r.words !== void 0 && !isShortText(r.words)) return null;
   if (r.wordsAt !== void 0 && !(typeof r.wordsAt === "number" && Number.isInteger(r.wordsAt) && r.wordsAt >= 0)) return null;
   for (const key2 of ["rows", "cols"]) if (r[key2] !== void 0 && !isList(r[key2], LIMITS.contextSelected, /^\d{1,3}$/)) return null;
@@ -50433,7 +52106,7 @@ var init_view_context4 = __esm({
     init_ids();
     init_limits2();
     SECTION_KEY = /^(?:[A-Za-z0-9_-]{1,64}|-)$/;
-    KINDS2 = /* @__PURE__ */ new Set(["text", "img", "icon", "shape", "table", "html", "spacer", "stack", "grid", "overlay", "slide", "section", "cell"]);
+    KINDS2 = /* @__PURE__ */ new Set(["text", "img", "icon", "shape", "table", "chart", "html", "spacer", "stack", "grid", "overlay", "slide", "section", "cell"]);
     isList = (value3, max, pattern) => Array.isArray(value3) && value3.length <= max && value3.every((item) => typeof item === "string" && pattern.test(item));
     isShortText = (value3) => typeof value3 === "string" && value3.length <= 80;
   }
@@ -50475,6 +52148,19 @@ function checkSlidesProject(files, options = {}) {
     }
     for (const face of Object.values(index.faces)) {
       if (face.src !== void 0 && options.exists && !options.exists(face.src)) add(DECK_FILE, "warning", `face "${face.family}" src ${face.src} does not exist`);
+      if (face.files && options.exists) {
+        for (const file of face.files) {
+          if (!options.exists(file.src)) add(DECK_FILE, "warning", `face "${face.family}" file ${file.src} does not exist`);
+        }
+      }
+    }
+    if (index.layouts && options.exists) {
+      for (const layout of index.layouts) {
+        const ref2 = layout.file ?? `project/layouts/${layout.id}.html`;
+        if (!files.has(ref2.replace(/^project\//, "")) && !options.exists(ref2)) {
+          add(DECK_FILE, "warning", `layout "${layout.id}" file ${ref2} does not exist`);
+        }
+      }
     }
   }
   let deck;
@@ -50545,6 +52231,17 @@ var init_src13 = __esm({
     init_search();
     init_language();
     init_video();
+    init_timing();
+    init_notes();
+    init_unicode_math();
+    init_kept_markup();
+    init_media_options();
+    init_line_looks();
+    init_table_spans();
+    init_shape_geometry();
+    init_model4();
+    init_draw();
+    init_diagram();
     init_color2();
     init_values();
     init_clip_path();
@@ -56569,7 +58266,7 @@ function drawScreenSketch(markup, width2, options = {}) {
   }
 }
 var MIN_SQUEEZE;
-var init_draw = __esm({
+var init_draw2 = __esm({
   "packages/whiteboard-core/src/screen-sketch/draw.ts"() {
     "use strict";
     init_schema();
@@ -56586,7 +58283,7 @@ var init_draw = __esm({
 var init_parts = __esm({
   "packages/whiteboard-core/src/screen-sketch/parts.ts"() {
     "use strict";
-    init_draw();
+    init_draw2();
     init_layout();
     init_limits3();
     init_markup2();
@@ -57463,7 +59160,7 @@ var init_board = __esm({
   "packages/whiteboard-core/src/screen-sketch/board.ts"() {
     "use strict";
     init_image_source();
-    init_draw();
+    init_draw2();
     init_limits3();
     WORK_PER_WORD = 100;
     remembered = /* @__PURE__ */ new Map();
@@ -57479,7 +59176,7 @@ var init_screen_sketch = __esm({
     init_utilities();
     init_pen();
     init_layout();
-    init_draw();
+    init_draw2();
     init_parts();
     init_board();
   }
@@ -70095,7 +71792,7 @@ function showPlaceOf(args) {
   const boards = strings2(args.boards, "boards", MAX_BOARDS, MAX_NAME4);
   const page2 = strings2(args.page, "page", 1, MAX_NAME4)[0];
   const area2 = areaOf(args.area);
-  const text = strings2(args.text, "text", MAX_TEXTS, MAX_TEXT);
+  const text = strings2(args.text, "text", MAX_TEXTS, MAX_TEXT2);
   const present = args.present === true;
   if ((text.length || present) && boards.length !== 1) throw new ShowArgsError("text and present need exactly one artboard in boards.");
   if (text.length && present) throw new ShowArgsError("Give text or present, not both.");
@@ -70150,7 +71847,7 @@ function showArgsOf(argv) {
   if (isDashboardShow(args) && hasDesignTarget(args)) throw new ShowArgsError("Choose dashboard options or design options.");
   return { dir, args };
 }
-var SHOW_HOLD_MS, MAX_BOARDS, MAX_TEXTS, MAX_NAME4, MAX_TEXT, MAX_COORDINATE2, ShowArgsError, DESIGN_ACTIONS, dataProperties, dataTitle, ShownPlace, isDashboardShow;
+var SHOW_HOLD_MS, MAX_BOARDS, MAX_TEXTS, MAX_NAME4, MAX_TEXT2, MAX_COORDINATE2, ShowArgsError, DESIGN_ACTIONS, dataProperties, dataTitle, ShownPlace, isDashboardShow;
 var init_show = __esm({
   "packages/type-server/src/show.ts"() {
     "use strict";
@@ -70159,7 +71856,7 @@ var init_show = __esm({
     MAX_BOARDS = 64;
     MAX_TEXTS = 3;
     MAX_NAME4 = 512;
-    MAX_TEXT = 200;
+    MAX_TEXT2 = 200;
     MAX_COORDINATE2 = 1e7;
     ShowArgsError = class extends Error {
     };
@@ -72377,7 +74074,7 @@ data: ${JSON.stringify(payload)}
       const headers = { [SHA_HEADER]: hash };
       if (type2.startsWith("text/html") || type2.startsWith("image/svg")) headers["content-security-policy"] = `sandbox allow-scripts allow-popups${hosting ? `; frame-ancestors ${fileAncestors}` : ""}`;
       if (/\.(woff2?|ttf|otf)$/i.test(rel)) headers["access-control-allow-origin"] = "*";
-      return send(res, 200, bytes, type2, headers);
+      return sendBytes(req, res, bytes, type2, headers);
     }
     if (OWN_SHELL_TYPES.has(artifact.type) && !rel && !url.searchParams.has(SHELL_PARAMS.shell) && !snapshot2) {
       const template = await readFile10(resolve12(options.assetsDir, "shell/index.html"), "utf8");
