@@ -738,8 +738,8 @@ var init_type_server = __esm({
       /** `GET ?id=&view=` → `FrameMcpState`. */
       mcpPageState: "mcp.page.state",
       /**
-       * `POST` `TypeApiArtifactInfoRequest` → `TypeApiArtifactInfo`: the title and type of the artifacts that links on the
-       * asking artifact point at (link cards show them).
+       * `POST` `TypeApiArtifactInfoRequest` → `TypeApiArtifactInfo`: the id, title and type of the artifacts that links on
+       * the asking artifact point at (link cards show them; a page's `embed` opens them).
        */
       artifactInfo: "artifact.info",
       /**
@@ -1467,6 +1467,7 @@ var init_shell = __esm({
   "packages/protocol/src/shell.ts"() {
     "use strict";
     init_legacy_wire();
+    init_refs();
     SHELL_PARAMS = {
       /** The Shell's origin. */
       shell: "open_artifacts_shell",
@@ -1475,7 +1476,13 @@ var init_shell = __esm({
       /** A comment thread to open on load. */
       comment: "comment",
       /** A panel of the Shell to open on load: `share` (the Share panel) or `export` (its Export tab). */
-      panel: "panel"
+      panel: "panel",
+      /**
+       * `1`: a page artifact shows this Shell inside one of its elements (an embed). The framed Shell opens its embed
+       * channel to the page that frames it (`embed_input`, `embed_size`, `embed_emit`) and passes the parameter on to its
+       * page.
+       */
+      embed: "open_artifacts_embed"
     };
     MAX_CLIPBOARD_BYTES = 64 * 1024 * 1024;
     ANNOTATE_TOOLS = Object.freeze(["pick", "pen", "rect", "ellipse", "arrow", "line", "step", "text"]);
@@ -1912,11 +1919,12 @@ var init_title_from = __esm({
 });
 
 // packages/protocol/src/page-capabilities.ts
-var FRAME_BACKED_CAPABILITIES, FRAME_STUBBED_CAPABILITIES;
+var FRAME_BACKED_CAPABILITIES, FRAME_UNDECLARED_CAPABILITIES, FRAME_STUBBED_CAPABILITIES;
 var init_page_capabilities = __esm({
   "packages/protocol/src/page-capabilities.ts"() {
     "use strict";
     FRAME_BACKED_CAPABILITIES = Object.freeze(["db", "artifact", "assets", "downloads", "comments", "user", "room", "permissions", "network", "sample", "mcp"]);
+    FRAME_UNDECLARED_CAPABILITIES = Object.freeze(["embed"]);
     FRAME_STUBBED_CAPABILITIES = Object.freeze({
       tts: "capability_disabled",
       paste: "capability_disabled"
@@ -2596,7 +2604,7 @@ var init_daemon = __esm({
       artifact(id) {
         return this.call(TYPE_API_ROUTES.artifact, { query: { id } });
       }
-      /** The title and type of the artifacts that `links` on artifact `id` point at; a link that names none is left out. */
+      /** The id, title and type of the artifacts that `links` on artifact `id` point at; a link that names none is left out. */
       artifactInfo(id, links) {
         return this.call(TYPE_API_ROUTES.artifactInfo, { body: { id, links } });
       }
@@ -62330,6 +62338,407 @@ var init_chrome = __esm({
   }
 });
 
+// packages/server-sdk/src/snapshot-look.ts
+function argText(arg) {
+  if (arg.type === "string") return String(arg.value);
+  if (arg.type === "undefined") return "undefined";
+  if (typeof arg.unserializableValue === "string") return arg.unserializableValue;
+  if (arg.value !== void 0) return JSON.stringify(arg.value);
+  if (typeof arg.description === "string") return arg.description;
+  return String(arg.type ?? "");
+}
+function aimScript(selector) {
+  return String.raw`(() => {
+  ${FINDING}
+  let el;
+  try {
+    el = find(${JSON.stringify(selector)});
+  } catch (error) {
+    return { why: 'it is not a selector (' + String(error && error.message || error).slice(0, 120) + ')' };
+  }
+  if (!el) return { wait: true, why: 'nothing on screen matches it' };
+  if (el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true') return { wait: true, why: 'it is disabled' };
+  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  const box = el.getBoundingClientRect();
+  const left = Math.max(0, box.left);
+  const top = Math.max(0, box.top);
+  const right = Math.min(innerWidth, box.right);
+  const bottom = Math.min(innerHeight, box.bottom);
+  if (right - left < 1 || bottom - top < 1) return { wait: true, why: 'it has no size on screen' };
+  const x = (left + right) / 2;
+  const y = (top + bottom) / 2;
+  const hit = document.elementFromPoint(x, y);
+  const label = hit && hit.closest('label');
+  const reached = hit && (hit === el || el.contains(hit) || (label && label.control === el));
+  if (!reached) return { wait: true, why: 'it is covered by ' + (hit ? pathOf(hit) : 'nothing') };
+  return { x, y, width: innerWidth };
+})()`;
+}
+async function watchInnerPage(cdp, top, page2) {
+  const origins = new Set(page2.origins.map(originOf).filter((o) => !!o));
+  const ours = (address) => {
+    const origin2 = originOf(address);
+    return !!origin2 && origins.has(origin2);
+  };
+  const frames2 = /* @__PURE__ */ new Map();
+  const contexts = /* @__PURE__ */ new Map();
+  const requests = /* @__PURE__ */ new Map();
+  const loads = /* @__PURE__ */ new Map();
+  const consoles = /* @__PURE__ */ new Map();
+  const leftOut = { loads: 0, console: 0 };
+  const note = (into, key2, trouble, max, kind) => {
+    const known = into.get(key2);
+    if (known) known.count++;
+    else if (into.size < max) into.set(key2, trouble);
+    else leftOut[kind]++;
+  };
+  const watchSession = async (sessionId2) => {
+    await Promise.all([
+      cdp.send("Network.enable", {}, sessionId2),
+      cdp.send("Runtime.enable", {}, sessionId2),
+      cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId2)
+    ]).catch(() => void 0);
+  };
+  const stop = cdp.listen((method, params, sessionId2) => {
+    const key2 = (id) => `${sessionId2 ?? ""}:${String(id)}`;
+    switch (method) {
+      case "Target.attachedToTarget": {
+        const child2 = params.sessionId;
+        const info = params.targetInfo ?? {};
+        void (async () => {
+          try {
+            if (info.type === "iframe" && info.targetId) {
+              frames2.set(info.targetId, child2);
+              await watchSession(child2);
+            }
+          } finally {
+            await cdp.send("Runtime.runIfWaitingForDebugger", {}, child2).catch(() => void 0);
+          }
+        })();
+        return;
+      }
+      case "Target.detachedFromTarget":
+        for (const [target, session] of frames2) if (session === params.sessionId) frames2.delete(target);
+        return;
+      case "Runtime.executionContextCreated": {
+        const context = params.context ?? {};
+        if (context.id !== void 0 && typeof context.origin === "string") contexts.set(key2(context.id), context.origin);
+        return;
+      }
+      case "Network.requestWillBeSent": {
+        const request = params.request ?? {};
+        if (typeof request.url !== "string" || !/^https?:/i.test(request.url) || !ours(params.documentURL)) return;
+        try {
+          if (page2.skip?.(new URL(request.url))) return;
+        } catch {
+          return;
+        }
+        requests.set(key2(params.requestId), { url: request.url, type: KINDS3[String(params.type)] ?? "file" });
+        return;
+      }
+      case "Network.responseReceived": {
+        const asked = requests.get(key2(params.requestId));
+        const response = params.response ?? {};
+        if (!asked || typeof response.status !== "number" || response.status < 400) return;
+        requests.delete(key2(params.requestId));
+        note(loads, `${asked.url} ${response.status}`, { kind: "load", url: asked.url, type: asked.type, status: response.status, statusText: response.statusText || void 0, count: 1 }, MAX_LOADS, "loads");
+        return;
+      }
+      case "Network.loadingFailed": {
+        const asked = requests.get(key2(params.requestId));
+        requests.delete(key2(params.requestId));
+        const error = typeof params.errorText === "string" ? params.errorText : "failed";
+        if (!asked || params.canceled === true || error === "net::ERR_ABORTED") return;
+        const blocked = typeof params.blockedReason === "string" ? params.blockedReason : void 0;
+        const cors = params.corsErrorStatus?.corsError;
+        const offline = NOT_REACHED.has(error) && !ours(asked.url);
+        note(loads, `${asked.url} ${error}`, { kind: "load", url: asked.url, type: asked.type, error, ...blocked ? { blocked } : {}, ...cors ? { cors } : {}, ...offline ? { offline } : {}, count: 1 }, MAX_LOADS, "loads");
+        return;
+      }
+      case "Runtime.consoleAPICalled": {
+        if (params.type !== "error" && params.type !== "assert") return;
+        const frame = (params.stackTrace?.callFrames ?? [])[0];
+        const origin2 = contexts.get(key2(params.executionContextId)) ?? originOf(frame?.url);
+        if (!origin2 || !origins.has(origin2)) return;
+        const args = Array.isArray(params.args) ? params.args : [];
+        const text = (params.type === "assert" ? "Assertion failed: " : "") + args.map(argText).join(" ").replace(/\s+/g, " ").trim().slice(0, 400);
+        const url = frame?.url && /^https?:/i.test(frame.url) ? frame.url : void 0;
+        note(consoles, text, { kind: "console", text, ...url ? { url, line: (frame?.lineNumber ?? 0) + 1 } : {}, count: 1 }, MAX_CONSOLE, "console");
+        return;
+      }
+      default:
+    }
+  });
+  await watchSession(top);
+  const pageFrame = async () => {
+    for (const [frameId, session] of frames2) {
+      const out = await cdp.send("Runtime.evaluate", { expression: "location.origin", returnByValue: true }, session).catch(() => null);
+      if (origins.has(String(out?.result?.value))) return { session, frameId };
+    }
+    return null;
+  };
+  const evaluate = async (session, expression, awaitPromise = false) => {
+    const out = await cdp.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise }, session).catch(() => null);
+    return out?.result?.value;
+  };
+  const click = async (selector) => {
+    const frame = await pageFrame();
+    if (!frame) return "the page's frame was not found";
+    const until = Date.now() + AIM_MS;
+    let aimed = { why: "it was not found in time" };
+    for (; ; ) {
+      aimed = await evaluate(frame.session, aimScript(selector)) ?? { wait: true, why: "the page did not answer" };
+      if (!aimed.why) {
+        await evaluate(frame.session, TWO_FRAMES, true);
+        aimed = await evaluate(frame.session, aimScript(selector)) ?? { why: "the page did not answer" };
+      }
+      if (!aimed.why || !aimed.wait || Date.now() > until) break;
+      await sleep(150);
+    }
+    if (aimed.why) return aimed.why;
+    const owner = await cdp.send("DOM.getFrameOwner", { frameId: frame.frameId }, top).catch(() => null);
+    const model = owner?.backendNodeId === void 0 ? null : await cdp.send("DOM.getBoxModel", { backendNodeId: owner.backendNodeId }, top).catch(() => null);
+    const quad = model?.model?.content;
+    if (!quad || quad.length < 8) return "the page's frame has no place on the page";
+    const scale3 = aimed.width ? (quad[2] - quad[0]) / aimed.width : 1;
+    const x = quad[0] + aimed.x * scale3;
+    const y = quad[1] + aimed.y * scale3;
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, top);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 }, top);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 }, top);
+    return null;
+  };
+  return {
+    finish: async (capture, read) => {
+      try {
+        const frame = await pageFrame();
+        const clickable = frame ? String(await evaluate(frame.session, CLICKABLE_SCRIPT) ?? "") : "";
+        const pictures = [];
+        let failed;
+        const clicks = (page2.clicks ?? []).slice(0, MAX_CLICKS);
+        const said = (error) => error instanceof Error ? error.message : String(error);
+        for (const [i, selector] of clicks.entries()) {
+          let why = await click(selector).catch(said);
+          if (!why) {
+            await sleep(AFTER_CLICK_MS);
+            why = await capture().then(
+              (picture2) => {
+                pictures.push(picture2);
+                return null;
+              },
+              (error) => `the picture after it failed: ${said(error)}`
+            );
+          }
+          if (why) {
+            failed = { n: i + 1, selector, why };
+            break;
+          }
+        }
+        const readAfter = pictures.length && read ? await read() : void 0;
+        return { trouble: [...loads.values(), ...consoles.values()], leftOut, clickable, pictures, ...failed ? { failed } : {}, ...readAfter === void 0 ? {} : { readAfter } };
+      } finally {
+        stop();
+      }
+    }
+  };
+}
+var MAX_CLICKS, MAX_LOADS, MAX_CONSOLE, AIM_MS, AFTER_CLICK_MS, NOT_REACHED, sleep, originOf, KINDS3, FINDING, CLICKABLE_ROLES, CLICKABLE_SCRIPT, TWO_FRAMES;
+var init_snapshot_look = __esm({
+  "packages/server-sdk/src/snapshot-look.ts"() {
+    "use strict";
+    MAX_CLICKS = 10;
+    MAX_LOADS = 15;
+    MAX_CONSOLE = 10;
+    AIM_MS = 2500;
+    AFTER_CLICK_MS = 700;
+    NOT_REACHED = /* @__PURE__ */ new Set([
+      "net::ERR_INTERNET_DISCONNECTED",
+      "net::ERR_NAME_NOT_RESOLVED",
+      "net::ERR_NAME_RESOLUTION_FAILED",
+      "net::ERR_ADDRESS_UNREACHABLE",
+      "net::ERR_NETWORK_CHANGED",
+      "net::ERR_NETWORK_ACCESS_DENIED",
+      "net::ERR_CONNECTION_REFUSED",
+      "net::ERR_CONNECTION_RESET",
+      "net::ERR_CONNECTION_CLOSED",
+      "net::ERR_CONNECTION_FAILED",
+      "net::ERR_CONNECTION_TIMED_OUT",
+      "net::ERR_TIMED_OUT",
+      "net::ERR_PROXY_CONNECTION_FAILED",
+      "net::ERR_TUNNEL_CONNECTION_FAILED",
+      "net::ERR_SOCKS_CONNECTION_FAILED"
+    ]);
+    sleep = (ms) => new Promise((done2) => setTimeout(done2, ms));
+    originOf = (address) => {
+      if (typeof address !== "string") return null;
+      try {
+        return new URL(address).origin;
+      } catch {
+        return null;
+      }
+    };
+    KINDS3 = {
+      Image: "image",
+      Font: "font",
+      Stylesheet: "stylesheet",
+      Script: "script",
+      Media: "media",
+      Fetch: "request",
+      XHR: "request",
+      Document: "frame",
+      Manifest: "manifest",
+      TextTrack: "text track"
+    };
+    FINDING = String.raw`
+  const squash = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
+  const cut = (text) => (text.length > 40 ? text.slice(0, 39) + '…' : text);
+  const shown = (el) => el.getClientRects().length > 0 && (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : true);
+  const FIELD = /^(input|select|textarea)$/;
+  const BUTTON_INPUT = /^(button|submit|reset|image)$/;
+  const roleOf = (el) => {
+    const given = squash(el.getAttribute('role')).split(' ')[0];
+    if (given) return given.toLowerCase();
+    const tag = el.localName;
+    if (tag === 'button' || tag === 'summary') return 'button';
+    if (tag === 'a') return el.hasAttribute('href') ? 'link' : '';
+    if (tag === 'select') return el.multiple || el.size > 1 ? 'listbox' : 'combobox';
+    if (tag === 'textarea') return 'textbox';
+    if (tag === 'option') return el.closest('select') ? '' : 'option';
+    if (tag !== 'input') return '';
+    const type = (el.getAttribute('type') || 'text').toLowerCase();
+    if (type === 'checkbox') return el.hasAttribute('switch') ? 'switch' : 'checkbox';
+    if (type === 'radio') return 'radio';
+    if (BUTTON_INPUT.test(type)) return 'button';
+    if (type === 'range') return 'slider';
+    if (type === 'hidden') return '';
+    return el.hasAttribute('list') ? 'combobox' : 'textbox';
+  };
+  const nameOf = (el) => {
+    const by = el.getAttribute('aria-labelledby');
+    if (by) {
+      const text = squash(by.split(/\s+/).map((id) => document.getElementById(id)?.innerText ?? '').join(' '));
+      if (text) return text;
+    }
+    const label = squash(el.getAttribute('aria-label'));
+    if (label) return label;
+    if (el.labels && el.labels.length) {
+      const text = squash([...el.labels].map((l) => l.innerText).join(' '));
+      if (text) return text;
+    }
+    if (el.localName === 'input' && BUTTON_INPUT.test(el.type)) return squash(el.type === 'image' ? el.alt : el.value || el.type);
+    if (!FIELD.test(el.localName)) {
+      const text = squash(el.innerText);
+      if (text) return text;
+      const inner = el.querySelector('[aria-label],img[alt],svg title');
+      const own = inner ? squash(inner.getAttribute('aria-label') || inner.getAttribute('alt') || inner.textContent) : '';
+      if (own) return own;
+    }
+    return squash(el.getAttribute('title') || el.getAttribute('placeholder') || '');
+  };
+  const pathOf = (start) => {
+    const steps = [];
+    for (let el = start; el && el !== document.documentElement && steps.length < 12; el = el.parentElement) {
+      if (el.id && /^[A-Za-z][\w-]*$/.test(el.id)) {
+        steps.unshift('#' + el.id);
+        break;
+      }
+      let nth = 1;
+      for (let sib = el.previousElementSibling; sib; sib = sib.previousElementSibling) if (sib.tagName === el.tagName) nth++;
+      steps.unshift(el.localName + ':nth-of-type(' + nth + ')');
+    }
+    return steps.join(' > ') || 'html';
+  };
+  /** The selector part of a line: what comes before ' — ' outside quotes. */
+  const selectorPart = (line) => {
+    let quote = '';
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (quote) {
+        if (c === '\\') i++;
+        else if (c === quote) quote = '';
+      } else if (c === '"' || c === "'") quote = c;
+      else if (line.startsWith(' — ', i)) return line.slice(0, i);
+    }
+    return line;
+  };
+  const ROLE = /^role=([a-z]+)(?:\[name=(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')(?:\s*([is]))?\])?$/i;
+  /** Everything the selector finds on screen, in the page's order; throws on a selector that is not one. */
+  const findAll = (raw) => {
+    let selector = selectorPart(String(raw)).trim();
+    let nth = null;
+    const tail = /\s*>>\s*nth=(\d+)\s*$/.exec(selector);
+    if (tail) {
+      nth = Number(tail[1]);
+      selector = selector.slice(0, tail.index).trim();
+    }
+    let found;
+    const role = ROLE.exec(selector);
+    if (role) {
+      const want = role[2] ?? role[3];
+      const name = want === undefined ? null : want.replace(/\\(.)/g, '$1').replace(/…$/, '');
+      const exact = role[4] === 's';
+      found = [...document.querySelectorAll('*')].filter((el) => {
+        if (roleOf(el) !== role[1].toLowerCase() || !shown(el)) return false;
+        if (name === null) return true;
+        const has = nameOf(el);
+        return exact ? has === squash(name) : has.toLowerCase().includes(squash(name).toLowerCase());
+      });
+    } else {
+      found = [...document.querySelectorAll(selector)].filter(shown);
+    }
+    return { found, nth };
+  };
+  const find = (raw) => {
+    const { found, nth } = findAll(raw);
+    return found[nth ?? 0] ?? null;
+  };
+`;
+    CLICKABLE_ROLES = "tab button checkbox radio switch option menuitem menuitemcheckbox menuitemradio treeitem combobox gridcell";
+    CLICKABLE_SCRIPT = String.raw`(() => {
+  ${FINDING}
+  const ROLES = new Set('${CLICKABLE_ROLES}'.split(' '));
+  const quoted = (text) => '"' + text.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+  const until = performance.now() + 400;
+  const lines = [];
+  const listed = [];
+  const counted = new Map();
+  for (const el of document.querySelectorAll('body *')) {
+    if (lines.length >= 60 || performance.now() > until) break;
+    let role = roleOf(el);
+    // A link that only moves within the page (a table of contents, a "next" arrow) is clicked like a button.
+    if (role === 'link' && !/^#./.test(el.getAttribute('href') || '')) continue;
+    if (!ROLES.has(role) && role !== 'link') {
+      // No role, but drawn to be clicked: the outermost element with a pointer cursor, not inside something listed.
+      if (role || getComputedStyle(el).cursor !== 'pointer' || (el.parentElement && getComputedStyle(el.parentElement).cursor === 'pointer')) continue;
+      if (!shown(el) || listed.some((other) => other.contains(el) || el.contains(other))) continue;
+      const name = cut(nameOf(el));
+      listed.push(el);
+      lines.push(pathOf(el) + (name ? ' — ' + quoted(name) : ''));
+      continue;
+    }
+    if (!shown(el)) continue;
+    const name = cut(nameOf(el));
+    let selector = 'role=' + role + (name ? '[name=' + quoted(name) + ']' : '');
+    const { found } = findAll(selector);
+    const nth = found.indexOf(el);
+    if (nth > 0) selector += ' >> nth=' + nth;
+    const states = [];
+    if (el.getAttribute('aria-selected') === 'true') states.push('selected');
+    if (el.getAttribute('aria-checked') === 'true' || el.checked === true) states.push('checked');
+    if (el.getAttribute('aria-pressed') === 'true') states.push('pressed');
+    if (el.getAttribute('aria-expanded') === 'true') states.push('expanded');
+    if (el.getAttribute('aria-expanded') === 'false') states.push('collapsed');
+    if (el.getAttribute('aria-current') && el.getAttribute('aria-current') !== 'false') states.push('current');
+    if (el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true') states.push('disabled');
+    listed.push(el);
+    lines.push(selector + (states.length ? ' — ' + states.join(', ') : ''));
+  }
+  return lines.join('\n').slice(0, 3000);
+})()`;
+    TWO_FRAMES = "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))";
+  }
+});
+
 // packages/server-sdk/src/snapshot.ts
 import { spawn as spawn2 } from "node:child_process";
 import { closeSync as closeSync2, existsSync as existsSync12, mkdtempSync, openSync as openSync2, readFileSync as readFileSync16 } from "node:fs";
@@ -62375,8 +62784,9 @@ async function snapshotPage(chrome, request) {
   return (await snapshotPageAndRead(chrome, request)).png;
 }
 async function snapshotPageAndRead(chrome, request) {
-  const { data: data2, read } = await capturePage(chrome, request, "png");
-  return { png: Buffer.from(data2, "base64"), read };
+  const { data: data2, read, inner } = await capturePage(chrome, request, "png");
+  const png = Buffer.from(data2, "base64");
+  return inner ? { png, read, inner: { ...inner, pictures: inner.pictures.map((p) => Buffer.from(p, "base64")) } } : { png, read };
 }
 async function snapshotPreview(request, frameCapture = false) {
   const chrome = findChrome();
@@ -62387,7 +62797,7 @@ async function snapshotPreview(request, frameCapture = false) {
   if (image.length > 1024 * 1024) throw new OpenArtifactsError("too_large", "Preview exceeds 1 MiB.", { status: 413 });
   return { image, read };
 }
-async function capturePage(chrome, request, format2, frameCapture = false) {
+async function withChromePage(chrome, options, work) {
   const profile = mkdtempSync(join23(tmpdir(), "open-artifacts-snapshot-"));
   const stderr = join23(profile, "chrome-stderr.log");
   const fd = openSync2(stderr, "a");
@@ -62399,7 +62809,7 @@ async function capturePage(chrome, request, format2, frameCapture = false) {
       `--user-data-dir=${profile}`,
       // Keep this temporary profile independent of the macOS login keychain.
       ...process.platform === "darwin" ? ["--use-mock-keychain"] : [],
-      `--window-size=${request.width},${request.height}`,
+      `--window-size=${options.width},${options.height}`,
       "--hide-scrollbars",
       "--no-first-run",
       "--no-default-browser-check",
@@ -62427,7 +62837,7 @@ async function capturePage(chrome, request, format2, frameCapture = false) {
     await stopChild(child2, { graceMs: 0, settleMs: 3e3 });
     removeProfile(profile);
   };
-  const work = async () => {
+  const run4 = async () => {
     const readStderr = () => {
       try {
         return readFileSync16(stderr, "utf8");
@@ -62435,7 +62845,7 @@ async function capturePage(chrome, request, format2, frameCapture = false) {
         return "";
       }
     };
-    endpoint = await waitForDevTools({ child: child2, profile, stderr: readStderr, timeoutMs: Math.min(CHROME_START_MS, request.timeoutMs ?? CHROME_START_MS) });
+    endpoint = await waitForDevTools({ child: child2, profile, stderr: readStderr, timeoutMs: Math.min(CHROME_START_MS, options.timeoutMs) });
     const socket = new WebSocket(endpoint);
     ws = socket;
     await new Promise((opened, failed) => {
@@ -62465,75 +62875,102 @@ async function capturePage(chrome, request, format2, frameCapture = false) {
     const { targetId } = await send2("Target.createTarget", { url: "about:blank" });
     const { sessionId: sessionId2 } = await send2("Target.attachToTarget", { targetId, flatten: true });
     await send2("Page.enable", {}, sessionId2);
-    if (frameCapture) {
-      await send2("Page.addScriptToEvaluateOnNewDocument", {
-        source: `if (window === window.top) document.addEventListener('readystatechange', () => {
-          document.documentElement?.setAttribute('data-frame-capture', '');
-        }, { once: true });`
-      }, sessionId2);
-    }
-    await send2("Emulation.setDeviceMetricsOverride", { width: request.width, height: request.height, deviceScaleFactor: 1, mobile: false }, sessionId2);
-    if (request.scheme) await send2("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: request.scheme }] }, sessionId2);
+    await send2("Emulation.setDeviceMetricsOverride", { width: options.width, height: options.height, deviceScaleFactor: 1, mobile: false }, sessionId2);
     await send2("Browser.setDownloadBehavior", { behavior: "deny" }).catch(() => void 0);
-    const loaded = new Promise((done2) => {
-      const listener = (message) => {
-        if (message.sessionId === sessionId2 && message.method === "Page.loadEventFired") {
-          listeners.delete(listener);
-          done2();
-        }
+    const on = (listener) => {
+      const wrapped2 = (message) => {
+        if (message.sessionId === sessionId2 && message.method) listener(message.method, message.params ?? {});
       };
-      listeners.add(listener);
-    });
-    const navigated = await send2("Page.navigate", { url: request.url }, sessionId2);
-    if (navigated.errorText) throw new Error(`the page did not load: ${navigated.errorText}`);
-    await Promise.race([loaded, sleep(15e3)]);
-    const evaluate = async (expression) => {
-      const out = await send2("Runtime.evaluate", { expression, returnByValue: true }, sessionId2).catch(() => null);
-      return out?.result?.value;
+      listeners.add(wrapped2);
+      return () => void listeners.delete(wrapped2);
     };
-    const ready3 = request.ready ?? DEFAULT_READY;
-    const until = Date.now() + 1e4;
-    while (Date.now() < until) {
-      if (await evaluate(`!!(${ready3})`) === true) break;
-      await sleep(150);
-    }
-    let clip2 = request.area ? areaIn(await evaluate(request.area), request) : null;
-    while (request.area && !clip2 && Date.now() < until) {
-      await sleep(250);
-      clip2 = areaIn(await evaluate(request.area), request);
-    }
-    await sleep(request.settleMs ?? 1500);
-    if (clip2 && request.area) clip2 = areaIn(await evaluate(request.area), request) ?? clip2;
-    const { data: data2 } = await send2("Page.captureScreenshot", {
-      format: format2,
-      ...format2 === "jpeg" ? { quality: 84 } : {},
-      ...clip2 ? { clip: { ...clip2, scale: 1 } } : {}
-    }, sessionId2);
-    if (!request.read) return { data: data2, read: void 0 };
-    const read = await Promise.race([
-      send2("Runtime.evaluate", { expression: request.read, returnByValue: true, awaitPromise: true }, sessionId2).catch(() => null),
-      sleep(1e4).then(() => null)
-    ]);
-    return { data: data2, read: read?.result?.value };
+    const page2 = {
+      send: (method, params = {}, browser = false) => send2(method, params, browser ? void 0 : sessionId2),
+      evaluate: async (expression, awaitPromise = false) => {
+        const out = await send2("Runtime.evaluate", { expression, returnByValue: true, ...awaitPromise ? { awaitPromise: true } : {} }, sessionId2).catch(() => null);
+        return out?.result?.value;
+      },
+      on,
+      devtools: {
+        send: send2,
+        listen: (listener) => {
+          const wrapped2 = (message) => {
+            if (message.method) listener(message.method, message.params ?? {}, message.sessionId);
+          };
+          listeners.add(wrapped2);
+          return () => void listeners.delete(wrapped2);
+        }
+      },
+      sessionId: sessionId2,
+      loaded: () => new Promise((done2) => {
+        const stop = on((method) => {
+          if (method !== "Page.loadEventFired") return;
+          stop();
+          done2();
+        });
+      })
+    };
+    return work(page2);
   };
   try {
     return await Promise.race([
-      work(),
+      run4(),
       new Promise((_, reject2) => {
-        timer = setTimeout(() => reject2(new Error("the page took too long to draw")), request.timeoutMs ?? 45e3);
+        timer = setTimeout(() => reject2(new Error(options.timeoutMessage)), options.timeoutMs);
       })
     ]);
   } finally {
     await cleanup();
   }
 }
-var WINDOWS_BROWSERS, CANDIDATES, DEFAULT_READY, sleep, CHROME_START_MS;
+async function capturePage(chrome, request, format2, frameCapture = false) {
+  const options = { width: request.width, height: request.height, timeoutMs: request.timeoutMs ?? 45e3, timeoutMessage: "the page took too long to draw" };
+  return withChromePage(chrome, options, async (page2) => {
+    if (frameCapture) {
+      await page2.send("Page.addScriptToEvaluateOnNewDocument", {
+        source: `if (window === window.top) document.addEventListener('readystatechange', () => {
+          document.documentElement?.setAttribute('data-frame-capture', '');
+        }, { once: true });`
+      });
+    }
+    if (request.scheme) await page2.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: request.scheme }] });
+    const inner = request.page ? await watchInnerPage(page2.devtools, page2.sessionId, request.page) : null;
+    const loaded = page2.loaded();
+    const navigated = await page2.send("Page.navigate", { url: request.url });
+    if (navigated.errorText) throw new Error(`the page did not load: ${navigated.errorText}`);
+    await Promise.race([loaded, sleep2(15e3)]);
+    const ready3 = request.ready ?? DEFAULT_READY;
+    const until = Date.now() + 1e4;
+    while (Date.now() < until) {
+      if (await page2.evaluate(`!!(${ready3})`) === true) break;
+      await sleep2(150);
+    }
+    let clip2 = request.area ? areaIn(await page2.evaluate(request.area), request) : null;
+    while (request.area && !clip2 && Date.now() < until) {
+      await sleep2(250);
+      clip2 = areaIn(await page2.evaluate(request.area), request);
+    }
+    await sleep2(request.settleMs ?? 1500);
+    if (clip2 && request.area) clip2 = areaIn(await page2.evaluate(request.area), request) ?? clip2;
+    const capture = async () => (await page2.send("Page.captureScreenshot", {
+      format: format2,
+      ...format2 === "jpeg" ? { quality: 84 } : {},
+      ...clip2 ? { clip: { ...clip2, scale: 1 } } : {}
+    })).data;
+    const readNow = async () => request.read ? Promise.race([page2.evaluate(request.read, true), sleep2(1e4).then(() => void 0)]) : void 0;
+    const data2 = await capture();
+    const read = await readNow();
+    return inner ? { data: data2, read, inner: await inner.finish(capture, request.read ? readNow : void 0) } : { data: data2, read };
+  });
+}
+var WINDOWS_BROWSERS, CANDIDATES, DEFAULT_READY, sleep2, CHROME_START_MS;
 var init_snapshot = __esm({
   "packages/server-sdk/src/snapshot.ts"() {
     "use strict";
     init_src();
     init_child();
     init_chrome();
+    init_snapshot_look();
     WINDOWS_BROWSERS = [
       ["Google\\Chrome\\Application", "chrome.exe"],
       ["Microsoft\\Edge\\Application", "msedge.exe"]
@@ -62551,7 +62988,7 @@ var init_snapshot = __esm({
       ...windowsCandidates()
     ];
     DEFAULT_READY = "document.readyState === 'complete' && !!document.body && (document.body.innerText.trim().length > 0 || document.querySelector('img,canvas,svg,iframe,video') !== null)";
-    sleep = (ms) => new Promise((done2) => setTimeout(done2, ms));
+    sleep2 = (ms) => new Promise((done2) => setTimeout(done2, ms));
     CHROME_START_MS = 4e4;
   }
 });
@@ -65920,7 +66357,7 @@ async function launchChrome(chrome, args = []) {
         const until = Date.now() + timeoutMs;
         while (!loaded) {
           if (Date.now() > until) throw new Error(`the page did not load in ${Math.round(timeoutMs / 1e3)} s`);
-          await sleep2(50);
+          await sleep3(50);
         }
       },
       async evaluate(expression) {
@@ -65941,14 +66378,14 @@ async function launchChrome(chrome, args = []) {
   }
   return { page: page2, close };
 }
-var sleep2, exceptionText;
+var sleep3, exceptionText;
 var init_chrome2 = __esm({
   "packages/type-server/src/docs/chrome.ts"() {
     "use strict";
     init_child();
     init_chrome();
     init_snapshot2();
-    sleep2 = (ms) => new Promise((done2) => setTimeout(done2, ms));
+    sleep3 = (ms) => new Promise((done2) => setTimeout(done2, ms));
     exceptionText = (details) => String(details.exception?.description ?? details.text);
   }
 });

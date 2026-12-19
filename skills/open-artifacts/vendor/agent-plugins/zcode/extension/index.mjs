@@ -966,6 +966,8 @@ Decide this before you make anything. When the person typed \`/{{command}} <type
     requests to cut video, animate with keyframes or record narration for the film \u2192 \`motion\`
   - a small interactive page that is none of the above: a widget or tool, a calculator, a mini game, an explainer
     page, a poll or checklist that remembers what people do on it: one HTML page you write \u2192 \`page\`;
+  - a web page they give by URL to translate, rebuild or keep a copy of \u2192 \`page\`, carried over with its own
+    pictures, SVGs, fonts, stylesheets and scripts, never redrawn;
   - a brand or design system recorded for use in other artifacts (colors, type, spacing, components) \u2192
     \`design-system\`. The person's existing design systems are artifacts of that type: when
     they say "use our brand" or name one, find it with \`Artifact {action: "list", type: "design-system", scope: "all"}\`
@@ -1388,6 +1390,7 @@ var utf83 = new TextEncoder();
 
 // packages/protocol/src/page-capabilities.ts
 var FRAME_BACKED_CAPABILITIES = Object.freeze(["db", "artifact", "assets", "downloads", "comments", "user", "room", "permissions", "network", "sample", "mcp"]);
+var FRAME_UNDECLARED_CAPABILITIES = Object.freeze(["embed"]);
 var FRAME_STUBBED_CAPABILITIES = Object.freeze({
   tts: "capability_disabled",
   paste: "capability_disabled"
@@ -2614,7 +2617,7 @@ import { join as join5, resolve as resolve3 } from "node:path";
 // packages/harness-kit/package.json
 var package_default = {
   name: "@openartifactsai/harness-kit",
-  version: "0.31.200",
+  version: "0.31.300",
   private: true,
   type: "module",
   description: "The SDK an agent app uses to integrate Open Artifacts: find or start the local daemon, hold a Harness API connection that reconnects, register the tools, take comment wakes and page opens, and follow the artifacts its sessions make.",
@@ -2625,7 +2628,7 @@ var package_default = {
     "./legacy": "./src/legacy.ts"
   },
   dependencies: {
-    "@openartifactsai/protocol": "0.31.200"
+    "@openartifactsai/protocol": "0.31.300"
   },
   sideEffects: false,
   engines: {

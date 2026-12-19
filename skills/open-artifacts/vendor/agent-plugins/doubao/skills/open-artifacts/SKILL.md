@@ -4,7 +4,7 @@ description: "做要长期保留、修改、评论或导出的作品时用：PPT
 metadata:
   display_name: Open Artifacts
   display_description: "在本机做幻灯片、设计稿、白板、数据看板、文档和动画短片，在浏览器里查看、修改、评论和导出。"
-  generated-by: open-artifacts 0.31.200
+  generated-by: open-artifacts 0.31.300
 ---
 
 # Make an artifact: `/open-artifacts <type> <what to make>`
@@ -67,6 +67,8 @@ Decide this before you make anything. When the person typed `/open-artifacts <ty
     requests to cut video, animate with keyframes or record narration for the film → `motion`
   - a small interactive page that is none of the above: a widget or tool, a calculator, a mini game, an explainer
     page, a poll or checklist that remembers what people do on it: one HTML page you write → `page`;
+  - a web page they give by URL to translate, rebuild or keep a copy of → `page`, carried over with its own
+    pictures, SVGs, fonts, stylesheets and scripts, never redrawn;
   - a brand or design system recorded for use in other artifacts (colors, type, spacing, components) →
     `design-system`. The person's existing design systems are artifacts of that type: when
     they say "use our brand" or name one, find it with `Artifact {action: "list", type: "design-system", scope: "all"}`

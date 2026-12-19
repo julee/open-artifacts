@@ -36,9 +36,11 @@
       // Only its permission methods go through call(): `request` waits for the person once the shell acks it.
       sample: [13e4, "upstream_error", ACKED_MS],
       // Only its permission state goes through call(); client/mcp.ts carries the rest.
-      mcp: [7e4, "upstream_error", 0]
+      mcp: [7e4, "upstream_error", 0],
+      // `resolve`: the inner shell asks frame-host which artifact a link names.
+      embed: [2e4, "upstream_error", 0]
     };
-    const PREFIX = { mcp: "c", sample: "a", downloads: "d", assets: "e", permissions: "p", user: "u", artifact: "s", room: "r", comments: "k", db: "b" };
+    const PREFIX = { mcp: "c", sample: "a", downloads: "d", assets: "e", permissions: "p", user: "u", artifact: "s", room: "r", comments: "k", db: "b", embed: "m" };
     const ACTIVATED = { "permissions.request": true, "sample.request": true, "sample.manage": true, "room.sendToAgentSession": true };
     let seq = 0;
     const salt = new Uint32Array(1);
@@ -91,6 +93,7 @@
           capBudgets: isRecord(packet.capBudgets) ? packet.capBudgets : {},
           capWants: packet.capWants === true
         };
+        if (isRecord(packet.embed) && packet.embed.embedded === true) startEmbedded(packet.embed.input);
       }
       const list = initWaiters;
       initWaiters = [];
@@ -201,6 +204,8 @@
         return;
       }
       if (d.__frame_room_ev === true) return onRoomEvent(d);
+      if (d.__frame_embed_input === true) return onEmbedInput(d.input);
+      if (d.__frame_embed_event === true) return onOverlayEvent(d);
       if (d.__frame_hot_capture === true) return onHotCapture(d);
       if (d.__frame_hot_update === true) return onHotUpdate(d);
       if (d.__open_artifacts_comments === true) onCommentsEvent(d);
@@ -1492,6 +1497,696 @@
         });
       }
     });
+    const EMBED_INPUT_MAX = 262144;
+    const EMBED_EMIT_MAX = 65536;
+    const EMBED_SIZE_MAX = 1e5;
+    const EMBED_MAX = 12;
+    const EMBED_HELLO_MS = 2e4;
+    const EMBED_HEIGHT = 480;
+    const EMBED_HEIGHT_MIN = 40;
+    const EMBED_HEIGHT_MAX = 2e4;
+    const EMBED_KEY = /^[A-Za-z0-9_-]{8,64}$/;
+    const EMBED_RECT_MAX = 1e6;
+    const EMBED_KINDS = {
+      page: "Page",
+      data: "Dashboard",
+      docs: "Doc",
+      sheets: "Sheet",
+      slides: "Deck",
+      design: "Design",
+      "design-system": "Design system",
+      whiteboard: "Board",
+      motion: "Film"
+    };
+    const EMBED_NOTICES = {
+      not_found: "The artifact to show here was not found.",
+      self: "A page cannot show itself here.",
+      nested: "A page shown inside another cannot show an artifact itself.",
+      too_many: `This page already shows ${EMBED_MAX} artifacts, the most it can.`,
+      element: "This element cannot hold an artifact.",
+      bad_call: "The artifact to show here was not named correctly.",
+      timeout: "The artifact did not start in time.",
+      unsupported: "This kind of embed does not run here."
+    };
+    const EMBED_NOTICE = "The artifact cannot be shown here.";
+    const EMBED_CSS = `
+.box, .notice {
+  --bg: #ffffff; --fg: #1f2328; --muted: #656d76; --line: rgba(31, 35, 40, 0.14); --hover: rgba(31, 35, 40, 0.06); --ring: #0969da;
+  color-scheme: light; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+.box[data-scheme="dark"], .notice[data-scheme="dark"] {
+  --bg: #1b1b1f; --fg: #e6e6e9; --muted: #9a9aa3; --line: rgba(255, 255, 255, 0.14); --hover: rgba(255, 255, 255, 0.08); --ring: #4c9aff;
+  color-scheme: dark;
+}
+.box {
+  display: flex; flex-direction: column; height: 100%; box-sizing: border-box; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--fg);
+}
+iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; background: transparent; }
+.foot {
+  flex: none; display: flex; align-items: center; gap: 8px; height: 44px; box-sizing: border-box;
+  padding: 0 8px 0 14px; border-top: 1px solid var(--line); white-space: nowrap;
+}
+.kind { flex: none; color: var(--muted); }
+.title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.open {
+  flex: none; margin-left: auto; height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: transparent; color: inherit; font: inherit; font-weight: 500; cursor: pointer;
+}
+.open:hover { background: var(--hover); }
+.open:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.notice { margin: 0 0 8px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.box[data-overlay] { border-color: transparent; background: transparent; min-width: 160px; min-height: 120px; }
+.spacer { display: block; flex: 1 1 auto; min-height: 0; width: 100%; }
+.foot-space { flex: none; height: 44px; }
+`;
+    const embedFail = (message) => frameError("invalid_argument", message, null, "EmbedError");
+    function hear(what, fn, ...args) {
+      try {
+        fn(...args);
+      } catch (e) {
+        console.error(`openArtifacts.embed ${what} listener threw:`, e);
+      }
+    }
+    function jsonText(value, max) {
+      let text;
+      try {
+        text = JSON.stringify(value);
+      } catch {
+        return null;
+      }
+      if (typeof text !== "string" || text.length > max) return null;
+      return text.length * 3 <= max || enc.encode(text).length <= max ? text : null;
+    }
+    let embedded = false;
+    let embedInput = null;
+    let embedInputGen = 0;
+    const inputListeners = /* @__PURE__ */ new Set();
+    let fitting = false;
+    let sizing = false;
+    let sizeObserver = null;
+    let sizeFrame = 0;
+    let sizeOnLoad = false;
+    let sizeSent;
+    function setInput(value) {
+      const text = jsonText(value === void 0 ? null : value, Infinity);
+      const next = text === null ? null : JSON.parse(text);
+      if (sameData(embedInput, next)) return;
+      embedInput = next;
+      embedInputGen++;
+      for (const fn of [...inputListeners]) if (inputListeners.has(fn)) hear("onInput", fn, clone(next));
+      followHeight();
+    }
+    function startEmbedded(input) {
+      embedded = true;
+      setInput(input);
+      followHeight();
+    }
+    function onEmbedInput(input) {
+      if (embedded) setInput(input);
+    }
+    function followHeight() {
+      const on = embedded && (embedInput === null || fitting);
+      if (on === sizing) return;
+      sizing = on;
+      if (on) {
+        if (typeof ResizeObserver === "function") {
+          sizeObserver ||= new ResizeObserver(queueHeight);
+          sizeObserver.observe(document.documentElement);
+        }
+        if (document.readyState === "complete") queueHeight();
+        else if (!sizeOnLoad) {
+          sizeOnLoad = true;
+          window.addEventListener("load", queueHeight, { once: true });
+        }
+        return;
+      }
+      sizeObserver?.disconnect();
+      if (typeof sizeSent === "number") {
+        sizeSent = null;
+        post({ __frame_embed_size: true, height: null });
+      }
+    }
+    function queueHeight() {
+      if (sizing && !sizeFrame) sizeFrame = requestAnimationFrame(sendHeight);
+    }
+    function sendHeight() {
+      sizeFrame = 0;
+      if (!sizing) return;
+      const measured = Math.ceil(document.documentElement.getBoundingClientRect().height);
+      if (!Number.isFinite(measured)) return;
+      const height = Math.min(EMBED_SIZE_MAX, Math.max(0, measured));
+      if (typeof sizeSent === "number" && Math.abs(height - sizeSent) < 1) return;
+      sizeSent = height;
+      post({ __frame_embed_size: true, height });
+    }
+    const embedRoots = /* @__PURE__ */ new WeakMap();
+    const embedSlots = /* @__PURE__ */ new Set();
+    const embedFrames = /* @__PURE__ */ new Set();
+    let embedListening = false;
+    const overlayEmbeds = /* @__PURE__ */ new Map();
+    let placing = 0;
+    const isPlain = (value) => isRecord(value) && !Array.isArray(value);
+    function embedCallOf(raw) {
+      if (!isPlain(raw)) return "bad_call";
+      let slug = raw.slug;
+      let input = raw.input;
+      if (raw.tool !== void 0 && raw.tool !== null) {
+        if (raw.tool !== "render_artifact") return "unsupported";
+        if (!isPlain(raw.input)) return "bad_call";
+        slug = raw.input.slug;
+        input = raw.input.input;
+      }
+      if (typeof slug !== "string") return "bad_call";
+      const link = slug.trim();
+      if (!link || link.length > 4096) return "bad_call";
+      if (raw.editable !== void 0 && typeof raw.editable !== "boolean") return "bad_call";
+      const inputText = jsonText(input === void 0 ? null : input, EMBED_INPUT_MAX);
+      if (inputText === null) return "bad_call";
+      return {
+        link,
+        editable: raw.editable !== false,
+        theme: raw.theme === "light" || raw.theme === "dark" ? raw.theme : null,
+        input: JSON.parse(inputText),
+        inputText
+      };
+    }
+    function embedTargetOf(answer) {
+      if (!isPlain(answer) || typeof answer.url !== "string") return null;
+      let url;
+      try {
+        url = new URL(answer.url);
+      } catch {
+        return null;
+      }
+      if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+      let open = `${url.origin}${url.pathname}${url.hash}`;
+      try {
+        if (typeof answer.open === "string" && /^https?:$/.test(new URL(answer.open).protocol)) open = answer.open;
+      } catch {
+      }
+      return {
+        type: typeof answer.type === "string" ? answer.type : "",
+        title: typeof answer.title === "string" ? answer.title.trim() : "",
+        url: url.href,
+        origin: url.origin,
+        open
+      };
+    }
+    const overlayKeyOf = (answer) => isPlain(answer) && typeof answer.overlay === "string" && EMBED_KEY.test(answer.overlay) ? answer.overlay : null;
+    const kindOf = (type) => Object.hasOwn(EMBED_KINDS, type) ? EMBED_KINDS[type] : "Artifact";
+    function colourOf(text) {
+      if (typeof text !== "string") return null;
+      const t = text.trim().toLowerCase();
+      if (t === "transparent") return [0, 0, 0, 0];
+      const m = /^([a-z]+)\((.*)\)$/.exec(t);
+      if (!m) return null;
+      let fn = m[1];
+      let body = m[2];
+      if (fn === "color") {
+        const srgb = /^srgb\s+(.*)$/.exec(body);
+        if (!srgb) return null;
+        fn = "srgb";
+        body = srgb[1];
+      }
+      const [main = "", alpha] = body.split("/");
+      const parts = main.split(/[\s,]+/).filter(Boolean);
+      const amount = (part, scale) => !part ? NaN : part.endsWith("%") ? parseFloat(part) / 100 : parseFloat(part) / scale;
+      const a = alpha !== void 0 ? amount(alpha.trim(), 1) : parts.length === 4 ? amount(parts[3], 1) : 1;
+      let rgb;
+      if (fn === "rgb" || fn === "rgba") rgb = parts.slice(0, 3).map((p) => amount(p, 255));
+      else if (fn === "srgb") rgb = parts.slice(0, 3).map((p) => amount(p, 1));
+      else if (fn === "oklch" || fn === "oklab" || fn === "lab" || fn === "lch") {
+        const l = amount(parts[0], fn.startsWith("ok") ? 1 : 100);
+        rgb = [l, l, l];
+      } else return null;
+      if (rgb.length !== 3 || !rgb.every(Number.isFinite) || !Number.isFinite(a)) return null;
+      return [...rgb, a].map((v) => Math.min(1, Math.max(0, v)));
+    }
+    function schemeBehind(start) {
+      const viewer = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      const layers = [];
+      try {
+        for (let node = start; node; node = node.parentElement) {
+          const c = colourOf(getComputedStyle(node).backgroundColor);
+          if (!c || c[3] <= 0) continue;
+          layers.push(c);
+          if (c[3] >= 1) break;
+        }
+      } catch {
+      }
+      if (!layers.length) return viewer;
+      let [r, g, b] = layers[layers.length - 1][3] >= 1 ? layers.pop() : viewer === "dark" ? [0.07, 0.07, 0.07] : [1, 1, 1];
+      for (let i = layers.length - 1; i >= 0; i--) {
+        const [lr, lg, lb, la] = layers[i];
+        r = lr * la + r * (1 - la);
+        g = lg * la + g * (1 - la);
+        b = lb * la + b * (1 - la);
+      }
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5 ? "dark" : "light";
+    }
+    const schemeOf = (e) => e.call?.theme ?? (e.el ? schemeBehind(e.el) : "light");
+    function embedNode(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== void 0) node.textContent = text;
+      return node;
+    }
+    function setStatus(e, status, reason) {
+      if (e.status === status && e.reason === reason) return;
+      e.status = status;
+      e.reason = reason;
+      const state = Object.freeze(reason === void 0 ? { status } : { status, reason });
+      for (const fn of [...e.statusFns]) if (e.statusFns.has(fn)) hear("onStatus", fn, state);
+    }
+    function showChildren(e, notice) {
+      if (!e.root) return;
+      const nodes = [];
+      if (notice !== void 0) {
+        const line = embedNode("div", "notice", notice);
+        line.setAttribute("data-scheme", e.scheme);
+        nodes.push(embedNode("style", void 0, EMBED_CSS), line);
+      }
+      nodes.push(document.createElement("slot"));
+      e.root.replaceChildren(...nodes);
+    }
+    const frameHeight = (height) => height === null ? EMBED_HEIGHT : Math.min(EMBED_HEIGHT_MAX, Math.max(EMBED_HEIGHT_MIN, height));
+    function drawFrame(e, target) {
+      const kind = kindOf(target.type);
+      const box = embedNode("div", "box");
+      box.setAttribute("data-scheme", e.scheme);
+      const frame = embedNode("iframe");
+      frame.setAttribute("part", "artifact-frame");
+      frame.setAttribute("title", target.title || kind);
+      frame.setAttribute("loading", "lazy");
+      frame.setAttribute("referrerpolicy", "no-referrer");
+      frame.setAttribute("src", target.url);
+      frame.style.height = `${frameHeight(e.height)}px`;
+      const open = embedNode("button", "open", "Open");
+      open.setAttribute("type", "button");
+      open.setAttribute("aria-label", `Open ${target.title || kind} in a new tab`);
+      open.addEventListener("click", () => post({ __frame_nav: true, url: target.open, rawHref: target.open, newTab: true }, true));
+      const foot = embedNode("div", "foot");
+      foot.append(embedNode("span", "kind", kind), embedNode("span", "title", target.title), open);
+      box.append(frame, foot);
+      e.root.replaceChildren(embedNode("style", void 0, EMBED_CSS), box);
+      e.box = box;
+      e.frame = frame;
+      embedFrames.add(e);
+      if (!embedListening) {
+        embedListening = true;
+        window.addEventListener("message", onEmbedMessage);
+      }
+    }
+    function drawPlaceholder(e, key) {
+      const box = embedNode("div", "box");
+      box.setAttribute("data-overlay", "");
+      box.setAttribute("data-scheme", e.scheme);
+      const spacer = embedNode("div", "spacer");
+      spacer.style.height = `${frameHeight(e.height)}px`;
+      box.append(spacer, embedNode("div", "foot-space"));
+      e.root.replaceChildren(embedNode("style", void 0, EMBED_CSS), box);
+      e.box = box;
+      e.spacer = spacer;
+      e.key = key;
+      overlayEmbeds.set(key, e);
+      showOverlay(e);
+      if (!placing) placing = requestAnimationFrame(placeOverlays);
+    }
+    const toInner = (message) => post(message);
+    function showOverlay(e) {
+      if (!e.key || !e.shown) return;
+      const text = `${e.scheme}
+${e.shown.inputText}`;
+      if (text === e.sentShow) return;
+      e.sentShow = text;
+      toInner({ __frame_embed_show: true, key: e.key, scheme: e.scheme, input: e.shown.input });
+    }
+    function dropOverlay(e) {
+      if (!e.key) return;
+      stopHelloWait(e);
+      if (overlayEmbeds.get(e.key) === e) overlayEmbeds.delete(e.key);
+      toInner({ __frame_embed_drop: true, key: e.key });
+      e.key = null;
+      e.sentShow = "";
+      e.sentPlace = "";
+    }
+    const quarter = (v) => Math.max(-EMBED_RECT_MAX, Math.min(EMBED_RECT_MAX, Math.round(v * 4) / 4));
+    function flatParent(node) {
+      if (node.assignedSlot) return node.assignedSlot;
+      if (node.parentElement) return node.parentElement;
+      const root = node.parentNode;
+      return root && root.host ? root.host : null;
+    }
+    function boxesOwnOverflow(node) {
+      if (node === document.documentElement) return false;
+      return node !== document.body || getComputedStyle(document.documentElement).overflow !== "visible";
+    }
+    function viewportSize() {
+      const root = document.documentElement;
+      return document.compatMode === "CSS1Compat" && root ? [root.clientWidth, root.clientHeight] : [innerWidth, innerHeight];
+    }
+    function shownPart(box, r) {
+      if (typeof box.checkVisibility === "function" && !box.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null;
+      let left = r.left;
+      let top = r.top;
+      let right = r.right;
+      let bottom = r.bottom;
+      for (let node = flatParent(box); node && node !== document.documentElement; node = flatParent(node)) {
+        const style = getComputedStyle(node);
+        const clipsX = style.overflowX !== "visible";
+        const clipsY = style.overflowY !== "visible";
+        if ((clipsX || clipsY) && boxesOwnOverflow(node)) {
+          const at = node.getBoundingClientRect();
+          const x = at.left + node.clientLeft;
+          const y = at.top + node.clientTop;
+          if (clipsX) {
+            left = Math.max(left, x);
+            right = Math.min(right, x + node.clientWidth);
+          }
+          if (clipsY) {
+            top = Math.max(top, y);
+            bottom = Math.min(bottom, y + node.clientHeight);
+          }
+        }
+        if (style.position === "fixed") break;
+      }
+      const [width, height] = viewportSize();
+      left = Math.max(left, 0);
+      top = Math.max(top, 0);
+      right = Math.min(right, width);
+      bottom = Math.min(bottom, height);
+      if (right - left <= 0 || bottom - top <= 0) return null;
+      return { x: quarter(left), y: quarter(top), width: quarter(right - left), height: quarter(bottom - top) };
+    }
+    function placeOverlays() {
+      placing = 0;
+      if (!overlayEmbeds.size) return;
+      for (const e of overlayEmbeds.values()) {
+        if (!e.box || !e.key) continue;
+        const r = e.box.getBoundingClientRect();
+        const rect = { x: quarter(r.left), y: quarter(r.top), width: quarter(r.width), height: quarter(r.height) };
+        const clip = shownPart(e.box, r);
+        const inert = commentsMode;
+        const text = JSON.stringify([rect, clip, inert]);
+        if (text === e.sentPlace) continue;
+        e.sentPlace = text;
+        toInner({ __frame_embed_place: true, key: e.key, rect, clip, inert });
+      }
+      placing = requestAnimationFrame(placeOverlays);
+    }
+    const scrollsOn = (overflow, size, client, at, d) => d !== 0 && /^(auto|scroll|overlay)$/.test(overflow) && size > client && (d > 0 ? at + client < size - 0.5 : at > 0);
+    function scrollFor(e, dx, dy) {
+      let target = null;
+      for (let node = e.el; node && node !== document.documentElement; node = flatParent(node)) {
+        if (!boxesOwnOverflow(node)) continue;
+        const style = getComputedStyle(node);
+        if (scrollsOn(style.overflowY, node.scrollHeight, node.clientHeight, node.scrollTop, dy) || scrollsOn(style.overflowX, node.scrollWidth, node.clientWidth, node.scrollLeft, dx)) {
+          target = node;
+          break;
+        }
+      }
+      target ??= document.scrollingElement;
+      const by = { left: dx, top: dy, behavior: "instant" };
+      if (target && typeof target.scrollBy === "function") target.scrollBy(by);
+      else window.scrollBy(by);
+    }
+    function onOverlayEvent(d) {
+      const e = typeof d.key === "string" ? overlayEmbeds.get(d.key) : void 0;
+      if (!e) return;
+      if (d.event === "hello") {
+        stopHelloWait(e);
+        setStatus(e, "live");
+      } else if (d.event === "size") {
+        if (d.height !== null && (typeof d.height !== "number" || !Number.isFinite(d.height))) return;
+        e.height = d.height;
+        if (e.spacer) e.spacer.style.height = `${frameHeight(e.height)}px`;
+      } else if (d.event === "emit") {
+        const text = jsonText(d.data, Infinity);
+        if (text === null) return;
+        for (const fn of [...e.messageFns]) if (e.messageFns.has(fn)) hear("onMessage", fn, JSON.parse(text));
+      } else if (d.event === "refused") {
+        settle(e, "blocked", typeof d.reason === "string" && d.reason ? d.reason : "upstream_error");
+      } else if (d.event === "scroll") {
+        if (typeof d.dx === "number" && typeof d.dy === "number" && Number.isFinite(d.dx) && Number.isFinite(d.dy)) scrollFor(e, d.dx, d.dy);
+      }
+    }
+    function stopHelloWait(e) {
+      if (e.timer) clearTimeout(e.timer);
+      e.timer = null;
+      e.watch?.disconnect();
+      e.watch = null;
+    }
+    function awaitHello(e) {
+      stopHelloWait(e);
+      const gen = e.gen;
+      const start = () => {
+        e.timer = setTimeout(() => {
+          e.timer = null;
+          if (e.gen === gen && e.status === "loading") settle(e, "blocked", "timeout");
+        }, EMBED_HELLO_MS);
+      };
+      const watched = e.frame ?? e.box;
+      if (typeof IntersectionObserver !== "function" || !watched) return start();
+      const watch = new IntersectionObserver((entries) => {
+        if (e.watch !== watch || !entries.some((entry) => entry.isIntersecting)) return;
+        watch.disconnect();
+        e.watch = null;
+        start();
+      });
+      e.watch = watch;
+      watch.observe(watched);
+    }
+    function dropFrame(e) {
+      stopHelloWait(e);
+      e.frame = null;
+      e.box = null;
+      e.spacer = null;
+      embedFrames.delete(e);
+      if (!embedFrames.size && embedListening) {
+        embedListening = false;
+        window.removeEventListener("message", onEmbedMessage);
+      }
+    }
+    function settle(e, status, reason) {
+      dropFrame(e);
+      dropOverlay(e);
+      embedSlots.delete(e);
+      e.target = null;
+      e.shown = null;
+      e.scheme = schemeOf(e);
+      showChildren(e, status === "blocked" ? Object.hasOwn(EMBED_NOTICES, reason) ? EMBED_NOTICES[reason] : EMBED_NOTICE : void 0);
+      setStatus(e, status, reason);
+    }
+    function toEmbed(e, message) {
+      const win = e.frame?.contentWindow;
+      if (!win || !e.target) return;
+      try {
+        win.postMessage({ ...message, openArtifact: message.openArtifacts }, e.target.origin);
+      } catch {
+      }
+    }
+    const sayHello = (e) => toEmbed(e, { openArtifacts: "host_hello", protocol: 1, caps: {}, theme: { scheme: e.scheme } });
+    const sendInput = (e) => toEmbed(e, { openArtifacts: "embed_input", input: e.shown ? e.shown.input : null });
+    function onEmbedMessage(ev) {
+      if (!ev.source) return;
+      for (const e of embedFrames) {
+        if (!e.frame || !e.target || ev.source !== e.frame.contentWindow) continue;
+        if (ev.origin !== e.target.origin) return;
+        const d = ev.data;
+        if (!isRecord(d)) return;
+        const kind = typeof d.openArtifacts === "string" ? d.openArtifacts : d.openArtifact;
+        if (kind === "shell_hello") {
+          stopHelloWait(e);
+          sayHello(e);
+          sendInput(e);
+          setStatus(e, "live");
+        } else if (kind === "embed_size") {
+          if (d.height !== null && (typeof d.height !== "number" || !Number.isFinite(d.height))) return;
+          e.height = d.height;
+          e.frame.style.height = `${frameHeight(e.height)}px`;
+        } else if (kind === "embed_emit") {
+          const text = jsonText(d.data, Infinity);
+          if (text === null) return;
+          for (const fn of [...e.messageFns]) if (e.messageFns.has(fn)) hear("onMessage", fn, JSON.parse(text));
+        }
+        return;
+      }
+    }
+    async function applyEmbed(e, raw) {
+      if (e.removed || !e.root) return;
+      const gen = ++e.gen;
+      const next = embedCallOf(raw);
+      if (typeof next === "string") {
+        e.call = null;
+        return settle(e, "blocked", next);
+      }
+      const shown = e.shown;
+      e.call = next;
+      if ((e.target || e.key) && shown && shown.link === next.link && shown.editable === next.editable) {
+        e.shown = next;
+        const scheme = schemeOf(e);
+        if (scheme !== e.scheme) {
+          e.scheme = scheme;
+          e.box?.setAttribute("data-scheme", scheme);
+          if (e.status === "live" && e.target) sayHello(e);
+        }
+        if (e.key) showOverlay(e);
+        else if (shown.inputText !== next.inputText && e.status === "live") sendInput(e);
+        return;
+      }
+      await whenInit();
+      if (gen !== e.gen) return;
+      if (embedded) return settle(e, "blocked", "nested");
+      if (!embedSlots.has(e)) {
+        if (embedSlots.size >= EMBED_MAX) return settle(e, "blocked", "too_many");
+        embedSlots.add(e);
+      }
+      dropOverlay(e);
+      if (!e.box) e.root.replaceChildren();
+      let answer;
+      try {
+        answer = await call("embed", "resolve", { link: next.link, editable: next.editable }, "EmbedError");
+      } catch (error) {
+        if (gen !== e.gen) return;
+        const code = isRecord(error) && typeof error.code === "string" && error.code ? error.code : "upstream_error";
+        if (code === "unsupported" || code === "snapshot") return settle(e, "fallback", code);
+        return settle(e, "blocked", code === "invalid_argument" ? "bad_call" : code);
+      }
+      const key = overlayKeyOf(answer);
+      if (gen !== e.gen) {
+        if (key) toInner({ __frame_embed_drop: true, key });
+        return;
+      }
+      const target = key ? null : embedTargetOf(answer);
+      if (!key && !target) return settle(e, "blocked", "upstream_error");
+      dropFrame(e);
+      e.target = target;
+      e.shown = next;
+      e.scheme = schemeOf(e);
+      e.height = null;
+      if (key) drawPlaceholder(e, key);
+      else drawFrame(e, target);
+      setStatus(e, "loading");
+      awaitHello(e);
+    }
+    function removeEmbed(e) {
+      if (e.removed) return;
+      e.removed = true;
+      e.gen++;
+      dropFrame(e);
+      dropOverlay(e);
+      embedSlots.delete(e);
+      e.target = null;
+      e.shown = null;
+      e.statusFns.clear();
+      e.messageFns.clear();
+      const held = e.el ? embedRoots.get(e.el) : void 0;
+      if (held && held.embed === e) {
+        held.embed = null;
+        held.root.replaceChildren(document.createElement("slot"));
+      }
+      e.status = "fallback";
+      e.reason = "removed";
+    }
+    function listenTo(set, fn, name) {
+      if (typeof fn !== "function") throw embedFail(`${name}(listener) takes a function.`);
+      set.add(fn);
+      return () => void set.delete(fn);
+    }
+    function viewOf(e) {
+      return Object.freeze({
+        get status() {
+          return e.status;
+        },
+        get reason() {
+          return e.reason;
+        },
+        update: (next) => applyEmbed(e, next),
+        remove: () => removeEmbed(e),
+        onStatus: (fn) => listenTo(e.statusFns, fn, "onStatus"),
+        onMessage: (fn) => listenTo(e.messageFns, fn, "onMessage")
+      });
+    }
+    async function renderEmbed(el, raw) {
+      const e = {
+        el: null,
+        root: null,
+        status: "loading",
+        reason: void 0,
+        gen: 0,
+        removed: false,
+        call: null,
+        shown: null,
+        target: null,
+        frame: null,
+        box: null,
+        key: null,
+        spacer: null,
+        sentShow: "",
+        sentPlace: "",
+        scheme: "light",
+        height: null,
+        timer: null,
+        watch: null,
+        statusFns: /* @__PURE__ */ new Set(),
+        messageFns: /* @__PURE__ */ new Set()
+      };
+      const view = viewOf(e);
+      if (typeof Element !== "function" || !(el instanceof Element)) {
+        setStatus(e, "blocked", "element");
+        return view;
+      }
+      e.el = el;
+      let held = embedRoots.get(el);
+      if (held?.embed) removeEmbed(held.embed);
+      if (!held) {
+        try {
+          held = { root: el.attachShadow({ mode: "closed" }), embed: null };
+        } catch {
+          setStatus(e, "blocked", "element");
+          return view;
+        }
+        embedRoots.set(el, held);
+      }
+      held.embed = e;
+      e.root = held.root;
+      await applyEmbed(e, raw);
+      return view;
+    }
+    const embed = {
+      render: renderEmbed,
+      get embedded() {
+        return embedded;
+      },
+      input: () => clone(embedInput),
+      onInput(fn) {
+        if (typeof fn !== "function") throw embedFail("onInput(listener) takes a function.");
+        const listener = fn;
+        if (!inputListeners.has(listener)) {
+          inputListeners.add(listener);
+          if (embedInput !== null) {
+            const at = embedInputGen;
+            queueMicrotask(() => {
+              if (inputListeners.has(listener) && at === embedInputGen) hear("onInput", listener, clone(embedInput));
+            });
+          }
+        }
+        return () => void inputListeners.delete(listener);
+      },
+      fit(on) {
+        if (typeof on !== "boolean") throw embedFail("fit(on) takes true or false.");
+        fitting = on;
+        followHeight();
+      },
+      emit(data) {
+        const text = jsonText(data, EMBED_EMIT_MAX);
+        if (text === null) throw embedFail(`emit(data) takes JSON of at most ${EMBED_EMIT_MAX} bytes.`);
+        if (!embedded) return false;
+        post({ __frame_embed_emit: true, data: JSON.parse(text) });
+        return true;
+      }
+    };
     function mcpStub() {
       const fail = (method) => () => call("mcp", method, {}, "McpError");
       const callTool = fail("callTool");
@@ -1539,7 +2234,7 @@
         }
       );
     }
-    const namespaces = { db, artifact: self, assets, downloads, user, permissions, room, comments, network };
+    const namespaces = { db, artifact: self, assets, downloads, user, permissions, room, comments, network, embed };
     const mounted = /* @__PURE__ */ Object.create(null);
     function namespaceOf(key) {
       if (stubs.indexOf(key) >= 0) return mounted[key] ||= stub(key);

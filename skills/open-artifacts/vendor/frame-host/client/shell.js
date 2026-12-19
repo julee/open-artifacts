@@ -22,8 +22,16 @@
     let outer = outerOrigin && window.parent !== window ? window.parent : null;
     const outerPending = !outer && !!askedOuter && window.parent !== window;
     const outerEarly = [];
+    const loopbackOuter = () => !!outer && !!outerOrigin && LOCAL_ORIGIN.test(outerOrigin);
+    const embedAsked = params.get("open_artifacts_embed") === "1";
+    let embedded = embedAsked && loopbackOuter();
+    const cardRead = params.get("open_artifacts_card") === "read";
     const client = randomId(16);
-    const api = (name) => new URL(`api/frame/${name}`, location.href).href;
+    const api = (name) => {
+      const url = new URL(`api/frame/${name}`, location.href);
+      if (cardRead) url.search = url.search ? `${url.search}&card=read` : "?card=read";
+      return url.href;
+    };
     const CHROME_PROTOCOL = 1;
     const STALE_MESSAGE = "not run: the artifact was updated";
     const UNDECLARED_MESSAGE = "the version this view runs does not declare it";
@@ -36,6 +44,12 @@
     const HOT_VERDICT_MS = 2e3;
     const BLOCKED_NOTICE_MS = 5e3;
     const COMMENT_SHORTCUT = { id: "toggle_comment_mode", key: "KeyC", alt: true, skipInEditable: true };
+    const MAX_EMBED_INPUT_BYTES = 262144;
+    const MAX_EMBED_EMIT_BYTES = 65536;
+    const MAX_EMBED_HEIGHT = 1e5;
+    const MAX_EMBEDS = 12;
+    const MAX_EMBED_RECT = 1e6;
+    const ARTIFACT_ID = /^art_[0-9a-z]{10,40}$/;
     let session = null;
     let frame = null;
     let leaving = null;
@@ -250,6 +264,8 @@
       f.src = pageUrl(v);
       f.addEventListener("load", () => {
         if (f !== frame) return;
+        if (!pageSpoke) forgetOverlays();
+        pageSpoke = false;
         takeOver();
         dropSamples();
         pageWin = f.contentWindow;
@@ -342,6 +358,7 @@
       const last = frame;
       frame = pageFrame(nextVer);
       pageWin = null;
+      pageSpoke = false;
       if (leaving) last.remove();
       else leaving = last;
       leaving.before(frame);
@@ -396,7 +413,9 @@
           capBudgets: DEFAULT_CAP_BUDGETS,
           capWants: true,
           brokerGen: gen,
-          client
+          client,
+          // Shown inside another page artifact: the input it gave so far (changes follow as `__frame_embed_input`).
+          ...embedded ? { embed: { embedded: true, input: embedInput.value } } : {}
         }
       };
     }
@@ -430,6 +449,8 @@
     });
     async function fromPage(m) {
       if (m.__frame_connect === true) {
+        forgetOverlays();
+        pageSpoke = true;
         toPage(initMessage());
         toPage(viewportMessage());
         toPage({ __frame_host_visible: { visible: hostVisible() } });
@@ -540,6 +561,200 @@
         frame?.toggleAttribute("data-page-ring", m.__frame_page_ring);
         return;
       }
+      if (m.__frame_embed_size === true) return embedSize(m.height);
+      if (m.__frame_embed_emit === true) return embedEmit(m.data);
+      if (m.__frame_embed_show === true) return showOverlay(m);
+      if (m.__frame_embed_place === true) return placeOverlay(m);
+      if (m.__frame_embed_drop === true) return dropOverlay(m.key);
+    }
+    const embedInput = { value: null, text: "null" };
+    function jsonOf(value, max) {
+      let text;
+      try {
+        text = JSON.stringify(value);
+      } catch {
+        return null;
+      }
+      if (typeof text !== "string" || text.length > max || text.length * 3 > max && new TextEncoder().encode(text).length > max) return null;
+      return { value: JSON.parse(text), text };
+    }
+    function takeEmbedInput(input) {
+      if (!embedded) return;
+      const next = jsonOf(input === void 0 ? null : input, MAX_EMBED_INPUT_BYTES);
+      if (!next || next.text === embedInput.text) return;
+      embedInput.value = next.value;
+      embedInput.text = next.text;
+      toPage({ __frame_embed_input: true, input: next.value });
+    }
+    function embedSize(height) {
+      if (!embedded) return;
+      if (height !== null && (typeof height !== "number" || !Number.isFinite(height) || height < 0 || height > MAX_EMBED_HEIGHT)) return;
+      toOuter({ openArtifacts: "embed_size", height });
+    }
+    function embedEmit(data) {
+      const json = embedded ? jsonOf(data, MAX_EMBED_EMIT_BYTES) : null;
+      if (json) toOuter({ openArtifacts: "embed_emit", data: json.value });
+    }
+    const EMBED_PART = /^#[^\s#]{1,512}$/;
+    async function resolveEmbed(a) {
+      if (session?.snapshot) throw { code: "snapshot", message: "A snapshot shows no embedded artifacts." };
+      if (embedded) throw { code: "nested", message: "An embedded page cannot embed another artifact." };
+      if (!outer) throw { code: "unsupported", message: "Embedded artifacts show only inside an Open Artifacts Shell." };
+      if (!loopbackOuter() || session?.outerOrigins?.includes(outerOrigin)) return overlayEmbed(a);
+      const found = await cap("embed", "resolve", { link: a.link });
+      const part = typeof found?.part === "string" ? found.part : "";
+      if (typeof found?.id !== "string" || !found.id || part && !EMBED_PART.test(part)) {
+        throw { code: "upstream_error", message: "The artifact could not be found." };
+      }
+      const path = `/a/${encodeURIComponent(found.id)}`;
+      const url = new URL(path, outerOrigin);
+      url.search = `toolbar=0&ask=0&open_artifacts_embed=1${a.editable === false ? "&open_artifacts_card=read" : ""}`;
+      url.hash = part;
+      return { id: found.id, type: String(found.type ?? ""), title: String(found.title ?? ""), url: url.href, open: `${outerOrigin}${path}${part}` };
+    }
+    const overlays = /* @__PURE__ */ new Map();
+    let pageDoc = 0;
+    let pageSpoke = false;
+    let overlayBox = "";
+    let boxWatch = null;
+    let boxWatched = null;
+    function overlayKey() {
+      const a = new Uint8Array(16);
+      crypto.getRandomValues(a);
+      return Array.from(a, (b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[b & 63]).join("");
+    }
+    async function overlayEmbed(a) {
+      const full = { code: "too_many", message: `This page already shows ${MAX_EMBEDS} artifacts, the most it can.` };
+      if (overlays.size >= MAX_EMBEDS) throw full;
+      const doc = pageDoc;
+      const found = await cap("embed", "resolve", { link: a.link });
+      const part = typeof found?.part === "string" ? found.part : "";
+      if (typeof found?.id !== "string" || !ARTIFACT_ID.test(found.id) || part && !EMBED_PART.test(part)) {
+        throw { code: "upstream_error", message: "The artifact could not be found." };
+      }
+      if (doc !== pageDoc) throw { code: "upstream_error", message: "The page that asked is gone." };
+      if (overlays.size >= MAX_EMBEDS) throw full;
+      const key = overlayKey();
+      overlays.set(key, {
+        id: found.id,
+        type: typeof found.type === "string" ? found.type : "",
+        title: typeof found.title === "string" ? found.title : "",
+        part,
+        editable: a.editable !== false,
+        shown: null,
+        place: null
+      });
+      return { overlay: key };
+    }
+    const coordinate = (v, min) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= MAX_EMBED_RECT;
+    function rectOf(v) {
+      if (!v || typeof v !== "object") return null;
+      const { x, y, width, height } = v;
+      return coordinate(x, -MAX_EMBED_RECT) && coordinate(y, -MAX_EMBED_RECT) && coordinate(width, 0) && coordinate(height, 0) ? { x, y, width, height } : null;
+    }
+    function showOverlay(m) {
+      const o = typeof m.key === "string" ? overlays.get(m.key) : void 0;
+      const input = jsonOf(m.input === void 0 ? null : m.input, MAX_EMBED_INPUT_BYTES);
+      if (!o || m.scheme !== "light" && m.scheme !== "dark" || !input) return;
+      o.shown = { scheme: m.scheme, input: input.value };
+      sendFrame(m.key, o);
+    }
+    function sendFrame(key, o) {
+      if (!o.shown) return;
+      toOuter({ openArtifacts: "embed_frame", key, id: o.id, type: o.type, title: o.title, part: o.part, editable: o.editable, scheme: o.shown.scheme, input: o.shown.input });
+    }
+    function resendOverlays() {
+      overlayBox = "";
+      for (const [key, o] of overlays) {
+        sendFrame(key, o);
+        if (o.shown && o.place) sendPlace(key, o.place);
+      }
+    }
+    function placeOverlay(m) {
+      const key = typeof m.key === "string" ? m.key : "";
+      const o = overlays.get(key);
+      const rect = rectOf(m.rect);
+      const clip = m.clip === null ? null : rectOf(m.clip);
+      if (!o || !rect || m.clip !== null && !clip || typeof m.inert !== "boolean") return;
+      o.place = { rect, clip, inert: m.inert };
+      watchPageBox();
+      sendPlace(key, o.place);
+    }
+    function pageBox() {
+      const r = frame?.getBoundingClientRect();
+      return r ? { x: r.left, y: r.top, width: r.width, height: r.height } : null;
+    }
+    function sendPlace(key, place) {
+      const box = pageBox();
+      if (!box) return;
+      overlayBox = JSON.stringify(box);
+      const at = (v) => Math.max(-MAX_EMBED_RECT, Math.min(MAX_EMBED_RECT, v));
+      const rect = { x: at(place.rect.x + box.x), y: at(place.rect.y + box.y), width: place.rect.width, height: place.rect.height };
+      let clip = null;
+      if (place.clip && !covering) {
+        const left = Math.max(place.clip.x + box.x, box.x);
+        const top = Math.max(place.clip.y + box.y, box.y);
+        const right = Math.min(place.clip.x + place.clip.width + box.x, box.x + box.width);
+        const bottom = Math.min(place.clip.y + place.clip.height + box.y, box.y + box.height);
+        if (right > left && bottom > top) clip = { x: at(left), y: at(top), width: right - left, height: bottom - top };
+      }
+      toOuter({ openArtifacts: "embed_place", key, rect, clip, inert: place.inert });
+    }
+    let covering = false;
+    function shellCovers() {
+      return comments.on || comments.listOpen || !!views?.open() || !$("problem").hidden;
+    }
+    function coverChanged() {
+      const now = shellCovers();
+      if (now === covering) return;
+      covering = now;
+      for (const [key, o] of overlays) if (o.place) sendPlace(key, o.place);
+    }
+    function replaceOverlays() {
+      const box = pageBox();
+      if (!box || JSON.stringify(box) === overlayBox) return;
+      for (const [key, o] of overlays) if (o.place) sendPlace(key, o.place);
+    }
+    function watchPageBox() {
+      if (typeof ResizeObserver !== "function" || !frame || boxWatched === frame) return;
+      boxWatch ??= new ResizeObserver(replaceOverlays);
+      boxWatch.disconnect();
+      boxWatch.observe(frame);
+      boxWatched = frame;
+    }
+    function dropOverlay(key) {
+      if (typeof key !== "string" || !overlays.delete(key)) return;
+      toOuter({ openArtifacts: "embed_drop", key });
+    }
+    function forgetOverlays() {
+      pageDoc++;
+      if (!overlays.size) return;
+      overlays.clear();
+      overlayBox = "";
+      boxWatch?.disconnect();
+      boxWatched = null;
+      toOuter({ openArtifacts: "embed_drop", key: null });
+    }
+    function overlayEvent(m) {
+      if (typeof m.key !== "string" || !overlays.has(m.key)) return;
+      const base = { __frame_embed_event: true, key: m.key };
+      let out;
+      if (m.event === "hello") out = { ...base, event: "hello" };
+      else if (m.event === "size") {
+        if (m.height !== null && (typeof m.height !== "number" || !Number.isFinite(m.height) || m.height < 0 || m.height > MAX_EMBED_HEIGHT)) return;
+        out = { ...base, event: "size", height: m.height };
+      } else if (m.event === "emit") {
+        const json = jsonOf(m.data, MAX_EMBED_EMIT_BYTES);
+        if (!json) return;
+        out = { ...base, event: "emit", data: json.value };
+      } else if (m.event === "refused") {
+        if (typeof m.reason !== "string" || !m.reason) return;
+        out = { ...base, event: "refused", reason: m.reason.slice(0, 64) };
+      } else if (m.event === "scroll") {
+        if (!coordinate(m.dx, -MAX_EMBED_RECT) || !coordinate(m.dy, -MAX_EMBED_RECT)) return;
+        out = { ...base, event: "scroll", dx: m.dx, dy: m.dy };
+      } else return;
+      toPage(out);
     }
     const BLOCKED_TEXT = {
       link: "This link can’t be opened here.",
@@ -624,6 +839,7 @@
       const key = `${capName}.${m.method}`;
       if (ACKED.has(key)) toPage({ __frame_cap_ack: true, id: m.id });
       try {
+        if (key === "embed.resolve") return reply({ result: await resolveEmbed(a) });
         if (key === "db.subscribe") {
           if (typeof a.sub !== "string") throw { code: "invalid_argument", message: "subscribe needs an id." };
           subs.set(a.sub, { kind: a.kind === "doc" ? "doc" : "query", path: String(a.path), spec: a.spec || null, gen: 0 });
@@ -1369,6 +1585,7 @@
         const draws = new Set(Array.isArray(m.draws) ? m.draws.filter((d) => typeof d === "string") : []);
         const before = hostDrawsSave();
         chrome.outerDraws = draws;
+        resendOverlays();
         if (hostDrawsSave() !== before && chrome.snapshot) {
           chrome.sent = Math.min(chrome.sent, 7);
           sendChromeAnswer();
@@ -1383,6 +1600,8 @@
       if (m.openArtifacts === "sample_ev") return shellAnswers.get(String(m.id))?.(m.ev);
       if (m.openArtifacts === "translate") return toPage({ __ft_cmd: { action: m.action, target: m.target, engineHost: m.engineHost === true } });
       if (m.openArtifacts === "translate_text_r") return toPage({ __ft_xlr: { id: m.id, texts: m.texts, error: m.error } });
+      if (m.openArtifacts === "embed_input") return takeEmbedInput(m.input);
+      if (m.openArtifacts === "embed_event") return overlayEvent(m);
       if (m.openArtifacts !== "chrome_cmd") return;
       const c = m;
       if (c.cmd === "comments_mode") setMode(c.on ?? !comments.on);
@@ -1468,10 +1687,16 @@
           sendToAgent: (a) => sendToAgent(a, true),
           refresh: refreshThreads,
           agent: () => ({ available: !!session?.agent?.available, name: agentName(), ...session?.agent?.wakesIdle === false ? { wakesIdle: false } : {} }),
-          activeChanged: () => pushThreads(),
+          activeChanged: () => {
+            pushThreads();
+            coverChanged();
+          },
           listChanged: (open) => setList(open),
           modeChanged: (on) => setMode(on),
-          composingChanged: (open) => toPage({ __open_artifacts_comments: true, op: "composing", state: open }),
+          composingChanged: (open) => {
+            toPage({ __open_artifacts_comments: true, op: "composing", state: open });
+            coverChanged();
+          },
           draftsChanged: pushDrafts,
           reveal: revealPin,
           move: (id, at) => movePin(id, at),
@@ -1519,6 +1744,7 @@
       pushDrafts();
       sendCommentsState();
       sendReport();
+      coverChanged();
     }
     function setList(open) {
       if (comments.listOpen === !!open) return;
@@ -1528,6 +1754,7 @@
       views2?.setList(comments.listOpen);
       sendCommentsState();
       sendReport();
+      coverChanged();
     }
     function commentsRequest(m) {
       if (typeof m.drawn === "boolean" && m.drawn !== comments.pageButton) {
@@ -1783,10 +2010,12 @@
       $("problemNote").textContent = "";
       $("problem").hidden = false;
       shows("problem");
+      coverChanged();
     }
     const hideProblem = () => {
       $("problem").hidden = true;
       if (document.documentElement.dataset.openArtifactsShell === "problem") shows(null);
+      coverChanged();
     };
     let toastTimer = null;
     function toast(text) {
@@ -1817,7 +2046,10 @@
     });
     document.addEventListener("visibilitychange", () => toPage({ __frame_host_visible: { visible: hostVisible() } }));
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => toPage({ __frame_theme: { theme: theme() } }));
-    window.addEventListener("resize", () => toPage(viewportMessage()));
+    window.addEventListener("resize", () => {
+      toPage(viewportMessage());
+      replaceOverlays();
+    });
     window.addEventListener("pageshow", () => {
       chrome.sent = Math.min(chrome.sent, 7);
       if (chrome.snapshot) sendChromeAnswer();
@@ -1839,6 +2071,7 @@
         outerOrigin = askedOuter;
         outer = window.parent;
       }
+      embedded = embedAsked && !!outer;
       const early = outer ? outerEarly.splice(0) : [];
       outerEarly.length = 0;
       contentOrigin = session.contentOrigin;
