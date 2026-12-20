@@ -6733,7 +6733,7 @@ var init_package = __esm({
   "packages/daemon/package.json"() {
     package_default = {
       name: "@openartifactsai/daemon",
-      version: "0.32.0",
+      version: "0.32.100",
       private: true,
       type: "module",
       description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -6747,12 +6747,12 @@ var init_package = __esm({
         "./light-launcher": "./src/light-launcher.ts"
       },
       dependencies: {
-        "@openartifactsai/harness-kit": "0.32.0",
-        "@openartifactsai/library-page": "0.32.0",
-        "@openartifactsai/model-gateway": "0.32.0",
-        "@openartifactsai/motion-core": "0.32.0",
-        "@openartifactsai/protocol": "0.32.0",
-        "@openartifactsai/server-sdk": "0.32.0"
+        "@openartifactsai/harness-kit": "0.32.100",
+        "@openartifactsai/library-page": "0.32.100",
+        "@openartifactsai/model-gateway": "0.32.100",
+        "@openartifactsai/motion-core": "0.32.100",
+        "@openartifactsai/protocol": "0.32.100",
+        "@openartifactsai/server-sdk": "0.32.100"
       },
       license: "Apache-2.0"
     };
