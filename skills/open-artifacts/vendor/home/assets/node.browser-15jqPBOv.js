@@ -1,1 +1,0 @@
-import{A as o}from"./browser-models-C_IKATng.js";import"./main-DU3mL0QU.js";import"./tokens-mlNmEGUU.js";function n(e){return new Proxy({},{get(i,t){if(typeof t!="symbol")throw new o(`\`${e}.${t}\` is not available in this environment; it needs a Node.js-compatible runtime`)}})}const m=n("fs"),f=n("path");export{m as fs,f as path};

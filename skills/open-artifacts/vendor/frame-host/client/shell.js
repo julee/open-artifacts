@@ -264,10 +264,11 @@
       f.src = pageUrl(v);
       f.addEventListener("load", () => {
         if (f !== frame) return;
+        const spoke = pageSpoke;
         if (!pageSpoke) forgetOverlays();
         pageSpoke = false;
         takeOver();
-        dropSamples();
+        dropSamples(spoke ? pageDoc : void 0);
         pageWin = f.contentWindow;
         chrome.answered = 0;
         chrome.sent = 0;
@@ -836,6 +837,8 @@
       }
       if (capName === "sample" && session?.grants.includes("sample")) return answerSample(m, reply);
       if (capName === "mcp" && session?.grants.includes("mcp")) return answerMcp(m, reply);
+      if (capName === "media" && session?.grants.includes("media") && session.mediaBy === "shell") return answerMediaViaShell(m, a, reply);
+      if (capName === "media" && session?.grants.includes("media")) return answerMedia(m, a, reply);
       const key = `${capName}.${m.method}`;
       if (ACKED.has(key)) toPage({ __frame_cap_ack: true, id: m.id });
       try {
@@ -1195,9 +1198,163 @@
       });
       call.sample = key;
     }
-    function dropSamples() {
+    function dropSamples(keepDoc) {
       for (const call of [...samples.values()]) call.end(null);
+      for (const call of [...mediaCalls.values()]) call.end(null);
       mcpShell?.drop();
+      if (keepDoc !== void 0 && mediaShell?.dropBefore) mediaShell.dropBefore(keepDoc);
+      else mediaShell?.drop();
+    }
+    const mediaCalls = /* @__PURE__ */ new Map();
+    async function mediaRead(path, reply) {
+      try {
+        const r = await fetch(api(path), { credentials: "same-origin" });
+        const out = await r.json().catch(() => null);
+        if (out && out.error) return reply({ error: out.error });
+        return reply(r.ok && out ? { result: out } : { error: { code: "upstream_error", message: `HTTP ${r.status}` } });
+      } catch (e) {
+        return reply({ error: { code: "upstream_error", message: String(e?.message ?? e) } });
+      }
+    }
+    async function answerMedia(m, a, reply) {
+      const id = String(m.id ?? "");
+      switch (m.method) {
+        case "limits":
+          return mediaRead("media/limits", reply);
+        case "provenance":
+          return mediaRead(`media/provenance?ref=${encodeURIComponent(String(a.ref ?? "").slice(0, 300))}`, reply);
+        case "cancel":
+          mediaCalls.get(String(a.call ?? ""))?.end({ error: { code: "cancelled", message: "The call was cancelled." } });
+          return reply({ result: null });
+        case "call":
+          return runMedia(id, a.request);
+        default:
+          return reply({ error: { code: "capability_removed", message: `media.${String(m.method)} is not served here.` } });
+      }
+    }
+    async function runMedia(id, request) {
+      if (mediaCalls.has(id)) return;
+      const controller = new AbortController();
+      let over = false;
+      const unask = () => {
+        if (asking.delete(id)) showAsk();
+      };
+      const call = {
+        end: (body) => {
+          if (over) return;
+          over = true;
+          mediaCalls.delete(id);
+          unask();
+          controller.abort();
+          if (body) toPage({ __frame_cap_r: true, id, ...body });
+        }
+      };
+      mediaCalls.set(id, call);
+      toPage({ __frame_cap_ack: true, id });
+      const line = (text) => {
+        let ev;
+        try {
+          ev = JSON.parse(text);
+        } catch {
+          return false;
+        }
+        if (!ev || typeof ev !== "object") return false;
+        if (ev.t === "ask" && typeof ev.url === "string" && /^https?:\/\//i.test(ev.url)) {
+          asking.set(id, ev.url);
+          showAsk();
+        } else if (ev.t === "progress" && typeof ev.done === "number") {
+          unask();
+          toPage({ __frame_cap_p: true, id, p: { done: ev.done, ...typeof ev.total === "number" ? { total: ev.total } : {}, ...typeof ev.note === "string" ? { note: ev.note } : {} } });
+        } else if (ev.t === "done") {
+          call.end({ result: ev.result });
+          return true;
+        } else if (ev.t === "error") {
+          call.end({ error: { code: typeof ev.code === "string" ? ev.code : "upstream_error", message: typeof ev.message === "string" ? ev.message : "The media call failed.", ...typeof ev.fix === "string" ? { fix: ev.fix } : {} } });
+          return true;
+        }
+        return false;
+      };
+      try {
+        const r = await fetch(api("media"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ client, request, brokerGen: gen }),
+          credentials: "same-origin",
+          signal: controller.signal
+        });
+        if (!r.ok || !r.body) {
+          const out = await r.json().catch(() => null);
+          return call.end({ error: out?.error ?? { code: "upstream_error", message: `HTTP ${r.status}` } });
+        }
+        const reader = r.body.getReader();
+        const decoder = new TextDecoder();
+        let buffered = "";
+        for (; ; ) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffered += decoder.decode(value, { stream: true });
+          let at;
+          while ((at = buffered.indexOf("\n")) >= 0) {
+            const text = buffered.slice(0, at).trim();
+            buffered = buffered.slice(at + 1);
+            if (text && line(text)) return;
+          }
+        }
+        buffered += decoder.decode();
+        if (buffered.trim() && line(buffered.trim())) return;
+        call.end({ error: { code: "upstream_error", message: "The media call ended without an answer." } });
+      } catch (e) {
+        if (!over) call.end({ error: { code: "upstream_error", message: `The media call failed: ${String(e?.message ?? e)}` } });
+      }
+    }
+    let mediaShell = null;
+    let mediaShellLoading = null;
+    function loadMediaShell() {
+      if (mediaShell) return Promise.resolve(mediaShell);
+      if (mediaShellLoading) return mediaShellLoading;
+      mediaShellLoading = new Promise((resolve) => {
+        const slot = "__openArtifactsMediaShell";
+        let over = false;
+        const done = () => {
+          if (over) return;
+          over = true;
+          clearTimeout(timer);
+          Reflect.deleteProperty(window, slot);
+          if (!mediaShell) mediaShellLoading = null;
+          resolve(mediaShell);
+        };
+        const timer = setTimeout(done, 15e3);
+        const host = {
+          api: (name) => api(name),
+          toPage: (msg) => toPage(msg),
+          toOuter: (msg) => {
+            if (!outer || !outerOrigin) return false;
+            toOuter(msg);
+            return true;
+          },
+          edits: session?.mediaEdits === true,
+          doc: () => pageDoc
+        };
+        Object.defineProperty(window, slot, {
+          configurable: true,
+          value: (factory) => {
+            if (!mediaShell) mediaShell = factory(host);
+            done();
+          }
+        });
+        const script = document.createElement("script");
+        script.src = new URL("media-shell.js", location.href).href;
+        script.async = true;
+        script.addEventListener("load", done);
+        script.addEventListener("error", done);
+        document.head.appendChild(script);
+      });
+      return mediaShellLoading;
+    }
+    async function answerMediaViaShell(m, a, reply) {
+      const mod = await loadMediaShell();
+      if (!mod) return reply({ error: { code: "upstream_error", message: "The media side of this view did not load." } });
+      mod.answer(m, a, reply);
     }
     let mcpShell = null;
     let mcpShellLoading = null;
@@ -1598,6 +1755,7 @@
         return permissionAsks.get(String(m.id))?.(state);
       }
       if (m.openArtifacts === "sample_ev") return shellAnswers.get(String(m.id))?.(m.ev);
+      if (m.openArtifacts === "media_ev") return mediaShell?.event(String(m.id), m.ev);
       if (m.openArtifacts === "translate") return toPage({ __ft_cmd: { action: m.action, target: m.target, engineHost: m.engineHost === true } });
       if (m.openArtifacts === "translate_text_r") return toPage({ __ft_xlr: { id: m.id, texts: m.texts, error: m.error } });
       if (m.openArtifacts === "embed_input") return takeEmbedInput(m.input);

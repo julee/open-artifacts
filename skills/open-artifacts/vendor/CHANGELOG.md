@@ -8,6 +8,108 @@ the entries before 0.23.0 keep those names. Since 0.9.0 they all share one versi
 Each entry is written from the commits since the previous tag (`node scripts/changelog.mjs` lists them); see
 [Releasing](README.md#releasing).
 
+## [0.34.0] - 2026-12-21
+
+Artifacts can now be given speech, transcripts, pictures, music, sound effects and video; you can choose how much your agents may do, and open your library from your other devices over HTTPS.
+
+### Added
+
+- Media: an artifact can be given speech, a transcript, pictures, music, sound effects and video clips, saved as its uploads with a record of how they were made. The agent app's own tools come first; otherwise a source you set up in **Settings → Models** or with `open-artifacts media` does (OpenAI, ElevenLabs, Google Gemini, Volcengine Ark and more speech vendors through Speech SDK in the new `@openartifactsai/media-providers` package, a command of your own, or a connector's tool such as ElevenLabs' or MiniMax's MCP server).
+- Media: agents call `Artifact {action: "call", name: "media"}`, and every type's instructions open with what can be generated now; pages and editors use `use("media")` after you allow the kind for the artifact, within hourly limits, with usage counts shown in Settings and the Shell and exportable as JSON or CSV. Motion, Slides and Docs have buttons for narration, captions and pictures.
+- Media on a site: people who can edit an artifact use their own key, kept in their browser, or the site's own source (a host plugin's `media` hook; `OA_MEDIA` turns viewers' keys off). Video is not made on a site.
+- Agent permissions: **Settings → Access & limits** (or `open-artifacts config set agentAccess`) picks `protected` (the default), `sharing` (agents may also share and publish) or `full` (agents may also run administrative commands). Only you can change it, and model and media sources stay yours at every level.
+- Remote access: `open-artifacts access enable` serves your library over HTTPS to your own browser on another device, with one-time sign-in codes and a way to close one or all sessions. The daemon stays private by default.
+- OpenCode Desktop 2.6.4+: the artifact side browser and the library work again.
+- E2E: media suites (`media`, `media-tools`, `media-adapter`, `page-media`, `editor-media`, `home-media`, `host-media`, and an opt-in `media-live` that calls real vendors).
+
+### Changed
+
+- Quickstart: it picks a type only when the intent names it exactly (id, title or listed intent); any other request gets a catalog of templates and types for the agent to choose from.
+- Templates: **Ask your agent** prompts keep your preferred output language, using what the agent knows about you when you give only a link.
+
+### Fixed
+
+- Antigravity: comments wake the right conversation again, subagents no longer take over a session or its inbox, and stale hubs are skipped.
+- Editors: comments on an artifact no agent owns now say to hand it over in Ask Agent instead of showing Sent or Waiting.
+- Desktop: installing and removing the Gemini app connector now registers it in Gemini, checks it and repairs an incomplete setup.
+- Live pages: stale file events no longer interrupt a live update, and edits made during a sync download are kept for the agent to resolve.
+- Design: switching an artboard into play mode while its frame loads no longer crashes.
+- Templates: lifting a template's restriction reopens it in every local tab.
+- Library: filter options stay reachable in short browser windows.
+- Motion: focus stays in the Export dialog, including in full screen and with the on-screen keyboard open.
+
+### Integrators
+
+- New feature `media.create`: an adapter whose caps declare `media` answers `media.create` for the kinds it lists, takes `media.cancel` and may send `media.progress`; the stdio bridge forwards all three.
+- `harness-kit`: `createHarness({media})` with `mediaCapsOf`, `MediaOptions` and the media types; `MEDIA_REFUSAL_CODES` is exported. `testing` gained the matching fake-daemon calls.
+- Harness profiles: new `agentMedia` field, set to `["image"]` in the `antigravity`, `codex`, `doubao`, `grok` and `minimax` profiles.
+- Shell and page messages: added `media_call` and `media_ev` for sites that make media.
+- Quickstart answers `match: "exact"` with `create`, or `match: "none"` with `recommended: null` and a `catalog`; a host that relied on a recommendation for free text should pass a type id (`examples/harness-stdio` does).
+- `AGENT_PROMPT_VERSION` is now 9.
+
+## [0.33.1] - 2026-12-21
+
+Templates gain `.zip` export, GitHub folder installs, `/open-artifacts new-template`, a Library shelf, and an editable "Ask your agent" prompt box, alongside Design `#preview-<name>` links, Docs and Desktop fixes, and fewer Cloudflare D1 round trips.
+
+### Added
+
+- Templates: export your own types as `<id>-<version>.zip` (`types.pack`, returning `check_failed` when share checks fail), install from `.zip` (lenient with Finder's `__MACOSX/` and dotfiles), folders, or GitHub repository folders (`owner/repo[/path][#ref]`, refusing marketplaces with `is_marketplace`), and update them with `types update`.
+- Templates: `/open-artifacts new-template` guide and "Make your own template" / "Install from a file or GitHub…" flows on the home page, plus English and Chinese docs covering making, sharing, and installing templates.
+- Design: `#preview-<name>` link shows a single artboard alone (including on phones) with the Shell bar hidden, viewer-only access, and a viewer QR code plus "Copy preview link" in the Share panel.
+- E2E: new `template-sharing` test suite covering `.zip` export, local/GitHub install, and marketplace refusal.
+
+### Changed
+
+- Library: installed and official templates sit in a scrollable Templates shelf below the built-in type tiles, and "Your artifacts" heads the grid with counts and the search, filter, and layout controls; bottom-edge menus flip up to stay in view.
+- Templates: start forms, details, and official install dialogs show an editable "Ask your agent" prompt box (with Copy / "Install and copy") in place of Copy prompt, and the daemon resolves `open-artifacts://type/<slug>@<marketplace>` directly from cached marketplace reads.
+- Desktop: the sidebar's Recent list shows all unpinned artifacts (up to 500) and scrolls.
+- Docs: chart captions can be selected and edited.
+- Cloudflare: reduced D1 round trips per app request (reading session/user/groups together, parallelizing access lookups, reading folder chains and facts in one tagged query, and ordering Share panel members by `sharedAt`).
+
+### Fixed
+
+- Cloudflare: keep catalog, package table, and older type-instruction startup independent across requests so an interrupted D1 operation does not break subsequent opens.
+- Runtime: let editors open when the Shell grants a capability late instead of expiring pending requests at discovery.
+- Templates: fall back to the base type's `reference/` when reading a template reference.
+- Docs: pair footnotes across ops in an update, parse `<figure>` markdown, and warn on broken footnotes.
+- Desktop: render automatic Design thumbnails at preview size independent of canvas zoom, refreshing older captures while preserving chosen covers.
+- E2E: launch Chrome in English regardless of host locale, and update template test assertions for the Templates shelf and Export button.
+
+### Integrators
+
+- Added `#preview-<name>` to `DESIGN_PLACE_FRAGMENT` and `DESIGN_PART_FRAGMENT` and exported `DESIGN_PREVIEW_FRAGMENT` in `packages/protocol/src/shell.ts` so embedded and top-level Design links can request the bar-free, read-only single-artboard preview (`design_view=part`).
+
+## [0.33.0] - 2026-12-20
+
+Templates and marketplaces come to the home page, Desktop, and the CLI, alongside sharing custom-type artifacts as self-contained pages, Page capture upgrades, shared folder fixes, and Gemini app support.
+
+### Added
+
+- Templates: types with `base` act as templates on top of built-in types, with starters, start forms, localized cards and buttons, `types from` (including saved pages), `types check`/`pack`, and Uninstall for user-folder templates (`~/.agents/artifact-types`), which moves plain folders to `<home>/trash/types/`.
+- Marketplaces: `open-artifacts marketplace` (`add`, `list`, `update`, `remove`, `build`), `types search`, and `types install <slug>@<marketplace>` read marketplaces from GitHub, URLs, or local folders, verify entries against locks, report update diffs, and ship official gallery templates (`translate`, `xiaohongshu-book-cards`, `podcast-digest`, `tech-talk-deck`).
+- Home page and Desktop: Templates view with source chips, counts, one-click Install/Update/Uninstall, Use and start forms, two-step marketplace addition, a narrow layout below 600px for agent app side panels, Desktop sidebar rows (Templates, and Agent plugins above Settings), and install-link confirmations.
+- Flattened sharing: artifacts of custom types with their own page can be shared as self-contained pages (carrying `index.html`, `artifact-type/`, and `_artifact.json`), and copying them back restores the original type when installed here. Shares also gain a template switch (`--template on|off`).
+- Gemini app: new `gemini` harness profile, MCP-only chat-app handling (drive roots and temp folders are not treated as workspaces, and apps without `sessionEnv` or `hookDialect` share the `app` session), and `open-artifacts agents install gemini` (plus Desktop's Agent plugins entry) installing a light plugin whose `mcp.sh` finds Node.js 22.18+ or Desktop's executable.
+- Page: `screens_dir` handoff, even long-page screenshots, unified references, upgraded snapshot checks, and pasted comment screenshots.
+
+### Changed
+
+- Prompts and discovery: `AGENT_PROMPT_VERSION` 8 writes via `Artifact publish {url, files}` when file tools are unavailable; `quickstart` lists templates separately and returns only candidates; platform template rules stay separate from author lines.
+- Library and sharing: installed template tiles show their own icon (via `oa-thumbnail://type/<id>` in Desktop); moving into a shared folder is labeled "Move and share"; shared folders send missing previews for live revisions, open every item at its own link, and stop everywhere on Stop.
+- Marketplaces: browser repository URLs are accepted as-is, entries report file counts and sizes and can be previewed before adding, and adding, removing, or updating marketplaces is refused inside agent sessions.
+- Frame host and templates: page mode serves, lists, and writes an artifact's own `artifact-type/` folder; pages from third-party templates run restricted until lifted; start-form requests hand off via the unowned inbox.
+
+### Fixed
+
+- Design: forms keep their style when one of their controls is named `style`.
+- Page: hardened CSS `url()` capture and fixed hover/click horizontal scroll.
+- Library and Desktop: carried template `uid` on artifacts, fixed "1 entries" wording, passed which target was missing on marketplace `not_found`, and reused cached file hashes only once timestamps settle.
+- Stabilized the server SDK snapshot motion test and updated route, Hermes, and E2E assertions.
+
+### Integrators
+
+- Added the shipped `gemini` harness profile (`packages/daemon/harnesses/gemini.json`: L1, `mcp`, `inbox`, `open` browser). Also raised `AGENT_PROMPT_VERSION` to 8 and updated MCP bridge handling so L1 profiles without `sessionEnv` or `hookDialect` started in non-project folders (drive root, temp folder, Windows folder) use the shared `app` session instead of creating a temp workspace.
+
 ## [0.32.1] - 2026-12-19
 
 Docs gains themes, media cropping, writing and spelling tools, grouped menus and drag handles for charts, diagrams and tables of contents, plus a simpler Share panel with one Copy link and settings behind a gear.
@@ -1618,6 +1720,9 @@ One version for every package, with Docs and Sheets in every plugin.
 - Plugins for Claude Code, Codex, Cursor, Copilot, ChatGPT and DeepSeek Harness.
 - English and Chinese READMEs, under Apache-2.0.
 
+[0.34.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.33.1...v0.34.0
+[0.33.1]: https://github.com/openartifactsai/open-artifacts/compare/v0.33.0...v0.33.1
+[0.33.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.32.1...v0.33.0
 [0.32.1]: https://github.com/openartifactsai/open-artifacts/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.31.4...v0.32.0
 [0.31.4]: https://github.com/openartifactsai/open-artifacts/compare/v0.31.3...v0.31.4

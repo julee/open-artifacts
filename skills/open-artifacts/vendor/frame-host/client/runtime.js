@@ -38,9 +38,11 @@
       // Only its permission state goes through call(); client/mcp.ts carries the rest.
       mcp: [7e4, "upstream_error", 0],
       // `resolve`: the inner shell asks frame-host which artifact a link names.
-      embed: [2e4, "upstream_error", 0]
+      embed: [2e4, "upstream_error", 0],
+      // A call is acked at once (it may wait for the person, and run ten minutes); its progress keeps it alive.
+      media: [13e4, "upstream_error", ACKED_MS]
     };
-    const PREFIX = { mcp: "c", sample: "a", downloads: "d", assets: "e", permissions: "p", user: "u", artifact: "s", room: "r", comments: "k", db: "b", embed: "m" };
+    const PREFIX = { media: "g", mcp: "c", sample: "a", downloads: "d", assets: "e", permissions: "p", user: "u", artifact: "s", room: "r", comments: "k", db: "b", embed: "m" };
     const ACTIVATED = { "permissions.request": true, "sample.request": true, "sample.manage": true, "room.sendToAgentSession": true };
     let seq = 0;
     const salt = new Uint32Array(1);
@@ -114,11 +116,12 @@
         else p.reject({ code, message: `${p.cap}.${p.method} did not answer in time.` });
       }, ms);
     }
-    function call(cap, method, arg, errorName, transfer) {
+    function call(cap, method, arg, errorName, transfer, hooks) {
       if (!framed) return Promise.reject(frameError("unavailable", "This page is not inside its frame shell.", null, errorName));
       return new Promise((resolve, reject) => {
         crypto.getRandomValues(salt);
         const id = `${PREFIX[cap] || "x"}${salt[0].toString(36)}.${++seq}`;
+        hooks?.onId?.(id);
         const p = {
           cap,
           method,
@@ -132,7 +135,8 @@
             if (boot.debug) post({ __open_artifacts_console: true, level: "warn", text: `${cap}.${method} → ${e && e.code || "error"}: ${e && e.message || ""}` });
             reject(frameError(e && e.code, e && e.message, e, errorName));
           },
-          timer: null
+          timer: null,
+          ...hooks?.onProgress ? { onProgress: hooks.onProgress } : {}
         };
         pending.set(id, p);
         const [ms, code] = timeoutOf(cap, method);
@@ -171,7 +175,19 @@
       if (d.__frame_mcp_watch === true) return void mcpModule?.watchEvent(d);
       if (d.__frame_cap_p === true) {
         const p = typeof d.id === "string" ? pending.get(d.id) : void 0;
-        if (p && typeof d.id === "string") arm(d.id, p, ...timeoutOf(p.cap, p.method));
+        if (!p || typeof d.id !== "string") return;
+        const t = TIMEOUTS[p.cap];
+        if (p.acked && p.cap === "media" && t && t[2]) arm(d.id, p, t[2], t[1]);
+        else arm(d.id, p, ...timeoutOf(p.cap, p.method));
+        if (p.onProgress && d.p !== void 0) {
+          try {
+            p.onProgress(d.p);
+          } catch (e) {
+            setTimeout(() => {
+              throw e;
+            });
+          }
+        }
         return;
       }
       if (d.__frame_cap_r === true) {
@@ -187,7 +203,10 @@
         if (typeof d.id !== "string") return;
         const p = pending.get(d.id);
         const t = p && TIMEOUTS[p.cap];
-        if (p && t && t[2]) arm(d.id, p, t[2], t[1]);
+        if (p && t && t[2]) {
+          p.acked = true;
+          arm(d.id, p, t[2], t[1]);
+        }
         return;
       }
       if (d.__frame_cap_rewired === true) return onRewired(d);
@@ -660,6 +679,23 @@
     }
     function makeRoom(prefix) {
       const t = (topic) => prefix + String(topic);
+      const sendToAgentSession = (data, opts) => {
+        const o = opts || {};
+        const report = typeof o.onStatus === "function" ? o.onStatus : () => {
+        };
+        report("sending");
+        return call("room", "sendToAgentSession", { data: clone(data), deliver: o.deliver === "stage" ? "stage" : "send" }).then(
+          (r) => {
+            report("sent");
+            return r;
+          },
+          (e) => {
+            report("failed");
+            throw e;
+          }
+        );
+      };
+      const canSendToAgentSession = () => call("room", "canSendToAgentSession", {});
       return {
         emit: (topic, data) => call("room", "emit", { topic: t(topic), data: clone(data) }),
         on: (topic, handler) => {
@@ -679,23 +715,15 @@
           connHandlers.add(fn);
           return () => connHandlers.delete(fn);
         },
-        sendToAgentSession: (data, opts) => {
-          const o = opts || {};
-          const report = typeof o.onStatus === "function" ? o.onStatus : () => {
-          };
-          report("sending");
-          return call("room", "sendToAgentSession", { data: clone(data), deliver: o.deliver === "stage" ? "stage" : "send" }).then(
-            (r) => {
-              report("sent");
-              return r;
-            },
-            (e) => {
-              report("failed");
-              throw e;
-            }
-          );
-        },
-        canSendToAgentSession: () => call("room", "canSendToAgentSession", {}),
+        sendToAgentSession,
+        canSendToAgentSession,
+        // The same two under the names pages written for `window.claude` call. Their check answers with a word, and the
+        // send reaches the owner's session without the page leaving, so a true is "available", a false "unavailable".
+        // Their `deliver: 'stage'` asks for the text to wait in the chat's input for the person: the wake does that in an
+        // app that drafts wakes, and sends it in one that does not, so these sends always go the wake's way. A staged send
+        // here would copy the page's data to the clipboard, where the person would paste an object, not a request.
+        sendToClaudeSession: (data, opts) => sendToAgentSession(data, { onStatus: (opts || {}).onStatus }),
+        canSendToClaudeSession: () => canSendToAgentSession().then((ok) => ok ? "available" : "unavailable"),
         join: (name) => makeRoom(`${prefix}${String(name)}/`)
       };
     }
@@ -2234,7 +2262,43 @@ ${e.shown.inputText}`;
         }
       );
     }
-    const namespaces = { db, artifact: self, assets, downloads, user, permissions, room, comments, network, embed };
+    const mediaFailure = (e) => {
+      if (e instanceof Error && typeof e.code === "string") throw e;
+      const r = isRecord(e) ? e : {};
+      throw frameError(r.code, r.message ?? String(e), typeof r.fix === "string" ? { fix: r.fix } : void 0, "MediaError");
+    };
+    function mediaCall(kind, request, options) {
+      if (!isRecord(request) || Array.isArray(request)) return Promise.reject(frameError("invalid_request", `media.${kind}: the request is an object.`, null, "MediaError"));
+      const o = isRecord(options) ? options : {};
+      const signal = typeof AbortSignal !== "undefined" && o.signal instanceof AbortSignal ? o.signal : void 0;
+      const onProgress = typeof o.onProgress === "function" ? o.onProgress : void 0;
+      if (signal?.aborted) return Promise.reject(frameError("cancelled", "The call was cancelled before it was sent.", null, "MediaError"));
+      const { kind: _kind, ...rest } = request;
+      let id = "";
+      const onAbort = () => {
+        if (id) call("media", "cancel", { call: id }).catch(() => {
+        });
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const progress = onProgress ? (p) => {
+        if (isRecord(p) && typeof p.done === "number") onProgress({ done: p.done, ...typeof p.total === "number" ? { total: p.total } : {}, ...typeof p.note === "string" ? { note: p.note } : {} });
+      } : void 0;
+      return call("media", "call", { request: { ...rest, kind } }, "MediaError", void 0, { onId: (given) => id = given, ...progress ? { onProgress: progress } : {} }).catch(mediaFailure).finally(() => signal?.removeEventListener("abort", onAbort));
+    }
+    const media = {
+      limits: () => call("media", "limits", {}, "MediaError").catch(mediaFailure),
+      speech: (request, options) => mediaCall("speech", request, options),
+      transcript: (request, options) => mediaCall("transcript", request, options),
+      image: (request, options) => mediaCall("image", request, options),
+      music: (request, options) => mediaCall("music", request, options),
+      sfx: (request, options) => mediaCall("sfx", request, options),
+      video: (request, options) => mediaCall("video", request, options),
+      provenance: (ref) => call("media", "provenance", { ref: String(ref ?? "") }, "MediaError").then(
+        (out) => isRecord(out) && isRecord(out.provenance) ? out.provenance : null,
+        mediaFailure
+      )
+    };
+    const namespaces = { db, artifact: self, assets, downloads, user, permissions, room, comments, network, embed, media };
     const mounted = /* @__PURE__ */ Object.create(null);
     function namespaceOf(key) {
       if (stubs.indexOf(key) >= 0) return mounted[key] ||= stub(key);
