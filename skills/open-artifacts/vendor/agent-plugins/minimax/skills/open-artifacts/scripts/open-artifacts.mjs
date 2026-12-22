@@ -844,7 +844,7 @@ var COMMENTS_SCHEMA = {
   properties: {
     action: { type: "string", enum: COMMENTS_ACTIONS, description: "What to do: read, reply, resolve, reopen or wait." },
     url: { type: "string", description: "The artifact (open-artifacts://artifact/<id>). wait: optional." },
-    thread_id: { type: "string", description: `read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), the thread's number as "#12" (its pin shows it), a unique prefix of at least three characters, or a Request ID ("ask_…") for reply.` },
+    thread_id: { type: "string", description: `read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), the thread's number as "#12" (its pin shows it), a unique prefix of at least three characters, or, for reply, the ID on a message's "Request:" line.` },
     text: { type: "string", description: "reply: the answer." },
     resolve: { type: "boolean", description: "reply: resolve the thread too." },
     all: { type: "boolean", description: "read: resolved threads too." },
@@ -876,7 +876,7 @@ var TOOL_DESCRIPTIONS = {
     "- delete {url}: forget an artifact; its folder stays. Only when the person asks."
   ].join("\n"),
   ArtifactData: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. Replacing or deleting an existing document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
-  ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads, each with its stable number n (#12 on its pin); a message the person drew on carries annotation: marks in the artifact's own units (space), the things they touch (targets), and picture, the path of a PNG in the artifact folder with the marks on it (on this computer, open it with your file tools). reply answers one (thread_id is after ";thread=" in the message, the thread's "#12", or a Request ID "ask_…" from the Ask pane), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads or requests sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
+  ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads, each with its stable number n (#12 on its pin); a message the person drew on carries annotation: marks in the artifact's own units (space), the things they touch (targets), and picture, the path of a PNG in the artifact folder with the marks on it (on this computer, open it with your file tools). reply answers one (thread_id is after ";thread=" in the message, the thread's "#12", or, for what the person typed in the Ask pane or on the page, the ID on the message's "Request:" line), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads or requests sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
 };
 var TOOL_ANNOTATIONS = {
   Artifact: { title: "Artifact", openWorldHint: false },
@@ -2125,7 +2125,7 @@ function publishFolder(home, staging, version) {
 // packages/daemon/package.json
 var package_default = {
   name: "@openartifactsai/daemon",
-  version: "0.34.0",
+  version: "0.34.100",
   private: true,
   type: "module",
   description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -2139,12 +2139,12 @@ var package_default = {
     "./light-launcher": "./src/light-launcher.ts"
   },
   dependencies: {
-    "@openartifactsai/harness-kit": "0.34.0",
-    "@openartifactsai/library-page": "0.34.0",
-    "@openartifactsai/model-gateway": "0.34.0",
-    "@openartifactsai/motion-core": "0.34.0",
-    "@openartifactsai/protocol": "0.34.0",
-    "@openartifactsai/server-sdk": "0.34.0"
+    "@openartifactsai/harness-kit": "0.34.100",
+    "@openartifactsai/library-page": "0.34.100",
+    "@openartifactsai/model-gateway": "0.34.100",
+    "@openartifactsai/motion-core": "0.34.100",
+    "@openartifactsai/protocol": "0.34.100",
+    "@openartifactsai/server-sdk": "0.34.100"
   },
   license: "Apache-2.0"
 };

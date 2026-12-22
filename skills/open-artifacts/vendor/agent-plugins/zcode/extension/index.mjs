@@ -967,7 +967,7 @@ var COMMENTS_SCHEMA = {
   properties: {
     action: { type: "string", enum: COMMENTS_ACTIONS, description: "What to do: read, reply, resolve, reopen or wait." },
     url: { type: "string", description: "The artifact (open-artifacts://artifact/<id>). wait: optional." },
-    thread_id: { type: "string", description: `read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), the thread's number as "#12" (its pin shows it), a unique prefix of at least three characters, or a Request ID ("ask_\u2026") for reply.` },
+    thread_id: { type: "string", description: `read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), the thread's number as "#12" (its pin shows it), a unique prefix of at least three characters, or, for reply, the ID on a message's "Request:" line.` },
     text: { type: "string", description: "reply: the answer." },
     resolve: { type: "boolean", description: "reply: resolve the thread too." },
     all: { type: "boolean", description: "read: resolved threads too." },
@@ -999,7 +999,7 @@ var TOOL_DESCRIPTIONS = {
     "- delete {url}: forget an artifact; its folder stays. Only when the person asks."
   ].join("\n"),
   ArtifactData: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. Replacing or deleting an existing document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
-  ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads, each with its stable number n (#12 on its pin); a message the person drew on carries annotation: marks in the artifact's own units (space), the things they touch (targets), and picture, the path of a PNG in the artifact folder with the marks on it (on this computer, open it with your file tools). reply answers one (thread_id is after ";thread=" in the message, the thread's "#12", or a Request ID "ask_\u2026" from the Ask pane), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads or requests sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
+  ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads, each with its stable number n (#12 on its pin); a message the person drew on carries annotation: marks in the artifact's own units (space), the things they touch (targets), and picture, the path of a PNG in the artifact folder with the marks on it (on this computer, open it with your file tools). reply answers one (thread_id is after ";thread=" in the message, the thread's "#12", or, for what the person typed in the Ask pane or on the page, the ID on the message's "Request:" line), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads or requests sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
 };
 var TOOL_ANNOTATIONS = {
   Artifact: { title: "Artifact", openWorldHint: false },
@@ -1442,7 +1442,7 @@ var COMMENTS_WAIT_TOOL = `- when you wait for them: \`ArtifactComments {action: 
 var COMMENTS_HANDLE = `To handle them: read the threads with \`ArtifactComments {action: "read", url}\`, read the artifact's files again (the
 person may have edited them in the page), make the change, then answer each thread with
 \`ArtifactComments {action: "reply", url, thread_id, text, resolve: true}\` in one or two lines on what you changed, or
-why you did not. For an \`[Artifact edit request sent to agent]\` message from the Ask pane (\`Request: ask_\u2026\`), pass its \`ask_\u2026\` ID as \`thread_id\` to send your reply back to the Ask pane (or answer in your final response when your app's \`Stop\` hook is enabled). In the conversation, say only that you answered in the threads when you replied to comment threads. Answer only threads or requests sent to you. A Docs follow-up submitted with "Send to {{agent}}" checked comes back in the same thread.
+why you did not. For an \`[Artifact edit request sent to agent]\` message the person typed in the Ask pane or on the page (its last lines say so), pass the ID on its \`Request:\` line as \`thread_id\` to send your reply to the Ask pane (or answer in your final response when your app's \`Stop\` hook is enabled). In the conversation, say only that you answered in the threads when you replied to comment threads. Answer only threads or requests sent to you. A Docs follow-up submitted with "Send to {{agent}}" checked comes back in the same thread.
 Use the full thread ID from the message, its number as the pin shows it (\`"#12"\`, from the \`Comment: #12\` line), or a
 unique prefix of at least three characters. A comment may carry marks the person drew (\`Marks (N)\` lines, in the
 coordinates named there) and a \`Picture:\` line: the path of a PNG of the marked area in the artifact folder (the same
@@ -3408,7 +3408,7 @@ import { join as join5, resolve as resolve3 } from "node:path";
 // packages/harness-kit/package.json
 var package_default = {
   name: "@openartifactsai/harness-kit",
-  version: "0.34.0",
+  version: "0.34.100",
   private: true,
   type: "module",
   description: "The SDK an agent app uses to integrate Open Artifacts: find or start the local daemon, hold a Harness API connection that reconnects, register the tools, take comment wakes and page opens, and follow the artifacts its sessions make.",
@@ -3419,7 +3419,7 @@ var package_default = {
     "./legacy": "./src/legacy.ts"
   },
   dependencies: {
-    "@openartifactsai/protocol": "0.34.0"
+    "@openartifactsai/protocol": "0.34.100"
   },
   sideEffects: false,
   engines: {

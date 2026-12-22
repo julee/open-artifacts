@@ -4,7 +4,7 @@ description: "做要长期保留、修改、评论或导出的作品时用：PPT
 metadata:
   display_name: Open Artifacts
   display_description: "在本机做幻灯片、设计稿、白板、数据看板、文档和动画短片，在浏览器里查看、修改、评论和导出。"
-  generated-by: open-artifacts 0.34.0
+  generated-by: open-artifacts 0.34.100
 ---
 
 # Make an artifact: `/open-artifacts <type> <what to make>`
@@ -202,7 +202,7 @@ first, `[Open Artifacts] …`, that says why you have it and when it was sent. D
 To handle them: read the threads with `ArtifactComments {action: "read", url}`, read the artifact's files again (the
 person may have edited them in the page), make the change, then answer each thread with
 `ArtifactComments {action: "reply", url, thread_id, text, resolve: true}` in one or two lines on what you changed, or
-why you did not. For an `[Artifact edit request sent to agent]` message from the Ask pane (`Request: ask_…`), pass its `ask_…` ID as `thread_id` to send your reply back to the Ask pane (or answer in your final response when your app's `Stop` hook is enabled). In the conversation, say only that you answered in the threads when you replied to comment threads. Answer only threads or requests sent to you. A Docs follow-up submitted with "Send to Doubao" checked comes back in the same thread.
+why you did not. For an `[Artifact edit request sent to agent]` message the person typed in the Ask pane or on the page (its last lines say so), pass the ID on its `Request:` line as `thread_id` to send your reply to the Ask pane (or answer in your final response when your app's `Stop` hook is enabled). In the conversation, say only that you answered in the threads when you replied to comment threads. Answer only threads or requests sent to you. A Docs follow-up submitted with "Send to Doubao" checked comes back in the same thread.
 Use the full thread ID from the message, its number as the pin shows it (`"#12"`, from the `Comment: #12` line), or a
 unique prefix of at least three characters. A comment may carry marks the person drew (`Marks (N)` lines, in the
 coordinates named there) and a `Picture:` line: the path of a PNG of the marked area in the artifact folder (the same

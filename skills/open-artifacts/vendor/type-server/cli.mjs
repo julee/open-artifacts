@@ -2118,7 +2118,7 @@ var init_tools = __esm({
       properties: {
         action: { type: "string", enum: COMMENTS_ACTIONS, description: "What to do: read, reply, resolve, reopen or wait." },
         url: { type: "string", description: "The artifact (open-artifacts://artifact/<id>). wait: optional." },
-        thread_id: { type: "string", description: `read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), the thread's number as "#12" (its pin shows it), a unique prefix of at least three characters, or a Request ID ("ask_\u2026") for reply.` },
+        thread_id: { type: "string", description: `read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), the thread's number as "#12" (its pin shows it), a unique prefix of at least three characters, or, for reply, the ID on a message's "Request:" line.` },
         text: { type: "string", description: "reply: the answer." },
         resolve: { type: "boolean", description: "reply: resolve the thread too." },
         all: { type: "boolean", description: "read: resolved threads too." },
@@ -2150,7 +2150,7 @@ var init_tools = __esm({
         "- delete {url}: forget an artifact; its folder stays. Only when the person asks."
       ].join("\n"),
       ArtifactData: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. Replacing or deleting an existing document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
-      ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads, each with its stable number n (#12 on its pin); a message the person drew on carries annotation: marks in the artifact's own units (space), the things they touch (targets), and picture, the path of a PNG in the artifact folder with the marks on it (on this computer, open it with your file tools). reply answers one (thread_id is after ";thread=" in the message, the thread's "#12", or a Request ID "ask_\u2026" from the Ask pane), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads or requests sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
+      ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads, each with its stable number n (#12 on its pin); a message the person drew on carries annotation: marks in the artifact's own units (space), the things they touch (targets), and picture, the path of a PNG in the artifact folder with the marks on it (on this computer, open it with your file tools). reply answers one (thread_id is after ";thread=" in the message, the thread's "#12", or, for what the person typed in the Ask pane or on the page, the ID on the message's "Request:" line), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads or requests sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
     };
     TOOL_ANNOTATIONS = {
       Artifact: { title: "Artifact", openWorldHint: false },
@@ -13792,7 +13792,7 @@ var init_db = __esm({
           const problem = opts.documentProblem?.(path22, next, before);
           if (problem) throw dbError("invalid_argument", `${path22}: ${problem} Nothing was written.`);
         };
-        const plan = writes.map((w) => {
+        const plan2 = writes.map((w) => {
           const op = w?.op;
           if (op !== "set" && op !== "update" && op !== "delete" && op !== "str_replace") throw dbError("invalid_argument", `Unknown op ${String(op)}.`);
           const named = w.path ?? (w.collection != null && w.doc_id != null ? `${w.collection}/${w.doc_id}` : "");
@@ -13871,7 +13871,7 @@ var init_db = __esm({
           const data2 = this.readDoc(path22);
           return data2 ? docSha256(data2) : null;
         };
-        for (const w of plan) {
+        for (const w of plan2) {
           if (w.op === "delete") {
             const { existed } = this.delete(w.path);
             out.push({ op: "delete", path: w.path, sha256: null, ...existed ? {} : { note: "did not exist" } });
@@ -13958,42 +13958,42 @@ async function refreshDataSnapshot(deps, args = {}) {
   }
   for (const doc of deps.list(DATASETS_COLLECTION)) documents.set(doc.path, doc.data);
   const live = planLiveQueries(documents);
-  const plans = only === void 0 ? live : live.filter((plan) => only.includes(plan.id));
-  const skipped = only === void 0 ? [] : only.filter((id) => !live.some((plan) => plan.id === id));
+  const plans = only === void 0 ? live : live.filter((plan2) => only.includes(plan2.id));
+  const skipped = only === void 0 ? [] : only.filter((id) => !live.some((plan2) => plan2.id === id));
   const refreshed = [];
   const failed = [];
-  const gone = stored.filter((doc) => !live.some((plan) => liveSnapshotAnswerPath(plan.id) === doc.path));
+  const gone = stored.filter((doc) => !live.some((plan2) => liveSnapshotAnswerPath(plan2.id) === doc.path));
   if (gone.length) await deps.write(gone.map((doc) => ({ op: "delete", path: doc.path })));
-  for (const plan of plans) {
-    const path22 = liveSnapshotAnswerPath(plan.id);
+  for (const plan2 of plans) {
+    const path22 = liveSnapshotAnswerPath(plan2.id);
     const before = parseLiveSnapshotAnswer(deps.get(path22));
     let reason = null;
-    if (plan.problem !== void 0) reason = `Query "${plan.id}" can't run at the stored filters: ${plan.problem}`;
+    if (plan2.problem !== void 0) reason = `Query "${plan2.id}" can't run at the stored filters: ${plan2.problem}`;
     else {
       let result = null;
       try {
-        result = await deps.call(plan.connector, plan.tool, plan.args);
+        result = await deps.call(plan2.connector, plan2.tool, plan2.args);
       } catch (error) {
-        reason = `Query "${plan.id}" (${plan.connector}): ${errorText(error)}`;
+        reason = `Query "${plan2.id}" (${plan2.connector}): ${errorText(error)}`;
       }
-      if (result !== null && result.isError === true) reason = `Query "${plan.id}" (${plan.connector}): ${toolErrorText(result)}`;
+      if (result !== null && result.isError === true) reason = `Query "${plan2.id}" (${plan2.connector}): ${toolErrorText(result)}`;
       else if (result !== null) {
         const { cache: _cache, ...answerResult } = result;
-        const answer = { at: at2, connector: plan.connector, calls: [{ tool: plan.tool, args: plan.args, result: answerResult }] };
-        reason = liveAnswerSizeProblem(plan.id, answer);
+        const answer = { at: at2, connector: plan2.connector, calls: [{ tool: plan2.tool, args: plan2.args, result: answerResult }] };
+        reason = liveAnswerSizeProblem(plan2.id, answer);
         if (reason === null) {
           try {
             await deps.write([{ op: "set", path: path22, data: answer }]);
-            refreshed.push(plan.id);
+            refreshed.push(plan2.id);
             continue;
           } catch (error) {
-            reason = `Query "${plan.id}": ${errorText(error)}`;
+            reason = `Query "${plan2.id}": ${errorText(error)}`;
           }
         }
       }
     }
-    failed.push({ id: plan.id, reason: reason ?? `Query "${plan.id}" failed.` });
-    const kept = { ...before ?? { at: null, connector: plan.connector, calls: [] }, failed: { at: at2, reason: reason ?? "" } };
+    failed.push({ id: plan2.id, reason: reason ?? `Query "${plan2.id}" failed.` });
+    const kept = { ...before ?? { at: null, connector: plan2.connector, calls: [] }, failed: { at: at2, reason: reason ?? "" } };
     try {
       await deps.write([{ op: "set", path: path22, data: kept }]);
     } catch {
@@ -14003,7 +14003,7 @@ async function refreshDataSnapshot(deps, args = {}) {
   const status = {
     at: refreshed.length ? at2 : previous?.at ?? null,
     owner: owner || previous?.owner || "",
-    queries: live.map((plan) => plan.id)
+    queries: live.map((plan2) => plan2.id)
   };
   if (failed.length) status.failed = { at: at2, reason: failed.map((item) => item.reason).join(" "), queries: failed.map((item) => item.id) };
   await deps.write([{ op: "set", path: LIVE_SNAPSHOT_PATH, data: status }]);
@@ -24079,6 +24079,16 @@ function walk2(dir, prefix = "", out = []) {
   }
   return out;
 }
+function copyHashes(project, namespace) {
+  const out = /* @__PURE__ */ new Map();
+  const copy = join10(project, "ds", namespace);
+  if (!plain(project, "dir") || !plain(join10(project, "ds"), "dir") || !plain(copy, "dir")) return out;
+  for (const rel of walk2(copy)) {
+    const file = join10(copy, rel);
+    if (plain(file, "file") && statSync4(file).size <= MAX_FILE_BYTES2) out.set(rel, sha2562(readFileSync7(file)));
+  }
+  return out;
+}
 function plainFile(project, rel) {
   const parts2 = rel.split("/");
   if (parts2.some((part) => !part || part === "." || part === "..")) return null;
@@ -24174,7 +24184,7 @@ async function staleCopyFindings(root, type, resolveSource = folderSource(root))
     findings.push({
       file: `ds/${diff.namespace}/`,
       level: "warning",
-      message: `Stale copy: ds/${diff.namespace}/ is behind its source system ${diff.source}: ${parts2.join(", ")}. A copy never changes by itself: the Theme tab's Sync copies the changed files again, as \`open-artifacts-type-server ds-sync <dir> ${diff.namespace}\` does (add --check to list them).`
+      message: `Stale copy: ds/${diff.namespace}/ is behind its source system ${diff.source}: ${parts2.join(", ")}. A copy changes only when it is synced: the Theme tab's Sync copies the changed files again, as \`open-artifacts-type-server ds-sync <dir> ${diff.namespace}\` does (add --check to list them).`
     });
   }
   return findings;
@@ -24217,6 +24227,7 @@ async function syncSystems(root, type, opts = {}) {
         const bytes = await found.files.read(rel);
         if (!bytes) continue;
         const target = join10(project, "ds", diff.namespace, ...rel.split("/"));
+        if (opts.onlyOver && (!Object.hasOwn(opts.onlyOver, rel) || sha2562(readFileSync7(target)) !== opts.onlyOver[rel])) continue;
         const temp = `${target}.${randomUUID3()}.tmp`;
         writeFileSync4(temp, bytes, { flag: "wx" });
         renameSync4(temp, target);
@@ -24246,6 +24257,151 @@ var init_ds_sync = __esm({
     SYSTEM_RECORD_INDEX = { design: "canvas.json", slides: "deck.json" };
     sha2562 = (bytes) => createHash6("sha256").update(bytes).digest("hex");
     projectOf = (candidate) => candidate.endsWith("/project") || candidate.endsWith("\\project") ? candidate : join10(candidate, "project");
+  }
+});
+
+// packages/type-server/src/auto-sync.ts
+import { readFileSync as readFileSync8 } from "node:fs";
+import { join as join11, posix } from "node:path";
+function readAutoSync(root) {
+  const out = /* @__PURE__ */ new Map();
+  let kept;
+  try {
+    kept = JSON.parse(readFileSync8(new WorkspaceDirectory(root).resolve(SETTINGS_FILE), "utf8"));
+  } catch {
+    return out;
+  }
+  const systems = kept?.autoSync;
+  if (!systems || typeof systems !== "object") return out;
+  for (const [namespace, raw] of Object.entries(systems)) {
+    const s = raw;
+    if (typeof s?.source !== "string" || !s.source || typeof s.by?.kind !== "string" || typeof s.by.id !== "string") continue;
+    out.set(namespace, { source: s.source, by: { kind: s.by.kind, id: s.by.id }, name: typeof s.name === "string" ? s.name : "", files: s.files && typeof s.files === "object" ? s.files : {} });
+  }
+  return out;
+}
+async function writeAutoSync(root, namespace, setting) {
+  const all2 = readAutoSync(root);
+  if (setting) all2.set(namespace, setting);
+  else if (!all2.delete(namespace)) return;
+  await writeAtomic(new WorkspaceDirectory(root).resolve(SETTINGS_FILE, false), `${JSON.stringify({ v: 1, autoSync: Object.fromEntries(all2) }, null, 2)}
+`);
+}
+function autoSynced(root, type) {
+  const indexFile = SYSTEM_RECORD_INDEX[type];
+  if (!indexFile) return [];
+  const settings3 = readAutoSync(root);
+  if (settings3.size === 0) return [];
+  const out = /* @__PURE__ */ new Map();
+  for (const record5 of readRecords(join11(root, "project"), indexFile)) {
+    const setting = settings3.get(record5.namespace);
+    if (setting && setting.source === sourceKey(record5)) out.set(record5.namespace, { record: record5, setting });
+  }
+  return [...out.values()];
+}
+function namedFiles(text, rel) {
+  const out = /* @__PURE__ */ new Set();
+  for (const match of text.matchAll(/url\(\s*([^'")\s]+)\s*\)|"([^"\n\\]{1,300})"|'([^'\n\\]{1,300})'|`([^`\n\\$]{1,300})`/g)) {
+    const named = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? "").trim().replace(/[?#].*$/, "");
+    if (!/\.[a-z0-9]{1,8}$/i.test(named) || /\.(?:md|txt)$/i.test(named) || /^[a-z][a-z0-9+.-]*:|^\/|\s/i.test(named)) continue;
+    for (const from2 of /* @__PURE__ */ new Set([posix.dirname(rel), "."])) {
+      const path22 = posix.normalize(posix.join(from2, named));
+      if (!path22.startsWith("../")) out.add(path22);
+    }
+  }
+  return out;
+}
+async function plan(root, namespace, found, left) {
+  const project = join11(root, "project");
+  const mine = copyHashes(project, namespace);
+  const theirs = await found.files.hashes([...mine.keys()]);
+  const due = /* @__PURE__ */ new Map();
+  const files = {};
+  let edited2 = false;
+  for (const [rel, hash] of mine) {
+    const source2 = theirs.get(rel);
+    if (source2 === void 0) continue;
+    files[rel] = hash;
+    if (source2 === hash) continue;
+    due.set(rel, source2);
+    if (!Object.hasOwn(left, rel) || left[rel] !== hash) edited2 = true;
+  }
+  if (edited2) return { due, files, pause: "edited" };
+  const named = /* @__PURE__ */ new Set();
+  for (const rel of due.keys()) {
+    if (!SCANNED.test(rel)) continue;
+    const next = await found.files.read(rel);
+    if (!next || next.byteLength > MAX_SCAN_BYTES) continue;
+    const before = namedFiles(readFileSync8(join11(project, "ds", namespace, ...rel.split("/")), "utf8"), rel);
+    for (const path22 of namedFiles(new TextDecoder().decode(next), rel)) if (!before.has(path22) && !mine.has(path22) && named.size < MAX_NAMED_FILES) named.add(path22);
+  }
+  if (named.size && (await found.files.hashes([...named])).size) return { due, files, pause: "files" };
+  return { due, files };
+}
+async function autoSyncPause(root, record5, setting, source2) {
+  return "pause" in source2 ? source2.pause : (await plan(root, record5.namespace, source2.found, setting.files)).pause;
+}
+async function readNow(files, paths) {
+  const read = /* @__PURE__ */ new Map();
+  for (const path22 of paths) {
+    const bytes = await files.read(path22);
+    if (bytes) read.set(path22, bytes);
+  }
+  return { hashes: (wanted) => files.hashes(wanted), read: async (path22) => read.get(path22) ?? null };
+}
+async function runAutoSync(root, type, record5, setting, found, stillAllowed, settled) {
+  const { namespace } = record5;
+  const { due, pause, files } = await plan(root, namespace, found, setting.files);
+  if (pause) return null;
+  if (due.size === 0) {
+    if (!sameFiles(files, setting.files)) await writeAutoSync(root, namespace, { ...setting, files });
+    return null;
+  }
+  if (settled && !settled([...due].map(([rel, hash]) => `${rel}
+${hash}`).sort().join("\n"))) return null;
+  const asRead = await readNow(found.files, due.keys());
+  if (!await stillAllowed()) return null;
+  const results = await syncSystems(root, type, { namespace, resolve: async () => ({ ...found, files: asRead }), onlyOver: setting.files });
+  await keepAutoSync(root, type, namespace, setting, found, results);
+  return results;
+}
+async function keepAutoSync(root, type, namespace, setting, found, results) {
+  const project = join11(root, "project");
+  const copied = new Set(results.flatMap((r) => r.namespace === namespace ? r.copied : []));
+  const record5 = readRecords(project, SYSTEM_RECORD_INDEX[type]).find((r) => r.namespace === namespace);
+  const mine = copyHashes(project, namespace);
+  const theirs = await found.files.hashes([...mine.keys()]);
+  const files = {};
+  for (const [rel, hash] of mine) {
+    const source2 = theirs.get(rel);
+    if (source2 === void 0) continue;
+    if (source2 === hash || copied.has(rel)) files[rel] = hash;
+    else if (Object.hasOwn(setting.files, rel)) files[rel] = setting.files[rel];
+  }
+  await writeAutoSync(root, namespace, { ...setting, ...record5 ? { source: sourceKey(record5) } : {}, files });
+}
+async function turnOnAutoSync(root, type, record5, by, name, found, stillAllowed) {
+  const { files } = await plan(root, record5.namespace, found, {});
+  const setting = { source: sourceKey(record5), by, name, files };
+  await writeAutoSync(root, record5.namespace, setting);
+  return runAutoSync(root, type, record5, setting, found, stillAllowed);
+}
+function sameFiles(a, b) {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key2) => a[key2] === b[key2]);
+}
+var SETTINGS_FILE, MAX_SCAN_BYTES, MAX_NAMED_FILES, SCANNED, sourceKey;
+var init_auto_sync = __esm({
+  "packages/type-server/src/auto-sync.ts"() {
+    "use strict";
+    init_workspace_files();
+    init_ds_sync();
+    init_store();
+    SETTINGS_FILE = "_agent/design-systems.json";
+    MAX_SCAN_BYTES = 8 * 1024 * 1024;
+    MAX_NAMED_FILES = 500;
+    SCANNED = /\.(?:css|[cm]?jsx?|tsx?)$/i;
+    sourceKey = (record5) => recordArtifactId(record5.artifact) ?? record5.artifact;
   }
 });
 
@@ -24829,12 +24985,12 @@ var init_mcp_client = __esm({
 });
 
 // packages/server-sdk/src/connectors/connectors.ts
-import { lstatSync as lstatSync4, readFileSync as readFileSync8, statSync as statSync5 } from "node:fs";
+import { lstatSync as lstatSync4, readFileSync as readFileSync9, statSync as statSync5 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join11, resolve as resolve6 } from "node:path";
+import { join as join12, resolve as resolve6 } from "node:path";
 function expandHome(path22) {
   if (path22 === "~") return homedir2();
-  if (path22.startsWith("~/")) return join11(homedir2(), path22.slice(2));
+  if (path22.startsWith("~/")) return join12(homedir2(), path22.slice(2));
   return path22;
 }
 function defaultHome() {
@@ -24848,7 +25004,7 @@ function defaultHome() {
 function connectorsFile(env = process.env) {
   const named = envOrLegacy(env, "OPEN_ARTIFACTS_CONNECTORS");
   if (named) return resolve6(expandHome(named));
-  return join11(resolve6(expandHome(envOrLegacy(env, "OPEN_ARTIFACTS_HOME") || defaultHome())), "connectors.json");
+  return join12(resolve6(expandHome(envOrLegacy(env, "OPEN_ARTIFACTS_HOME") || defaultHome())), "connectors.json");
 }
 function expandVariables(text, env = process.env) {
   return text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_match, name, fallback) => env[name] ?? fallback ?? "");
@@ -24950,7 +25106,7 @@ var init_connectors2 = __esm({
         this.fileError = null;
         if (stamp2 !== "missing") {
           try {
-            next = parseConnectors(readFileSync8(this.file, "utf8"));
+            next = parseConnectors(readFileSync9(this.file, "utf8"));
           } catch (error) {
             this.fileError = `${this.file} could not be read: ${error instanceof Error ? error.message : String(error)}`;
             this.log(`connectors: ${this.fileError}`);
@@ -25033,8 +25189,8 @@ var init_connectors3 = __esm({
 
 // packages/server-sdk/src/frame/comments.ts
 import { randomBytes as randomBytes8 } from "node:crypto";
-import { closeSync, existsSync as existsSync5, mkdirSync as mkdirSync3, openSync, readFileSync as readFileSync9, renameSync as renameSync5, rmSync as rmSync4, statSync as statSync6, writeFileSync as writeFileSync5 } from "node:fs";
-import { join as join12 } from "node:path";
+import { closeSync, existsSync as existsSync5, mkdirSync as mkdirSync3, openSync, readFileSync as readFileSync10, renameSync as renameSync5, rmSync as rmSync4, statSync as statSync6, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join13 } from "node:path";
 function numberThreads(doc) {
   const taken = /* @__PURE__ */ new Set();
   let top = 0;
@@ -25135,7 +25291,7 @@ function agentAnnotation(message, options = {}) {
   if (!stored) return void 0;
   const { picture: picture2, ...rest } = stored;
   if (!picture2 || !isAnnotationMessageId(message.id)) return rest;
-  return { ...rest, picture: options.root ? join12(options.root, ANNOTATION_DIR, message.id, ANNOTATION_PICTURE_FILE) : annotationPicturePath(message.id) };
+  return { ...rest, picture: options.root ? join13(options.root, ANNOTATION_DIR, message.id, ANNOTATION_PICTURE_FILE) : annotationPicturePath(message.id) };
 }
 function agentView(thread, options = {}) {
   const place = readCommentPlace(thread.location);
@@ -25195,7 +25351,7 @@ var init_comments = __esm({
       /** `guard`: how it keeps inside the artifact folder (default {@link LINK_GUARD}: links followed). */
       constructor(root, options = {}) {
         this.root = root;
-        this.file = join12(root, COMMENTS_FILE);
+        this.file = join13(root, COMMENTS_FILE);
         this.lock = options.lock ?? "file";
         this.guard = options.guard ?? LINK_GUARD;
         if (this.lock === "process") rmSync4(`${this.file}.lock`, { force: true });
@@ -25203,12 +25359,12 @@ var init_comments = __esm({
       /** The file's text as it is on disk (history compares it); throws when there is none or it leads out of the folder. */
       readText() {
         if (!this.guard.inside(this.root, this.file)) throw new FrameError("read_only_path", `${COMMENTS_FILE} leads out of the artifact folder (a link).`, 403);
-        return readFileSync9(this.file, "utf8");
+        return readFileSync10(this.file, "utf8");
       }
       load() {
         try {
           if (!this.guard.inside(this.root, this.file)) return { version: 1, next: 1, threads: [] };
-          const doc = JSON.parse(readFileSync9(this.file, "utf8"));
+          const doc = JSON.parse(readFileSync10(this.file, "utf8"));
           if (doc && Array.isArray(doc.threads)) {
             const out = { ...doc, version: 1, threads: doc.threads };
             numberThreads(out);
@@ -25272,7 +25428,7 @@ var init_comments = __esm({
         const doc = this.load();
         const out = fn(doc);
         if (doc.threads.length || existsSync5(this.file)) {
-          const tmp = join12(this.root, `.${COMMENTS_FILE}.${randomBytes8(4).toString("hex")}.tmp`);
+          const tmp = join13(this.root, `.${COMMENTS_FILE}.${randomBytes8(4).toString("hex")}.tmp`);
           writeFileSync5(tmp, `${JSON.stringify({ version: 1, next: doc.next, threads: doc.threads }, null, 2)}
 `, { flag: "wx" });
           try {
@@ -25377,9 +25533,9 @@ var init_comments = __esm({
         }
         const dir = this.pictureDir(messageId);
         mkdirSync3(dir, { recursive: true });
-        if (!this.guard.inside(this.root, join12(dir, ANNOTATION_PICTURE_FILE))) throw this.linkOut();
-        writeReplacing(join12(dir, ANNOTATION_PICTURE_FILE), picture2.png);
-        if (picture2.thumb) writeReplacing(join12(dir, ANNOTATION_THUMB_FILE), picture2.thumb);
+        if (!this.guard.inside(this.root, join13(dir, ANNOTATION_PICTURE_FILE))) throw this.linkOut();
+        writeReplacing(join13(dir, ANNOTATION_PICTURE_FILE), picture2.png);
+        if (picture2.thumb) writeReplacing(join13(dir, ANNOTATION_THUMB_FILE), picture2.thumb);
         annotation2.picture = { file: ANNOTATION_PICTURE_FILE, ...picture2.thumb ? { thumb: ANNOTATION_THUMB_FILE } : {}, width: picture2.width, height: picture2.height };
         return annotation2;
       }
@@ -25389,8 +25545,8 @@ var init_comments = __esm({
       /** The folder of a message's picture, once its id is one a folder may have and the folder stays inside the artifact's. */
       pictureDir(messageId) {
         if (!isAnnotationMessageId(messageId)) throw new FrameError("invalid_argument", "That is not a message id.");
-        const dir = join12(this.root, ANNOTATION_DIR, messageId);
-        if (!this.guard.inside(this.root, join12(dir, ANNOTATION_PICTURE_FILE))) throw this.linkOut();
+        const dir = join13(this.root, ANNOTATION_DIR, messageId);
+        if (!this.guard.inside(this.root, join13(dir, ANNOTATION_PICTURE_FILE))) throw this.linkOut();
         return dir;
       }
       /** Removes the picture folders of these messages; one that is not there, or not inside the folder, is left alone. */
@@ -25415,11 +25571,11 @@ var init_comments = __esm({
         const picture2 = message.annotation?.picture;
         const named = file === ANNOTATION_PICTURE_FILE ? picture2?.file === ANNOTATION_PICTURE_FILE : picture2?.thumb === ANNOTATION_THUMB_FILE;
         if (!named) throw new FrameError("not_found", `Message ${messageId} has no ${file}.`, 404);
-        const path22 = join12(this.pictureDir(messageId), file);
+        const path22 = join13(this.pictureDir(messageId), file);
         if (!this.guard.inside(this.root, path22)) throw this.linkOut();
         let bytes;
         try {
-          bytes = readFileSync9(path22);
+          bytes = readFileSync10(path22);
         } catch {
           throw new FrameError("not_found", `${annotationPicturePath(messageId, file)} is not there.`, 404);
         }
@@ -25563,7 +25719,7 @@ var init_comments = __esm({
 // packages/type-server/src/db-host.ts
 import { randomUUID as randomUUID4 } from "node:crypto";
 import { existsSync as existsSync6, mkdirSync as mkdirSync4, unwatchFile, watch, watchFile } from "node:fs";
-import { join as join13 } from "node:path";
+import { join as join14 } from "node:path";
 function applyMergePatch(target, patch) {
   const out = isPlain3(target) ? { ...target } : {};
   for (const [key2, value3] of Object.entries(patch)) {
@@ -25776,7 +25932,7 @@ var init_db_host = __esm({
             this.watchers.push(dbWatcher);
           }
           if (!this.documents && process.platform === "darwin" && this.options.watch !== "events") {
-            const file = join13(this.root, COMMENTS_FILE);
+            const file = join14(this.root, COMMENTS_FILE);
             const changed = () => {
               this.commentsDirty = true;
               this.schedule();
@@ -25876,7 +26032,7 @@ var init_db_host = __esm({
         }
         const changes = {};
         for (const path22 of paths) {
-          const exists2 = existsSync6(join13(this.db.dir, ...path22.split("/")) + ".json");
+          const exists2 = existsSync6(join14(this.db.dir, ...path22.split("/")) + ".json");
           const text = exists2 ? this.readText(path22) : null;
           if (exists2 && text === null) continue;
           const before = this.known.get(path22) ?? null;
@@ -43003,7 +43159,7 @@ var init_src10 = __esm({
 });
 
 // packages/wasm-sheets/src/node.ts
-import { existsSync as existsSync7, readFileSync as readFileSync10 } from "node:fs";
+import { existsSync as existsSync7, readFileSync as readFileSync11 } from "node:fs";
 import { fileURLToPath } from "node:url";
 function modulePath() {
   const named = process.env.OPEN_ARTIFACTS_SHEETS_WASM;
@@ -43013,7 +43169,7 @@ function modulePath() {
   return fileURLToPath(new URL(`../generated/${FILE}`, import.meta.url));
 }
 function sheetsEngine() {
-  engine ??= instantiateSheetsEngine(new WebAssembly.Module(readFileSync10(modulePath())));
+  engine ??= instantiateSheetsEngine(new WebAssembly.Module(readFileSync11(modulePath())));
   return engine;
 }
 var FILE, engine;
@@ -43028,11 +43184,11 @@ var init_node = __esm({
 
 // packages/type-server/src/archive.ts
 import { existsSync as existsSync8, statSync as statSync7 } from "node:fs";
-import { basename as basename6, dirname as dirname6, join as join14, resolve as resolve7, sep as sep5 } from "node:path";
+import { basename as basename6, dirname as dirname6, join as join15, resolve as resolve7, sep as sep5 } from "node:path";
 async function archiveCommand(root, out) {
   if (!existsSync8(root) || !statSync7(root).isDirectory()) throw new Error(`${root} is not a folder.`);
   const where = out ? resolve7(out) : dirname6(resolve7(root));
-  const target = existsSync8(where) && statSync7(where).isDirectory() ? join14(where, archiveFileName(root)) : where;
+  const target = existsSync8(where) && statSync7(where).isDirectory() ? join15(where, archiveFileName(root)) : where;
   const { file, files, bytes } = await writeArchive(root, target);
   return { file, folder: basename6(resolve7(root)), files, bytes };
 }
@@ -44691,24 +44847,24 @@ var init_store4 = __esm({
 });
 
 // packages/type-server/src/docs/type.ts
-import { readFileSync as readFileSync11, readdirSync as readdirSync5 } from "node:fs";
-import { join as join15 } from "node:path";
+import { readFileSync as readFileSync12, readdirSync as readdirSync5 } from "node:fs";
+import { join as join16 } from "node:path";
 function readDocFiles(root) {
   const files = /* @__PURE__ */ new Map();
-  const dir = join15(root, DOC_DIR);
+  const dir = join16(root, DOC_DIR);
   try {
-    files.set(MANIFEST_FILE, readFileSync11(join15(dir, MANIFEST_FILE), "utf8"));
+    files.set(MANIFEST_FILE, readFileSync12(join16(dir, MANIFEST_FILE), "utf8"));
   } catch {
     return files;
   }
   let names = [];
   try {
-    names = readdirSync5(join15(dir, TABS_DIR)).filter((name) => name.endsWith(".json"));
+    names = readdirSync5(join16(dir, TABS_DIR)).filter((name) => name.endsWith(".json"));
   } catch {
   }
   for (const name of names) {
     try {
-      files.set(`${TABS_DIR}/${name}`, readFileSync11(join15(dir, TABS_DIR, name), "utf8"));
+      files.set(`${TABS_DIR}/${name}`, readFileSync12(join16(dir, TABS_DIR, name), "utf8"));
     } catch {
     }
   }
@@ -54224,7 +54380,7 @@ var init_src13 = __esm({
 });
 
 // packages/type-server/src/motion.ts
-import { readFileSync as readFileSync12, statSync as statSync8 } from "node:fs";
+import { readFileSync as readFileSync13, statSync as statSync8 } from "node:fs";
 import { isAbsolute as isAbsolute4 } from "node:path";
 function scaffoldMotion(title) {
   return scaffoldFilmFiles(title);
@@ -54252,7 +54408,7 @@ function withFileData(write) {
   if (record5.data !== void 0 || typeof file !== "string" || !isAbsolute4(file)) return write;
   try {
     if (statSync8(file).size > MAX_FILE_PATH_BYTES) return write;
-    return { ...record5, data: JSON.parse(readFileSync12(file, "utf8")) };
+    return { ...record5, data: JSON.parse(readFileSync13(file, "utf8")) };
   } catch {
     return write;
   }
@@ -64490,7 +64646,7 @@ var init_whiteboard = __esm({
 
 // packages/type-server/src/types.ts
 import { existsSync as existsSync9, readdirSync as readdirSync6 } from "node:fs";
-import { join as join16 } from "node:path";
+import { join as join17 } from "node:path";
 function hasSlideFiles(dir) {
   try {
     return readdirSync6(dir).some((name) => name.endsWith(".html"));
@@ -64565,10 +64721,10 @@ var init_types2 = __esm({
         // A new deck is a source deck (`"v":5`, `format`, project/deck.css); a folder that already holds
         // slide files but no index keeps them inline, since a `format` key would restyle them.
         scaffold: (title, dir) => {
-          const source2 = !hasSlideFiles(join16(dir, "slides"));
+          const source2 = !hasSlideFiles(join17(dir, "slides"));
           return {
             "deck.json": serializeDeckIndex(newDeckIndex(title, /* @__PURE__ */ new Date(), { source: source2 })),
-            ...source2 && !existsSync9(join16(dir, DECK_CSS_FILE)) ? { [DECK_CSS_FILE]: NEW_DECK_STYLESHEET } : {}
+            ...source2 && !existsSync9(join17(dir, DECK_CSS_FILE)) ? { [DECK_CSS_FILE]: NEW_DECK_STYLESHEET } : {}
           };
         },
         check: (files, context = {}) => checkSlidesProject(files, { ...context.blobExists && context.fileExists ? { exists: slidesRefExists(context) } : {} }),
@@ -64650,9 +64806,9 @@ var init_types2 = __esm({
 });
 
 // packages/type-server/src/project-check.ts
-import { existsSync as existsSync10, lstatSync as lstatSync5, readFileSync as readFileSync13, readdirSync as readdirSync7, statSync as statSync9 } from "node:fs";
+import { existsSync as existsSync10, lstatSync as lstatSync5, readFileSync as readFileSync14, readdirSync as readdirSync7, statSync as statSync9 } from "node:fs";
 import { lstat as lstat3, readdir as readdir5 } from "node:fs/promises";
-import { join as join17 } from "node:path";
+import { join as join18 } from "node:path";
 async function scanProject(root) {
   const sizes = /* @__PURE__ */ new Map();
   const symlinks = [];
@@ -64666,13 +64822,13 @@ async function scanProject(root) {
     for (const entry2 of entries) {
       if (entry2.name.startsWith(".") || entry2.name === "node_modules" || entry2.name.endsWith(".tmp")) continue;
       const inner = rel ? `${rel}/${entry2.name}` : entry2.name;
-      const file = join17(dir, entry2.name);
+      const file = join18(dir, entry2.name);
       if (entry2.isSymbolicLink()) symlinks.push(inner);
       else if (entry2.isDirectory()) await walk3(file, inner);
       else if (entry2.isFile()) sizes.set(inner, (await lstat3(file).catch(() => null))?.size ?? 0);
     }
   };
-  if ((await lstat3(join17(root, "project")).catch(() => null))?.isDirectory()) await walk3(join17(root, "project"), "");
+  if ((await lstat3(join18(root, "project")).catch(() => null))?.isDirectory()) await walk3(join18(root, "project"), "");
   return { sizes, symlinks };
 }
 function scanBlobs(root) {
@@ -64680,7 +64836,7 @@ function scanBlobs(root) {
   let bytes = 0;
   let entries;
   try {
-    const dir = join17(root, "_blobs");
+    const dir = join18(root, "_blobs");
     if (!lstatSync5(dir).isDirectory()) return { files, bytes };
     entries = readdirSync7(dir, { withFileTypes: true });
   } catch {
@@ -64689,7 +64845,7 @@ function scanBlobs(root) {
   for (const [id, name] of blobFilenames(entries)) {
     let size3 = 0;
     try {
-      size3 = statSync9(join17(root, "_blobs", name)).size;
+      size3 = statSync9(join18(root, "_blobs", name)).size;
     } catch {
     }
     files.set(id, { name, size: size3 });
@@ -64699,7 +64855,7 @@ function scanBlobs(root) {
 }
 function configuredConnectors() {
   try {
-    const entries = parseConnectors(readFileSync13(connectorsFile(), "utf8"));
+    const entries = parseConnectors(readFileSync14(connectorsFile(), "utf8"));
     return new Set([...entries].filter(([, entry2]) => entry2.config !== void 0 && !entry2.config.disabled).map(([name]) => name));
   } catch {
     return null;
@@ -64709,14 +64865,14 @@ async function checkContextOf(root, type) {
   const blobs2 = scanBlobs(root);
   const context = {
     blobExists: (id) => blobs2.files.has(id),
-    fileExists: (path22) => !path22.split("/").some((part) => part === ".." || part === "") && existsSync10(join17(root, ...path22.split("/"))),
+    fileExists: (path22) => !path22.split("/").some((part) => part === ".." || part === "") && existsSync10(join18(root, ...path22.split("/"))),
     blobBytes: blobs2.bytes
   };
   if (TYPES[type].store !== "db") {
     const project = await scanProject(root);
     Object.assign(context, project);
     if (type === "design-system") {
-      const imported = scanBlobs(join17(root, "project"));
+      const imported = scanBlobs(join18(root, "project"));
       context.blobExists = (id) => blobs2.files.has(id) || imported.files.has(id);
     }
     if (type === "design") {
@@ -64734,7 +64890,7 @@ async function checkContextOf(root, type) {
     const blob = blobs2.files.get(id);
     if (blob === void 0) return null;
     try {
-      return readFileSync13(join17(root, "_blobs", blob.name), "utf8");
+      return readFileSync14(join18(root, "_blobs", blob.name), "utf8");
     } catch {
       return null;
     }
@@ -64742,7 +64898,7 @@ async function checkContextOf(root, type) {
   context.modifiedAt = (path22) => {
     if (path22.split("/").some((part) => part === ".." || part === "")) return void 0;
     try {
-      return statSync9(join17(root, "db", ...path22.split("/")) + ".json").mtimeMs;
+      return statSync9(join18(root, "db", ...path22.split("/")) + ".json").mtimeMs;
     } catch {
       return void 0;
     }
@@ -64754,7 +64910,7 @@ function readSheetFiles(root) {
   const files = /* @__PURE__ */ new Map();
   for (const name of [META_FILE, EDITS_FILE]) {
     try {
-      files.set(name, readFileSync13(join17(root, SHEET_DIR, name), "utf8"));
+      files.set(name, readFileSync14(join18(root, SHEET_DIR, name), "utf8"));
     } catch {
     }
   }
@@ -64791,11 +64947,11 @@ var init_project_check = __esm({
 import { randomBytes as randomBytes11 } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir as mkdir4, rename as rename4, rm as rm5, stat as stat6 } from "node:fs/promises";
-import { extname as extname3, join as join18, posix } from "node:path";
+import { extname as extname3, join as join19, posix as posix2 } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline as pipeline2 } from "node:stream/promises";
 function downloadName(asked) {
-  const name = posix.basename(asked ?? "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_");
+  const name = posix2.basename(asked ?? "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_");
   const found = extname3(name);
   const extension = found.length <= 16 ? found : "";
   const stem = Array.from(name.slice(0, name.length - extension.length)).slice(0, MAX_NAME_CODE_POINTS);
@@ -64814,8 +64970,8 @@ async function exists(path22) {
 async function freeTarget(dir, name) {
   const ext = extname3(name);
   const stem = name.slice(0, name.length - ext.length);
-  let target = join18(dir, name);
-  for (let n2 = 2; await exists(target); n2++) target = join18(dir, `${stem} (${n2})${ext}`);
+  let target = join19(dir, name);
+  for (let n2 = 2; await exists(target); n2++) target = join19(dir, `${stem} (${n2})${ext}`);
   return target;
 }
 async function saveDownload(req, dir, name, limit2 = MAX_DOWNLOAD_BYTES) {
@@ -64825,7 +64981,7 @@ async function saveDownload(req, dir, name, limit2 = MAX_DOWNLOAD_BYTES) {
     throw tooLarge(limit2);
   }
   await mkdir4(dir, { recursive: true });
-  const partial = join18(dir, `.${name}.${randomBytes11(4).toString("hex")}.part`);
+  const partial = join19(dir, `.${name}.${randomBytes11(4).toString("hex")}.part`);
   let size3 = 0;
   const counted = new Transform({
     transform(chunk, _encoding, done2) {
@@ -64858,8 +65014,8 @@ var init_downloads = __esm({
 
 // packages/type-server/src/history.ts
 import { createHash as createHash7, randomBytes as randomBytes12 } from "node:crypto";
-import { mkdirSync as mkdirSync5, readFileSync as readFileSync14, readdirSync as readdirSync8, renameSync as renameSync6, rmSync as rmSync5, statSync as statSync10, writeFileSync as writeFileSync6, existsSync as existsSync11 } from "node:fs";
-import { dirname as dirname7, join as join19, resolve as resolve8 } from "node:path";
+import { mkdirSync as mkdirSync5, readFileSync as readFileSync15, readdirSync as readdirSync8, renameSync as renameSync6, rmSync as rmSync5, statSync as statSync10, writeFileSync as writeFileSync6, existsSync as existsSync11 } from "node:fs";
+import { dirname as dirname7, join as join20, resolve as resolve8 } from "node:path";
 function readAuthor(value3) {
   if (!isRecord14(value3) || typeof value3.id !== "string" || typeof value3.name !== "string") return null;
   if (value3.kind !== "person" && value3.kind !== "agent" && value3.kind !== "system") return null;
@@ -65026,7 +65182,7 @@ var init_history4 = __esm({
       stamp = "";
       constructor(root, options = {}) {
         this.root = resolve8(root);
-        this.dir = join19(this.root, HISTORY_DIR2);
+        this.dir = join20(this.root, HISTORY_DIR2);
         this.maxVersions = Math.max(1, options.maxVersions ?? HISTORY_MAX_VERSIONS);
         this.idleMs = options.idleMs ?? HISTORY_IDLE_MS;
         this.spanMs = options.spanMs ?? HISTORY_SPAN_MS;
@@ -65088,7 +65244,7 @@ var init_history4 = __esm({
       }
       stampNow() {
         try {
-          const info = statSync10(this.files.resolve(join19(this.dir, INDEX)));
+          const info = statSync10(this.files.resolve(join20(this.dir, INDEX)));
           return `${info.mtimeMs}:${info.size}`;
         } catch {
           return "none";
@@ -65100,7 +65256,7 @@ var init_history4 = __esm({
         if (stamp2 === this.stamp) return;
         let raw = null;
         try {
-          raw = JSON.parse(readFileSync14(this.files.resolve(join19(this.dir, INDEX)), "utf8"));
+          raw = JSON.parse(readFileSync15(this.files.resolve(join20(this.dir, INDEX)), "utf8"));
         } catch {
         }
         this.index = parseIndex(raw);
@@ -65108,7 +65264,7 @@ var init_history4 = __esm({
         this.stamp = stamp2;
       }
       save() {
-        writeAtomicSync(this.writableFiles().resolve(join19(this.dir, INDEX), false), `${JSON.stringify(this.index)}
+        writeAtomicSync(this.writableFiles().resolve(join20(this.dir, INDEX), false), `${JSON.stringify(this.index)}
 `);
         this.stamp = this.stampNow();
       }
@@ -65166,7 +65322,7 @@ var init_history4 = __esm({
       read(sha) {
         if (!SHA2.test(sha)) return null;
         try {
-          return readFileSync14(this.files.resolve(join19(this.dir, OBJECTS, sha)));
+          return readFileSync15(this.files.resolve(join20(this.dir, OBJECTS, sha)));
         } catch {
           return null;
         }
@@ -65175,7 +65331,7 @@ var init_history4 = __esm({
       size(sha) {
         if (!SHA2.test(sha)) return null;
         try {
-          return statSync10(this.files.resolve(join19(this.dir, OBJECTS, sha))).size;
+          return statSync10(this.files.resolve(join20(this.dir, OBJECTS, sha))).size;
         } catch {
           return null;
         }
@@ -65310,7 +65466,7 @@ var init_history4 = __esm({
       }
       /* ---- storage ----------------------------------------------------------- */
       putObject(sha, bytes) {
-        const file = this.writableFiles().resolve(join19(this.dir, OBJECTS, sha));
+        const file = this.writableFiles().resolve(join20(this.dir, OBJECTS, sha));
         if (existsSync11(file)) return;
         writeAtomicSync(file, bytes);
       }
@@ -65338,12 +65494,12 @@ var init_history4 = __esm({
         for (const notice of this.index.notices) if (notice.lost.sha) keep.add(notice.lost.sha);
         let names;
         try {
-          names = readdirSync8(this.files.resolve(join19(this.dir, OBJECTS)));
+          names = readdirSync8(this.files.resolve(join20(this.dir, OBJECTS)));
         } catch {
           return;
         }
         for (const name of names) {
-          if (SHA2.test(name) && !keep.has(name)) rmSync5(this.files.resolve(join19(this.dir, OBJECTS, name), false), { force: true });
+          if (SHA2.test(name) && !keep.has(name)) rmSync5(this.files.resolve(join20(this.dir, OBJECTS, name), false), { force: true });
         }
       }
     };
@@ -65360,7 +65516,7 @@ var init_history4 = __esm({
 
 // packages/type-server/src/history-host.ts
 import { readFile as readFile7, rm as rm6 } from "node:fs/promises";
-import { join as join20 } from "node:path";
+import { join as join21 } from "node:path";
 function isTrackedPath(path22, tracks) {
   return !tracks || !path22.startsWith(DOC_PREFIX) || tracks(path22.slice(DOC_PREFIX.length));
 }
@@ -65427,9 +65583,9 @@ async function restoreOnDisk(history, root, n2, paths, who2 = HISTORY_AGENT, tra
       if (bytes === null) db.delete(doc);
       else db.set(doc, JSON.parse(bytes.toString("utf8")));
     } else if (bytes === null) {
-      await rm6(join20(root, ...path22.split("/")), { force: true });
+      await rm6(join21(root, ...path22.split("/")), { force: true });
     } else {
-      await writeAtomic(join20(root, ...path22.split("/")), bytes);
+      await writeAtomic(join21(root, ...path22.split("/")), bytes);
     }
   }
   return { version: version2, changed: [...changes.keys()] };
@@ -65658,7 +65814,7 @@ var init_history_host = __esm({
 
 // packages/type-server/src/history-agent.ts
 import { mkdir as mkdir5, readdir as readdir6, readFile as readFile8, rm as rm7, writeFile as writeFile4 } from "node:fs/promises";
-import { dirname as dirname8, join as join21 } from "node:path";
+import { dirname as dirname8, join as join22 } from "node:path";
 function historyPathOf(path22) {
   const clean2 = path22.replace(/^\/+/, "");
   if (clean2.startsWith(`${PROJECT_DIR}/`)) return clean2;
@@ -65742,13 +65898,13 @@ async function writeVersionCopy(root, type, n2, dir) {
     await mkdir5(to, { recursive: true });
     for (const entry2 of await readdir6(from2, { withFileTypes: true })) {
       if (top && NOT_COPIED.has(entry2.name)) continue;
-      if (entry2.isDirectory()) await copy(join21(from2, entry2.name), join21(to, entry2.name), false);
-      else if (entry2.isFile()) await writeFile4(join21(to, entry2.name), await readFile8(join21(from2, entry2.name)));
+      if (entry2.isDirectory()) await copy(join22(from2, entry2.name), join22(to, entry2.name), false);
+      else if (entry2.isFile()) await writeFile4(join22(to, entry2.name), await readFile8(join22(from2, entry2.name)));
     }
   };
   await copy(root, dir, true);
   const store = new ArtifactStore(dir);
-  for (const path22 of Object.keys(await store.list())) await rm7(join21(dir, ...path22.split("/")), { force: true });
+  for (const path22 of Object.keys(await store.list())) await rm7(join22(dir, ...path22.split("/")), { force: true });
   const db = new DbStore(dir);
   if (TYPES[type].store === "db") {
     for (const { path: path22 } of db.listAll()) if (isTrackedPath(`${DB_DIR}/${path22}`, tracks)) db.delete(path22);
@@ -65761,7 +65917,7 @@ async function writeVersionCopy(root, type, n2, dir) {
       db.set(path22.slice(DB_DIR.length + 1), JSON.parse(bytes.toString("utf8")));
       continue;
     }
-    const file = join21(dir, ...path22.split("/"));
+    const file = join22(dir, ...path22.split("/"));
     await mkdir5(dirname8(file), { recursive: true });
     await writeFile4(file, bytes);
   }
@@ -65854,12 +66010,12 @@ var init_history_agent = __esm({
 });
 
 // packages/server-sdk/src/chrome.ts
-import { readFileSync as readFileSync15, rmSync as rmSync6 } from "node:fs";
-import { join as join22 } from "node:path";
+import { readFileSync as readFileSync16, rmSync as rmSync6 } from "node:fs";
+import { join as join23 } from "node:path";
 function activePortEndpoint(profile) {
   let text;
   try {
-    text = readFileSync15(join22(profile, DEVTOOLS_ACTIVE_PORT), "utf8");
+    text = readFileSync16(join23(profile, DEVTOOLS_ACTIVE_PORT), "utf8");
   } catch {
     return null;
   }
@@ -66509,9 +66665,9 @@ var init_snapshot_look = __esm({
 
 // packages/server-sdk/src/snapshot.ts
 import { spawn as spawn2 } from "node:child_process";
-import { closeSync as closeSync2, existsSync as existsSync12, mkdtempSync, openSync as openSync2, readFileSync as readFileSync16 } from "node:fs";
+import { closeSync as closeSync2, existsSync as existsSync12, mkdtempSync, openSync as openSync2, readFileSync as readFileSync17 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join as join23, win32 } from "node:path";
+import { join as join24, win32 } from "node:path";
 function windowsCandidates(env = process.env) {
   const roots = [
     env.ProgramW6432,
@@ -66566,8 +66722,8 @@ async function snapshotPreview(request, frameCapture = false) {
   return { image: image2, read };
 }
 async function withChromePage(chrome, options, work) {
-  const profile = mkdtempSync(join23(tmpdir(), "open-artifacts-snapshot-"));
-  const stderr = join23(profile, "chrome-stderr.log");
+  const profile = mkdtempSync(join24(tmpdir(), "open-artifacts-snapshot-"));
+  const stderr = join24(profile, "chrome-stderr.log");
   const fd = openSync2(stderr, "a");
   const child2 = spawn2(
     chrome,
@@ -66608,7 +66764,7 @@ async function withChromePage(chrome, options, work) {
   const run4 = async () => {
     const readStderr = () => {
       try {
-        return readFileSync16(stderr, "utf8");
+        return readFileSync17(stderr, "utf8");
       } catch {
         return "";
       }
@@ -66726,10 +66882,10 @@ async function capturePage(chrome, request, format2, frameCapture = false) {
       ...format2 === "jpeg" ? { quality: 84 } : {},
       ...clip2 ? { clip: { ...clip2, scale: 1 } } : {}
     })).data;
-    const readNow = async () => request.read ? Promise.race([page2.evaluate(request.read, true), sleep2(1e4).then(() => void 0)]) : void 0;
+    const readNow2 = async () => request.read ? Promise.race([page2.evaluate(request.read, true), sleep2(1e4).then(() => void 0)]) : void 0;
     const data2 = await capture();
-    const read = await readNow();
-    return inner ? { data: data2, read, inner: await inner.finish(capture, request.read ? readNow : void 0, data2) } : { data: data2, read };
+    const read = await readNow2();
+    return inner ? { data: data2, read, inner: await inner.finish(capture, request.read ? readNow2 : void 0, data2) } : { data: data2, read };
   });
 }
 var WINDOWS_BROWSERS, CANDIDATES, DEFAULT_READY, sleep2, CHROME_START_MS;
@@ -66772,7 +66928,7 @@ var init_snapshot2 = __esm({
 
 // packages/type-server/src/preview-data.ts
 import { lstat as lstat4, readFile as readFile9, readdir as readdir7 } from "node:fs/promises";
-import { dirname as dirname9, join as join24 } from "node:path";
+import { dirname as dirname9, join as join25 } from "node:path";
 function metricValue(cell2) {
   const value3 = typeof cell2 === "string" ? parseSafeDecimal(cell2) : cell2;
   return typeof value3 === "number" && Math.abs(value3) <= Number.MAX_SAFE_INTEGER ? value3 : null;
@@ -66817,7 +66973,7 @@ function fileChart(name, text, format2) {
 }
 function localPath(store, path22) {
   const actual = store.resolve(path22);
-  if (actual !== join24(store.resolve("."), path22)) throw new Error("Linked data is not previewed.");
+  if (actual !== join25(store.resolve("."), path22)) throw new Error("Linked data is not previewed.");
   return actual;
 }
 async function documentIds(store, collection) {
@@ -67562,7 +67718,7 @@ var init_daemon_connectors = __esm({
 });
 
 // packages/type-server/src/connector-shares.ts
-import { mkdirSync as mkdirSync6, readFileSync as readFileSync17, renameSync as renameSync7, writeFileSync as writeFileSync7 } from "node:fs";
+import { mkdirSync as mkdirSync6, readFileSync as readFileSync18, renameSync as renameSync7, writeFileSync as writeFileSync7 } from "node:fs";
 import { dirname as dirname10 } from "node:path";
 function sharedCallKey(call) {
   return canonicalJson({
@@ -67645,7 +67801,7 @@ var init_connector_shares = __esm({
         if (this.#data !== null) return this.#data;
         let data2 = { version: 1, artifacts: {} };
         try {
-          const parsed3 = JSON.parse(readFileSync17(this.#file, "utf8"));
+          const parsed3 = JSON.parse(readFileSync18(this.#file, "utf8"));
           if (isPlainObject2(parsed3) && isPlainObject2(parsed3.artifacts)) data2 = { version: 1, artifacts: parsed3.artifacts };
         } catch {
         }
@@ -67784,7 +67940,7 @@ var init_mcp_client2 = __esm({
 // packages/type-server/src/upgrade-cli.ts
 import { existsSync as existsSync13 } from "node:fs";
 import { readdir as readdir9 } from "node:fs/promises";
-import { join as join25, resolve as resolve11 } from "node:path";
+import { join as join26, resolve as resolve11 } from "node:path";
 async function writeOnDisk(root, writes) {
   const history = new History(root);
   const tracks = historyTracksOf("motion");
@@ -67796,38 +67952,38 @@ async function upgradeFilm(root, { dryRun = false, write } = {}) {
   const type = await detectType(root);
   if (type !== "motion") return { root, upgraded: false, already: false, wrote: [], findings: [], notes: [], reason: `${root} is not a motion artifact.`, failed: true };
   const files = readDbFiles(root);
-  const plan = planFilmUpgrade(files);
-  const base = { root, notes: plan.notes, wrote: [] };
-  switch (plan.kind) {
+  const plan2 = planFilmUpgrade(files);
+  const base = { root, notes: plan2.notes, wrote: [] };
+  switch (plan2.kind) {
     case "already":
       return { ...base, upgraded: false, already: true, findings: (await runCheck(root, type)).findings };
     case "no-scenes":
       return { ...base, upgraded: false, already: false, findings: (await runCheck(root, type)).findings, reason: NO_SCENES_REASON };
     case "unreadable":
-      return { ...base, upgraded: false, already: false, findings: (await runCheck(root, type)).findings, reason: `${plan.reason} Nothing was written.`, failed: true };
+      return { ...base, upgraded: false, already: false, findings: (await runCheck(root, type)).findings, reason: `${plan2.reason} Nothing was written.`, failed: true };
     case "upgrade":
       break;
     default: {
-      const never = plan;
+      const never = plan2;
       return never;
     }
   }
-  const writes = [{ op: "set", path: plan.write.path, data: plan.write.data }];
+  const writes = [{ op: "set", path: plan2.write.path, data: plan2.write.data }];
   const store = new DbStore(root);
   const refusal2 = TYPES.motion.writesProblem?.(writes, (path22) => store.readDoc(path22), (collection) => store.listCollection(collection).map((doc) => doc.data)) ?? null;
   if (refusal2) return { ...base, upgraded: false, already: false, findings: [], reason: `${refusal2.message} Nothing was written.`, failed: true };
   if (dryRun) {
     const after = new Map(files);
-    after.set(plan.write.path, `${JSON.stringify(plan.write.data, null, 2)}
+    after.set(plan2.write.path, `${JSON.stringify(plan2.write.data, null, 2)}
 `);
     return { ...base, upgraded: true, already: false, findings: TYPES.motion.check(after, await checkContextOf(root, type)) };
   }
   await (write ?? ((list2) => writeOnDisk(root, list2)))(writes);
-  return { ...base, upgraded: true, already: false, wrote: [plan.write.path], findings: (await runCheck(root, type)).findings };
+  return { ...base, upgraded: true, already: false, wrote: [plan2.write.path], findings: (await runCheck(root, type)).findings };
 }
 async function filmsUnder(root) {
   if (await detectType(root) === "motion") return [root];
-  if (existsSync13(join25(root, "db"))) return [];
+  if (existsSync13(join26(root, "db"))) return [];
   let entries;
   try {
     entries = (await readdir9(root, { withFileTypes: true })).filter((entry2) => entry2.isDirectory() && !entry2.name.startsWith(".")).map((entry2) => entry2.name);
@@ -67836,7 +67992,7 @@ async function filmsUnder(root) {
   }
   const films = [];
   for (const name of entries.sort((a, b) => a.localeCompare(b, "en", { numeric: true }))) {
-    const dir = join25(root, name);
+    const dir = join26(root, name);
     if (await detectType(dir) === "motion") films.push(dir);
   }
   return films;
@@ -74427,13 +74583,13 @@ var init_media2 = __esm({
 });
 
 // packages/server-sdk/src/frame/media-provenance.ts
-import { mkdirSync as mkdirSync7, readFileSync as readFileSync18, renameSync as renameSync8, writeFileSync as writeFileSync8 } from "node:fs";
+import { mkdirSync as mkdirSync7, readFileSync as readFileSync19, renameSync as renameSync8, writeFileSync as writeFileSync8 } from "node:fs";
 import { randomBytes as randomBytes15 } from "node:crypto";
-import { dirname as dirname11, join as join26 } from "node:path";
+import { dirname as dirname11, join as join27 } from "node:path";
 function readMediaProvenance(root) {
   let raw = null;
   try {
-    raw = JSON.parse(readFileSync18(mediaProvenancePath(root), "utf8"));
+    raw = JSON.parse(readFileSync19(mediaProvenancePath(root), "utf8"));
   } catch {
   }
   const files = {};
@@ -74486,7 +74642,7 @@ var init_media_provenance = __esm({
     "use strict";
     init_src();
     isRecord20 = (value3) => !!value3 && typeof value3 === "object" && !Array.isArray(value3);
-    mediaProvenancePath = (root) => join26(root, ...MEDIA_PROVENANCE_FILE.split("/"));
+    mediaProvenancePath = (root) => join27(root, ...MEDIA_PROVENANCE_FILE.split("/"));
   }
 });
 
@@ -74546,7 +74702,7 @@ import { watch as watch2 } from "node:fs";
 import { mkdir as mkdir6, mkdtemp, readFile as readFile11, readdir as readdir10, realpath, rm as rm8, stat as stat7, writeFile as writeFile5 } from "node:fs/promises";
 import { createServer as createServer2 } from "node:http";
 import { homedir as homedir3, tmpdir as tmpdir2 } from "node:os";
-import { basename as basename7, dirname as dirname12, isAbsolute as isAbsolute5, join as join27, normalize, relative as relative3, resolve as resolve12, sep as sep6 } from "node:path";
+import { basename as basename7, dirname as dirname12, isAbsolute as isAbsolute5, join as join28, normalize, relative as relative3, resolve as resolve12, sep as sep6 } from "node:path";
 function uploadLimitOf(type, hosted) {
   if (hosted) return MAX_UPLOAD;
   return type === "design" ? LOCAL_DESIGN_MAX_UPLOAD : type === "whiteboard" || type === "slides" ? LOCAL_WHITEBOARD_MAX_UPLOAD : MAX_UPLOAD;
@@ -74605,7 +74761,7 @@ function folderId(root) {
 }
 async function readArtifactMeta(root, files) {
   try {
-    const path22 = join27(root, ".artifact.json");
+    const path22 = join28(root, ".artifact.json");
     const meta = JSON.parse(await readFile11(files?.resolve(path22) ?? path22, "utf8"));
     return {
       id: typeof meta.id === "string" ? meta.id : void 0,
@@ -74618,7 +74774,7 @@ async function readArtifactMeta(root, files) {
 }
 async function indexTitle(root, type, files) {
   try {
-    const path22 = join27(root, contentDirOf(type), TYPES[type].marker);
+    const path22 = join28(root, contentDirOf(type), TYPES[type].marker);
     const index = JSON.parse(await readFile11(files?.resolve(path22) ?? path22, "utf8"));
     const title = type === "docs" ? index.name : index.title;
     return typeof title === "string" && title.trim() ? title.trim() : void 0;
@@ -74631,7 +74787,7 @@ async function detectType(root, files) {
   if (isTypeName(meta.type)) return meta.type;
   for (const type of Object.values(TYPES)) {
     try {
-      const path22 = join27(root, contentDirOf(type.name), type.marker);
+      const path22 = join28(root, contentDirOf(type.name), type.marker);
       await stat7(files?.resolve(path22) ?? path22);
       return type.name;
     } catch {
@@ -74640,7 +74796,7 @@ async function detectType(root, files) {
   for (const type of Object.values(TYPES)) {
     if (type.store !== "db" || !type.marker.includes("/")) continue;
     try {
-      const path22 = join27(root, contentDirOf(type.name), dirname12(type.marker));
+      const path22 = join28(root, contentDirOf(type.name), dirname12(type.marker));
       if ((await stat7(files?.resolve(path22) ?? path22)).isDirectory()) return type.name;
     } catch {
     }
@@ -74653,6 +74809,7 @@ function createTypeServer(options) {
   const log = options.log ?? (() => void 0);
   const hosting = options.hosting ?? null;
   const eventsMode = hosting?.watch === "events";
+  const systemSettleMs = options.systemSettleMs ?? SYSTEM_SETTLE_MS;
   const idleCloseMs = Math.max(0, hosting?.idleCloseMs ?? 0);
   const commentLock = eventsMode ? "process" : "file";
   const requestUrl = (req) => new URL(req.url ?? "/", baseUrl || "http://localhost/");
@@ -74677,12 +74834,31 @@ function createTypeServer(options) {
         const found = await api.systemSource(id, record5.artifact).catch(() => null);
         if (found?.found) {
           if (who2.role === "owner") opens?.set(record5.namespace, found.view_url);
-          return { label: found.root, url: found.url, files: folderFiles(join27(found.root, "project")) };
+          return { label: found.root, url: found.url, files: folderFiles(join28(found.root, "project")) };
         }
       }
       return recordArtifactId(record5.artifact) ? null : byFolder(record5);
     };
   };
+  const mayAutoSync = !hosting || !!hosting.personOf && !!hosting.systemSourceFor;
+  const publishedElsewhere = async (artifact, record5) => {
+    const api = hosting || !record5 ? null : systemSourceApiOf(daemon);
+    const known = api ? await api.systemSource(artifact.id, record5.artifact).catch(() => null) : null;
+    return known?.found === true && known.published === true;
+  };
+  const autoSyncSource = async (artifact, record5, by) => {
+    if (hosting) {
+      const found2 = await hosting.systemSourceFor?.(artifact.id, by, record5.artifact) ?? null;
+      return found2 ? { found: { label: found2.url, url: found2.url, files: found2.files } } : { pause: "access" };
+    }
+    const api = systemSourceApiOf(daemon);
+    const known = api ? await api.systemSource(artifact.id, record5.artifact) : null;
+    if (known?.found && known.published) return { pause: "site" };
+    if (known?.found) return { found: { label: known.root, url: known.url, files: folderFiles(join28(known.root, "project")) } };
+    const found = recordArtifactId(record5.artifact) ? null : await folderSource(artifact.root)(record5);
+    return found && !("reason" in found) ? { found } : { pause: "access" };
+  };
+  const autoSyncStillAllowed = (artifact, record5, by) => async () => !("pause" in await autoSyncSource(artifact, record5, by));
   const agentFor = (id, who2, status) => {
     const { session, ...rest } = status;
     if (who2.role !== "owner" && rest.shows?.filters) {
@@ -74715,7 +74891,7 @@ function createTypeServer(options) {
   const connectors = () => options.connectors ?? viaDaemon ?? ownHost();
   let ownShares = null;
   const connectorShares = () => ownShares ??= new ConnectorShares({
-    file: join27(dirname12(connectors().file), "connector-shares.json"),
+    file: join28(dirname12(connectors().file), "connector-shares.json"),
     call: async (server2, tool, callArgs, timeoutMs) => ({ ...await connectors().callTool(server2, tool, callArgs, { timeoutMs }) }),
     log
   });
@@ -74863,7 +75039,7 @@ function createTypeServer(options) {
     },
     log
   });
-  const attachClient = async (artifact, id, client) => {
+  const attachClient = async (artifact, id, client, resumed = false) => {
     if (!isOpen(artifact)) {
       client.end();
       return () => void 0;
@@ -74908,6 +75084,8 @@ function createTypeServer(options) {
       client.send("agent", agentFor(artifact.id, client.viewer, await refreshStatus(artifact)));
       client.send("peers", peerList(artifact));
       if (artifact.doc) client.send("doc", { kind: "stream" });
+      followSystems(artifact);
+      if (artifact.follows?.size && !resumed) void syncAutomatically(artifact);
     }
     if (!closed && artifact.sheet) closeSheet = artifact.sheet.open(sheetViewer(client.viewer), (frame) => client.send("sheet", frame));
     return detach;
@@ -74953,6 +75131,62 @@ function createTypeServer(options) {
       refreshStatus(artifact).catch(() => void 0);
     }, Math.max(0, at2 - now2) + 50);
   };
+  const tellSync = async (artifact, by, author, sync) => {
+    const index = `${PROJECT_DIR}/${SYSTEM_RECORD_INDEX[artifact.type]}`;
+    if (artifact.history?.history.empty) await artifact.history.catchUp();
+    const recorded = (await artifact.store.hashOf(index))?.sha256;
+    const results = await sync();
+    if (!results) return null;
+    const changes = {};
+    for (const path22 of [index, ...results.flatMap((r) => r.copied.map((rel) => `${PROJECT_DIR}/ds/${r.namespace}/${rel}`))]) {
+      const entry2 = await artifact.store.hashOf(path22);
+      if (!entry2 || path22 === index && entry2.sha256 === recorded) continue;
+      artifact.listing[path22] = { sha256: entry2.sha256, size: entry2.size };
+      changes[path22] = entry2.sha256;
+    }
+    const paths = Object.keys(changes);
+    if (paths.length) {
+      await artifact.history?.recordFiles(paths, by);
+      emit(artifact, "files", { changes, author: author === "owner" ? "owner" : `guest:${author}` });
+      void reportTouch(daemon, artifact.id, author, paths);
+    }
+    return results;
+  };
+  const autoSyncAuthor = (setting) => ({ kind: "person", id: "automatic-sync", name: setting.name && setting.name !== "You" ? `Automatic sync \xB7 ${setting.name}` : "Automatic sync" });
+  const syncAutomatically = (artifact, settling = false) => artifact.run(async () => {
+    for (const { record: record5, setting } of autoSynced(artifact.root, artifact.type)) {
+      if (!isOpen(artifact) || artifact.readOnly || artifact.clients.size === 0) return;
+      const { namespace } = record5;
+      try {
+        const source2 = await autoSyncSource(artifact, record5, setting.by);
+        if ("pause" in source2) continue;
+        const settled = (due) => {
+          const same2 = !settling || artifact.due.get(namespace) === due;
+          if (same2) artifact.due.delete(namespace);
+          else artifact.due.set(namespace, due);
+          return same2;
+        };
+        await tellSync(artifact, autoSyncAuthor(setting), hosting ? setting.name || "Automatic sync" : "owner", () => runAutoSync(artifact.root, artifact.type, record5, setting, source2.found, autoSyncStillAllowed(artifact, record5, setting.by), settled));
+      } catch (error) {
+        log(`${artifact.id}: automatic sync of ds/${namespace}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  });
+  const stopFollowing = (artifact) => {
+    if (artifact.followTimer) clearTimeout(artifact.followTimer);
+    artifact.followTimer = null;
+    artifact.due.clear();
+  };
+  const followSystems = (artifact) => {
+    const systems = mayAutoSync && !artifact.frozen && !artifact.readOnly ? autoSynced(artifact.root, artifact.type).map(({ setting }) => setting.source) : [];
+    const before = artifact.follows ?? /* @__PURE__ */ new Set();
+    const changed = systems.length !== before.size || systems.some((id) => !before.has(id));
+    artifact.follows = new Set(systems);
+    if (changed) hosting?.followSystems?.(artifact.id, systems);
+    if (hosting) return;
+    if (systems.length === 0) return stopFollowing(artifact);
+    artifact.followTimer ??= setInterval(() => void syncAutomatically(artifact, true), systemSettleMs);
+  };
   const rescan = (artifact) => artifact.run(async () => {
     const next = await artifact.store.list();
     const changes = {};
@@ -74990,7 +75224,7 @@ function createTypeServer(options) {
       return;
     }
     artifact.listing = await artifact.store.list();
-    const project = join27(artifact.root, PROJECT_DIR);
+    const project = join28(artifact.root, PROJECT_DIR);
     await mkdir6(project, { recursive: true });
     if (artifact.watcher || artifact.statusTimer || artifact.watching || artifact.clients.size === 0) return;
     const pollOnly = !eventsMode && process.platform === "darwin" && Object.keys(artifact.listing).length <= 128;
@@ -75027,6 +75261,7 @@ function createTypeServer(options) {
   };
   const stopWatching = (artifact) => {
     artifact.watching = false;
+    stopFollowing(artifact);
     artifact.doc?.stopNoticing();
     artifact.watcher?.close();
     artifact.watcher = null;
@@ -75072,8 +75307,8 @@ function createTypeServer(options) {
         throw new HttpError(400, "invalid", "shell must be an origin.");
       }
     }
-    const dir = join27(root, contentDirOf(type));
-    const marker2 = join27(dir, TYPES[type].marker);
+    const dir = join28(root, contentDirOf(type));
+    const marker2 = join28(dir, TYPES[type].marker);
     try {
       await stat7(files?.resolve(marker2) ?? marker2);
     } catch (error) {
@@ -75087,7 +75322,7 @@ function createTypeServer(options) {
       }
       const title2 = request.title?.trim() || meta.title || basename7(root);
       for (const [path22, content] of Object.entries(TYPES[type].scaffold(title2, dir))) {
-        const target = join27(dir, path22);
+        const target = join28(dir, path22);
         await writeAtomic(files?.resolve(target, false) ?? target, content);
       }
     }
@@ -75244,7 +75479,7 @@ function createTypeServer(options) {
       pending3 = (async () => {
         keptVersion(root, type, at2);
         await mkdir6(tmpdir2(), { recursive: true });
-        const dir = await realpath(await mkdtemp(join27(tmpdir2(), "open-artifacts-version-")));
+        const dir = await realpath(await mkdtemp(join28(tmpdir2(), "open-artifacts-version-")));
         try {
           await writeVersionCopy(root, type, at2, dir);
         } catch (error) {
@@ -75328,7 +75563,7 @@ function createTypeServer(options) {
     send(res, 200, bytes, mimeOf(file), headers);
   };
   const inside2 = (dir, rel) => {
-    const target = normalize(join27(dir, rel));
+    const target = normalize(join28(dir, rel));
     if (target !== dir && !target.startsWith(dir.endsWith(sep6) ? dir : dir + sep6)) throw new HttpError(404, "not_found", "Not found.");
     return target;
   };
@@ -75497,18 +75732,64 @@ function createTypeServer(options) {
         if (!index) throw new HttpError(404, "not_found", "Only designs and decks install design systems.");
         if (method !== "POST") throw new HttpError(405, "invalid", "POST required.");
         const { namespace, action } = await readJson(req, 1024);
-        if (typeof namespace !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(namespace) || action !== "sync" && action !== "status") throw new HttpError(400, "invalid", "Invalid system copy request.");
-        if (action === "sync" && who2.role !== "owner" && who2.role !== "editor") throw new HttpError(403, "not_writer", `A ${who2.role} cannot sync an installed system.`);
+        if (typeof namespace !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(namespace) || !["status", "sync", "auto-on", "auto-off"].includes(action)) throw new HttpError(400, "invalid", "Invalid system copy request.");
+        const edits = who2.role === "owner" || who2.role === "editor";
+        if (action !== "status" && !edits) throw new HttpError(403, "not_writer", `A ${who2.role} cannot sync an installed system.`);
+        const { root } = artifact;
         const opens = /* @__PURE__ */ new Map();
-        const resolveSource = systemSources(artifact.id, artifact.root, who2, opens);
+        const resolveSource = systemSources(artifact.id, root, who2, opens);
         if (!resolveSource) throw unsupported("Comparing an installed design system");
-        const sync = () => syncSystems(artifact.root, artifact.type, { namespace, check: action === "status", resolve: resolveSource });
-        const [diff] = action === "sync" ? await artifact.run(sync) : await sync();
-        const changed = (diff?.changed.length ?? 0) - (diff?.copied.length ?? 0);
+        const recordOf = () => readRecords(join28(root, PROJECT_DIR), index).find((r) => r.namespace === namespace);
+        const settingOf = () => mayAutoSync ? autoSynced(root, artifact.type).find(({ record: record5 }) => record5.namespace === namespace) : void 0;
+        const by = personOf(who2);
+        const author2 = who2.role === "owner" ? "owner" : who2.name;
+        if (action === "sync") {
+          await artifact.run(async () => {
+            const automatic2 = settingOf();
+            let found;
+            const results = await tellSync(
+              artifact,
+              by,
+              author2,
+              () => syncSystems(root, artifact.type, {
+                namespace,
+                resolve: async (record5) => {
+                  const source2 = await resolveSource(record5);
+                  if (source2 && !("reason" in source2)) found = source2;
+                  return source2;
+                }
+              })
+            );
+            if (automatic2 && found && results) await keepAutoSync(root, artifact.type, namespace, automatic2.setting, found, results);
+          });
+        } else if (action === "auto-on") {
+          if (!mayAutoSync) throw unsupported("Syncing an installed design system automatically");
+          await artifact.run(async () => {
+            const record5 = recordOf();
+            const found = record5 ? await resolveSource(record5) : null;
+            const person = hosting ? hosting.personOf?.(who2) ?? null : { kind: "owner", id: "owner" };
+            if (!record5 || !found || "reason" in found || !opens.has(namespace) || !person) throw new HttpError(403, "not_granted", "Only someone who can open the design system can have this copy synced automatically.");
+            const source2 = await autoSyncSource(artifact, record5, person);
+            if ("pause" in source2) throw new HttpError(409, "not_granted", source2.pause === "site" ? "This is published to a site: turn on automatic sync there." : "You cannot have this copy synced automatically.");
+            await tellSync(artifact, autoSyncAuthor(who2), author2, () => turnOnAutoSync(root, artifact.type, record5, person, who2.name, source2.found, autoSyncStillAllowed(artifact, record5, person)));
+          });
+          followSystems(artifact);
+        } else if (action === "auto-off") {
+          await artifact.run(() => writeAutoSync(root, namespace, null));
+          followSystems(artifact);
+        }
+        const [diff] = await syncSystems(root, artifact.type, { namespace, check: true, resolve: resolveSource });
+        const changed = diff?.changed.length ?? 0;
         const removed = diff?.removed.length ?? 0;
         const state = !diff || diff.skipped ? "unavailable" : diff.missing ? "missing" : changed || removed ? "behind" : "current";
-        const open6 = opens.get(namespace);
-        return sendJson(res, 200, { state, changed, removed, ...open6 && state !== "unavailable" ? { open: open6 } : {} });
+        const open6 = state === "unavailable" ? void 0 : opens.get(namespace);
+        const automatic = settingOf();
+        const body = { state, changed, removed, ...open6 ? { open: open6 } : {} };
+        if (automatic) {
+          const pause = edits && open6 ? await autoSyncSource(artifact, automatic.record, automatic.setting.by).then((source2) => autoSyncPause(root, automatic.record, automatic.setting, source2)).catch(() => void 0) : void 0;
+          body.auto = { on: true, may: edits, ...edits && open6 ? { by: automatic.setting.name } : {}, ...pause ? { pause } : {} };
+        } else if (mayAutoSync && edits && open6 && state !== "missing" && !await publishedElsewhere(artifact, recordOf())) body.auto = { on: false, may: true };
+        return sendJson(res, 200, body);
       }
       case API.artifactInfo: {
         const api = artifactInfoOf(daemon);
@@ -75745,7 +76026,7 @@ data: ${JSON.stringify(payload)}
       }
       case API.downloads: {
         if (method !== "POST") throw new HttpError(405, "invalid", "POST only.");
-        const dir = options.downloadsDir ?? join27(homedir3(), "Downloads");
+        const dir = options.downloadsDir ?? join28(homedir3(), "Downloads");
         const savedTo = await saveDownload(req, dir, downloadName(url.searchParams.get("name")), options.maxDownloadBytes);
         return sendJson(res, 200, { savedTo });
       }
@@ -75946,11 +76227,11 @@ data: ${JSON.stringify(payload)}
     const files = new WorkspaceDirectory(root);
     const dir = files.resolve("_agent/snapshots");
     await mkdir6(dir, { recursive: true });
-    const image2 = files.resolve(join27(dir, `snapshot-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}.png`), false);
+    const image2 = files.resolve(join28(dir, `snapshot-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}.png`), false);
     await writeFile5(image2, png, { flag: "wx" });
     const old = (await readdir10(dir)).filter((name) => /^snapshot-.*\.png$/.test(name)).sort();
-    for (const name of old.slice(0, Math.max(0, old.length - SNAPSHOTS_KEPT))) await rm8(files.resolve(join27(dir, name), false), { force: true });
-    return { image: join27(root, relative3(files.root, image2)), width: width2, height: height2, bytes: png.length, ...at2 !== void 0 ? { version: at2 } : {}, note: at2 !== void 0 ? snapshotAtNote(at2) : SNAPSHOT_NOTE };
+    for (const name of old.slice(0, Math.max(0, old.length - SNAPSHOTS_KEPT))) await rm8(files.resolve(join28(dir, name), false), { force: true });
+    return { image: join28(root, relative3(files.root, image2)), width: width2, height: height2, bytes: png.length, ...at2 !== void 0 ? { version: at2 } : {}, note: at2 !== void 0 ? snapshotAtNote(at2) : SNAPSHOT_NOTE };
   };
   const callTargetOf = async (body) => {
     const opened = typeof body.id === "string" ? byId.get(body.id) : void 0;
@@ -76633,7 +76914,7 @@ Content-Length: 0\r
     if (!who2 || !mayHoldClient(artifact, client, who2)) return 403;
     return { artifact, who: who2, client };
   }
-  async function connect3(req, socket) {
+  async function connect3(req, socket, how = {}) {
     const admission = await admitSocket(req);
     if (typeof admission === "number") return admission;
     const { artifact, who: who2, client } = admission;
@@ -76641,7 +76922,7 @@ Content-Length: 0\r
       viewer: who2,
       send: (name, payload) => socket.sendText(JSON.stringify({ event: name, data: payload })),
       end: () => socket.close(1e3, "")
-    });
+    }, how.resumed);
     socket.onClose(() => void detach.then((done2) => done2(), () => void 0));
     detach.catch((error) => {
       log(`events ${artifact.id}: ${error instanceof Error ? error.message : String(error)}`);
@@ -76706,6 +76987,19 @@ Content-Length: 0\r
         if (artifact.clients.size > 0) void refreshStatus(artifact).catch(() => void 0);
       }
     },
+    systemChanged(id) {
+      if (!hosting) return;
+      for (const artifact of byId.values()) {
+        if (artifact.clients.size === 0) continue;
+        if (!artifact.follows) followSystems(artifact);
+        if (!artifact.follows?.has(id)) continue;
+        if (artifact.followTimer) clearTimeout(artifact.followTimer);
+        artifact.followTimer = setTimeout(() => {
+          artifact.followTimer = null;
+          void syncAutomatically(artifact);
+        }, systemSettleMs);
+      }
+    },
     async stop() {
       if (idleTimer) clearInterval(idleTimer);
       for (const id of [...byId.keys()]) close(id);
@@ -76719,7 +77013,7 @@ Content-Length: 0\r
     }
   };
 }
-var SERVER_VERSION, BUSY_MS, MAX_UPLOAD, LOCAL_DESIGN_MAX_UPLOAD, LOCAL_WHITEBOARD_MAX_UPLOAD, megabytes, MAX_MCP_ARGS, MCP_STATUS, DATA_REFRESH_CALL_MS, SERVER_ACTIONS, MOTION_ACTIONS, SNAPSHOTS_KEPT, STATUS_TEXT, SNAPSHOT_NOTE, SNAPSHOT_COPY_MS, snapshotAtNote, CONTEXT_NOTE, NO_CONTEXT_NOTE, FRAME_SHARE_PATH, OWN_SHELL_TYPES, editorAssetsPath, withStableAssets, assetHeaders, LOOPBACK_ORIGIN, OpenArtifacts;
+var SERVER_VERSION, BUSY_MS, MAX_UPLOAD, LOCAL_DESIGN_MAX_UPLOAD, LOCAL_WHITEBOARD_MAX_UPLOAD, megabytes, MAX_MCP_ARGS, MCP_STATUS, DATA_REFRESH_CALL_MS, SERVER_ACTIONS, MOTION_ACTIONS, SYSTEM_SETTLE_MS, SNAPSHOTS_KEPT, STATUS_TEXT, SNAPSHOT_NOTE, SNAPSHOT_COPY_MS, snapshotAtNote, CONTEXT_NOTE, NO_CONTEXT_NOTE, FRAME_SHARE_PATH, OWN_SHELL_TYPES, editorAssetsPath, withStableAssets, assetHeaders, LOOPBACK_ORIGIN, OpenArtifacts;
 var init_server = __esm({
   "packages/type-server/src/server.ts"() {
     "use strict";
@@ -76731,6 +77025,7 @@ var init_server = __esm({
     init_motion_pictures();
     init_motion_previews();
     init_ds_sync();
+    init_auto_sync();
     init_workspace_files();
     init_capabilities2();
     init_http_api();
@@ -76847,6 +77142,7 @@ var init_server = __esm({
         schema: { type: "object", properties: { dry_run: { type: "boolean", description: "true: say what it would do, and write nothing." } } }
       }
     ];
+    SYSTEM_SETTLE_MS = 1e4;
     SNAPSHOTS_KEPT = 20;
     STATUS_TEXT = { 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 500: "Internal Server Error" };
     SNAPSHOT_NOTE = "image is a PNG of the page as headless Chrome draws it now. Look at it with your own image or file tools.";
@@ -76912,6 +77208,12 @@ var init_server = __esm({
        * `releaseView` in the daemon's `release-guard.ts`): every page is served as a share-link viewer's, so it cannot write.
        */
       readOnly = false;
+      /** The systems synced automatically while a page is open (artifact ids, or an older record's folder), as last read; null: not read yet. */
+      follows = null;
+      /** Automatic sync: on a host, the wait for a system to stop changing; on this computer, the look at the systems every so often. */
+      followTimer = null;
+      /** What was due at the last look, by namespace: the same again is a system that stopped changing. */
+      due = /* @__PURE__ */ new Map();
       /** Hosted idle close: when it closes, unless a page or a request comes first. */
       idleTimer = null;
       /**
@@ -76969,7 +77271,7 @@ import { randomBytes as randomBytes17 } from "node:crypto";
 import { existsSync as existsSync18, openSync as openSync3 } from "node:fs";
 import { mkdir as mkdir8, readdir as readdir11, readFile as readFile14, rm as rm9, writeFile as writeFile7 } from "node:fs/promises";
 import { homedir as homedir5 } from "node:os";
-import { basename as basename9, delimiter, dirname as dirname14, join as join31, relative as relative4, resolve as resolve20 } from "node:path";
+import { basename as basename9, delimiter, dirname as dirname14, join as join32, relative as relative4, resolve as resolve20 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // packages/type-server/src/db-cli.ts
@@ -76977,7 +77279,7 @@ init_db();
 init_agent();
 init_server();
 init_types2();
-import { existsSync as existsSync14, readFileSync as readFileSync19 } from "node:fs";
+import { existsSync as existsSync14, readFileSync as readFileSync20 } from "node:fs";
 import { isAbsolute as isAbsolute6, resolve as resolve13 } from "node:path";
 function fail3(message) {
   console.error(message);
@@ -77029,7 +77331,7 @@ async function cmdReadDb(positional, options = {}) {
   }
 }
 function readWrites(source2) {
-  const text = source2 === "-" ? readFileSync19(0, "utf8") : /^\s*[[{]/.test(source2) ? source2 : existsSync14(source2) ? readFileSync19(source2, "utf8") : null;
+  const text = source2 === "-" ? readFileSync20(0, "utf8") : /^\s*[[{]/.test(source2) ? source2 : existsSync14(source2) ? readFileSync20(source2, "utf8") : null;
   if (text === null) throw new Error(`${source2}: no such file (pass inline JSON, a file, or - for stdin).`);
   const value3 = JSON.parse(text);
   if (Array.isArray(value3)) return value3;
@@ -77052,7 +77354,7 @@ function resolveFileRefs(value3, where) {
     if (typeof value3.$file !== "string" || !value3.$file) throw new Refusal3("INVALID_FILE_REF", `${where}: {"$file": \u2026} names a file path.`);
     const file = resolve13(value3.$file);
     try {
-      return readFileSync19(file, "utf8");
+      return readFileSync20(file, "utf8");
     } catch {
       throw new Refusal3("FILE_NOT_FOUND", `${where}: {"$file": ${JSON.stringify(value3.$file)}}: cannot read ${file}. Nothing was written.`);
     }
@@ -77295,7 +77597,7 @@ ${result.changed.map((p) => `  ${p}`).join("\n")}`);
 // packages/type-server/src/comments-cli.ts
 init_src();
 init_comments();
-import { readFileSync as readFileSync20 } from "node:fs";
+import { readFileSync as readFileSync21 } from "node:fs";
 import { resolve as resolve15 } from "node:path";
 
 // packages/type-server/src/docs/comment-target.ts
@@ -77539,7 +77841,7 @@ async function cmdCommentReply(positional, flags) {
   const id = positional[1];
   if (!id) return fail5(`Pass the thread id: ${hint("comment-reply", positional[0], "<thread>", "<text>")}`);
   const given = positional.slice(2).join(" ");
-  const text = (given === "" || given === "-" ? process.stdin.isTTY ? "" : readFileSync20(0, "utf8") : given).replace(/\r\n?/g, "\n").trim();
+  const text = (given === "" || given === "-" ? process.stdin.isTTY ? "" : readFileSync21(0, "utf8") : given).replace(/\r\n?/g, "\n").trim();
   if (!text) return fail5("The reply is empty: pass it as an argument, or as - with the text on stdin.");
   if (text.length > TEXT_MAX) return fail5(`A reply is at most ${TEXT_MAX} characters.`);
   try {
@@ -77565,7 +77867,7 @@ async function cmdCommentResolve(positional, flags) {
 }
 var DOC_THREADS_MAX = 1e3;
 function textOf4(given) {
-  return (given === "" || given === "-" ? process.stdin.isTTY ? "" : readFileSync20(0, "utf8") : given).replace(/\r\n?/g, "\n").trim();
+  return (given === "" || given === "-" ? process.stdin.isTTY ? "" : readFileSync21(0, "utf8") : given).replace(/\r\n?/g, "\n").trim();
 }
 var flagText = (flags, name) => {
   const value3 = flags.get(name);
@@ -77685,7 +77987,7 @@ init_project_check();
 init_src3();
 import { existsSync as existsSync16 } from "node:fs";
 import { readFile as readFile12 } from "node:fs/promises";
-import { dirname as dirname13, join as join29, resolve as resolve18 } from "node:path";
+import { dirname as dirname13, join as join30, resolve as resolve18 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // packages/motion-stage/src/stills.ts
@@ -77693,9 +77995,9 @@ init_child();
 init_chrome();
 init_src3();
 import { spawn as spawn4 } from "node:child_process";
-import { existsSync as existsSync15, lstatSync as lstatSync6, mkdirSync as mkdirSync8, mkdtempSync as mkdtempSync2, readFileSync as readFileSync21, readdirSync as readdirSync9, writeFileSync as writeFileSync9 } from "node:fs";
+import { existsSync as existsSync15, lstatSync as lstatSync6, mkdirSync as mkdirSync8, mkdtempSync as mkdtempSync2, readFileSync as readFileSync22, readdirSync as readdirSync9, writeFileSync as writeFileSync9 } from "node:fs";
 import { homedir as homedir4, tmpdir as tmpdir3 } from "node:os";
-import { join as join28, resolve as resolve17 } from "node:path";
+import { join as join29, resolve as resolve17 } from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 
 // packages/motion-stage/src/tools/flash-spans.ts
@@ -77722,24 +78024,24 @@ function parseStillScale(text) {
 var stillFileName = (t) => "t_" + t.toFixed(3) + ".png";
 var plainFile2 = (path22) => lstatSync6(path22, { throwIfNoEntry: false })?.isFile() === true;
 function readStillsFilm(root, warn = () => void 0) {
-  const db = join28(root, "db");
-  if (!plainFile2(join28(db, "film", "meta.json"))) throw new StillsError(root + " is not a motion artifact: it has no db/film/meta.json.");
+  const db = join29(root, "db");
+  if (!plainFile2(join29(db, "film", "meta.json"))) throw new StillsError(root + " is not a motion artifact: it has no db/film/meta.json.");
   const documents = {};
   for (const collection of [...FILM_COLLECTIONS, ...VERSION_COLLECTIONS]) {
-    const folder2 = join28(db, collection);
+    const folder2 = join29(db, collection);
     if (!existsSync15(folder2)) continue;
     for (const name of readdirSync9(folder2)) {
       if (!name.endsWith(".json")) continue;
-      const path22 = join28(folder2, name);
+      const path22 = join29(folder2, name);
       if (!plainFile2(path22)) {
         warn("skipped " + path22 + ": not a plain file");
         continue;
       }
-      documents[collection + "/" + name.slice(0, -".json".length)] = readFileSync21(path22, "utf8");
+      documents[collection + "/" + name.slice(0, -".json".length)] = readFileSync22(path22, "utf8");
     }
   }
   const blobs2 = {};
-  const uploads = join28(root, "_blobs");
+  const uploads = join29(root, "_blobs");
   const stored = existsSync15(uploads) ? readdirSync9(uploads) : [];
   for (const [path22, text] of Object.entries(documents)) {
     if (!path22.startsWith("assets/")) continue;
@@ -77757,7 +78059,7 @@ function readStillsFilm(root, warn = () => void 0) {
     const id = /^\/?_blob\/([0-9a-f]{32})$/.exec(ref2)?.[1];
     if (id === void 0 || id in blobs2) continue;
     const file = stored.find((name) => name === id || name.startsWith(id + "."));
-    if (file !== void 0 && plainFile2(join28(uploads, file))) blobs2[id] = readFileSync21(join28(uploads, file)).toString("base64");
+    if (file !== void 0 && plainFile2(join29(uploads, file))) blobs2[id] = readFileSync22(join29(uploads, file)).toString("base64");
   }
   return { documents, blobs: blobs2 };
 }
@@ -77808,17 +78110,17 @@ function findChromium(env = process.env) {
     if (existsSync15(env.CHROME_PATH)) return env.CHROME_PATH;
     throw new StillsError("CHROME_PATH does not exist: " + env.CHROME_PATH);
   }
-  const caches = [env.PLAYWRIGHT_BROWSERS_PATH, join28(homedir4(), "Library", "Caches", "ms-playwright"), join28(homedir4(), ".cache", "ms-playwright"), "/opt/pw-browsers"].filter(
+  const caches = [env.PLAYWRIGHT_BROWSERS_PATH, join29(homedir4(), "Library", "Caches", "ms-playwright"), join29(homedir4(), ".cache", "ms-playwright"), "/opt/pw-browsers"].filter(
     (path22) => path22 !== void 0 && path22 !== "" && existsSync15(path22)
   );
   const found = [];
   for (const cache of caches) {
     for (const build of safeList(cache).sort().reverse()) {
-      const home = join28(cache, build);
-      if (build.startsWith("chromium_headless_shell-")) for (const sub of safeList(home)) found.push(join28(home, sub, "chrome-headless-shell"));
+      const home = join29(cache, build);
+      if (build.startsWith("chromium_headless_shell-")) for (const sub of safeList(home)) found.push(join29(home, sub, "chrome-headless-shell"));
       else if (build.startsWith("chromium-")) {
-        found.push(join28(home, "chrome-linux", "chrome"), join28(home, "chrome-linux64", "chrome"));
-        for (const sub of safeList(home)) found.push(join28(home, sub, "Chromium.app", "Contents", "MacOS", "Chromium"));
+        found.push(join29(home, "chrome-linux", "chrome"), join29(home, "chrome-linux64", "chrome"));
+        for (const sub of safeList(home)) found.push(join29(home, sub, "Chromium.app", "Contents", "MacOS", "Chromium"));
       }
     }
   }
@@ -77957,10 +78259,10 @@ async function drawStills(request, toolsPage2, say = (line2) => console.log(line
   const view3 = { ...request.version !== void 0 ? { version: request.version } : {}, ...request.ratio !== void 0 ? { ratio: request.ratio } : {} };
   const files = { documents: stillsDocumentsFor(film.documents, view3), blobs: film.blobs, mode: request.mode };
   const binary = findChromium();
-  const work = mkdtempSync2(join28(tmpdir3(), "film-tools-"));
-  const out = request.out === null ? mkdtempSync2(join28(tmpdir3(), "film-stills-")) : resolve17(request.out);
+  const work = mkdtempSync2(join29(tmpdir3(), "film-tools-"));
+  const out = request.out === null ? mkdtempSync2(join29(tmpdir3(), "film-stills-")) : resolve17(request.out);
   mkdirSync8(out, { recursive: true });
-  const page2 = join28(work, "tools.html");
+  const page2 = join29(work, "tools.html");
   writeFileSync9(page2, toolsPage2);
   const json = request.json === true;
   const report = { problems: [], film: null, view: { version: request.version ?? null, ratio: request.ratio ?? null }, stills: [], score: null, levels: null, log: [] };
@@ -77971,7 +78273,7 @@ async function drawStills(request, toolsPage2, say = (line2) => console.log(line
   let url = null;
   let browser = null;
   try {
-    const launched = launch(binary, join28(work, "profile"));
+    const launched = launch(binary, join29(work, "profile"));
     child2 = launched.child;
     url = await launched.url;
     browser = await connect2(url);
@@ -77988,7 +78290,7 @@ async function drawStills(request, toolsPage2, say = (line2) => console.log(line
       try {
         const ask = { scale: request.scale, check: true, toDraw: request.times.slice(index + 1) };
         const png = await browser.evaluate("window.filmTools.frame(" + String(t) + ", " + JSON.stringify(ask) + ")");
-        const file = join28(out, stillFileName(t));
+        const file = join29(out, stillFileName(t));
         writeFileSync9(file, Buffer.from(png.slice(png.indexOf(",") + 1), "base64"));
         report.stills.push({ t, file });
         line2(file);
@@ -78068,7 +78370,7 @@ function stillsRequest(positional, flags) {
   };
 }
 async function toolsPage() {
-  const beside = join29(dirname13(fileURLToPath3(import.meta.url)), STILLS_TOOLS_PAGE);
+  const beside = join30(dirname13(fileURLToPath3(import.meta.url)), STILLS_TOOLS_PAGE);
   if (existsSync16(beside)) return readFile12(beside, "utf8");
   const build = "@openartifactsai/motion-stage/build";
   try {
@@ -78093,7 +78395,7 @@ async function cmdStills(positional, flags) {
 import { spawn as spawn5 } from "node:child_process";
 import { existsSync as existsSync17, statSync as statSync11 } from "node:fs";
 import { mkdir as mkdir7, readFile as readFile13, writeFile as writeFile6 } from "node:fs/promises";
-import { basename as basename8, join as join30, resolve as resolve19 } from "node:path";
+import { basename as basename8, join as join31, resolve as resolve19 } from "node:path";
 
 // packages/motion-core/src/measure/image.ts
 function rgbImage(w, h, fill2 = [255, 255, 255]) {
@@ -79620,7 +79922,7 @@ async function measure2(req) {
   const tl = timeline.finish();
   const written = [];
   const save = async (name, img) => {
-    await writeJpeg(join30(req.out, name), img);
+    await writeJpeg(join31(req.out, name), img);
     written.push(name);
   };
   for (const [i, page2] of sheets(cells, SHEET_W, 2400).entries()) await save(`sheet-${i + 1}.jpg`, page2);
@@ -79678,7 +79980,7 @@ async function measure2(req) {
       const cover = [covered[0] / density, covered[1] / density, covered[2] / density, covered[3] / density];
       look = { ...look, lines: look.lines.filter((l) => !overlaps(l.box, cover, 0)), boxes: look.boxes.filter((x) => !overlaps(x.box, cover, 0) || x.box[2] > cover[2] * 2) };
     }
-    const words3 = await readWords(join30(req.out, name), look.lines);
+    const words3 = await readWords(join31(req.out, name), look.lines);
     if (words3) {
       read = true;
       look = { ...look, lines: words3 };
@@ -79734,7 +80036,7 @@ async function measure2(req) {
   let report = writeReport(facts, tl, looks, scrolls);
   if (cut) report = `ONLY ${MOST_SECONDS} s were measured: run again with --from ${secs2(to)} into another folder for the rest.
 ` + report;
-  await writeFile6(join30(req.out, "report.txt"), report);
+  await writeFile6(join31(req.out, "report.txt"), report);
   const json = {
     recording: facts,
     build: { w: bw, h: bh },
@@ -79751,7 +80053,7 @@ async function measure2(req) {
     },
     scrolls: scrolls.map((s) => ({ ...s, box: toBuild(tl.scrolls[s.run]?.box ?? [0, 0, 0, 0]).map((v) => Math.round(v)) }))
   };
-  await writeFile6(join30(req.out, "recording.json"), JSON.stringify(json, null, 1) + "\n");
+  await writeFile6(join31(req.out, "recording.json"), JSON.stringify(json, null, 1) + "\n");
   const pics = written.filter((f) => f.endsWith(".jpg"));
   const count2 = (prefix) => pics.filter((f) => f.startsWith(prefix));
   const named = [`report.txt (${report.length} characters)`, "recording.json"];
@@ -79779,7 +80081,7 @@ async function compare2(positional, flags) {
   if (extra !== void 0) throw new MeasureError(`Unexpected argument: ${extra}`);
   const t = Number(second);
   if (!Number.isFinite(t)) throw new MeasureError(`The second is a number of seconds of the recording: ${COMPARE_USAGE}`);
-  const jsonPath = join30(resolve19(folder2), "recording.json");
+  const jsonPath = join31(resolve19(folder2), "recording.json");
   if (!existsSync17(jsonPath)) throw new MeasureError(`${jsonPath} is missing: run measure first.`);
   const data2 = record4(JSON.parse(await readFile13(jsonPath, "utf8")));
   const build = record4(data2.build);
@@ -79819,7 +80121,7 @@ async function compare2(positional, flags) {
   const page2 = resize(cut, bw, bh);
   const n2 = num3(shown.n);
   const sharp = cut.w >= bw * 1.8;
-  const screenFile = join30(resolve19(folder2), `screen-${String(n2).padStart(2, "0")}.jpg`);
+  const screenFile = join31(resolve19(folder2), `screen-${String(n2).padStart(2, "0")}.jpg`);
   const recorded = sharp || !existsSync17(screenFile) ? lookFromJson(shown.look) : describeScreen(await readPicture(screenFile, bw, bh));
   const seenNow = sharp ? describeScreen(page2, cut) : describeScreen(page2);
   const lines = compareLooks(recorded, seenNow, sharp);
@@ -79828,7 +80130,7 @@ async function compare2(positional, flags) {
   marked.px.set(page2.px);
   for (const b of recorded.boxes) outline(marked, b.box, [40, 120, 255], 1);
   for (const l of recorded.lines) outline(marked, l.box, [255, 60, 140], 1);
-  const pictureOut = join30(resolve19(folder2), `compare-${String(t).replace(/[^0-9.]/g, "")}.jpg`);
+  const pictureOut = join31(resolve19(folder2), `compare-${String(t).replace(/[^0-9.]/g, "")}.jpg`);
   await writeJpeg(pictureOut, marked);
   return [`Against ${shown.big === true ? "screen" : "part"} ${n2} (from ${secs2(num3(shown.since))} s), at ${bw} x ${bh}:`, ...lines, `${pictureOut}: the recording's lines (pink) and boxes (blue) over the still.`].join("\n");
 }
@@ -80050,11 +80352,11 @@ var flag = (args, name) => {
 var UsageError = class extends Error {
 };
 function stateDir() {
-  return process.env.OPEN_ARTIFACTS_TYPE_SERVER_HOME || join31(homedir5(), ".open-artifacts");
+  return process.env.OPEN_ARTIFACTS_TYPE_SERVER_HOME || join32(homedir5(), ".open-artifacts");
 }
 async function readRecord2() {
   try {
-    return JSON.parse(await readFile14(join31(stateDir(), "server.json"), "utf8"));
+    return JSON.parse(await readFile14(join32(stateDir(), "server.json"), "utf8"));
   } catch {
     return null;
   }
@@ -80083,7 +80385,7 @@ async function liveServer() {
 async function startServer(port) {
   const dir = stateDir();
   await mkdir8(dir, { recursive: true });
-  const logFile = openSync3(join31(dir, "server.log"), "a");
+  const logFile = openSync3(join32(dir, "server.log"), "a");
   const child2 = spawn6(process.execPath, [SELF, "serve", "--record", ...port ? ["--port", String(port)] : []], {
     detached: true,
     stdio: ["ignore", logFile, logFile],
@@ -80095,7 +80397,7 @@ async function startServer(port) {
     const record5 = await liveServer();
     if (record5 && record5.pid === child2.pid) return record5;
   }
-  throw new UsageError(`The server did not start; see ${join31(dir, "server.log")}.`);
+  throw new UsageError(`The server did not start; see ${join32(dir, "server.log")}.`);
 }
 function artifactRoot(args) {
   const dir = args.positional[1];
@@ -80166,7 +80468,7 @@ async function cmdGenerate(args) {
   let changed = 0;
   for (const [path22, content] of Object.entries(out)) {
     if (content === (files.get(path22) ?? null)) continue;
-    const file = join31(root, "project", ...path22.split("/"));
+    const file = join32(root, "project", ...path22.split("/"));
     if (content === null) await rm9(file, { force: true });
     else await writeAtomic(file, content);
     console.log(`${content === null ? "removed" : "wrote  "} project/${path22}`);
@@ -80233,13 +80535,13 @@ function installFolder(namespace) {
 }
 var SKIP_DIRS = /* @__PURE__ */ new Set(["node_modules", ".git", "dist", "build", "_blobs", "_agent", "history"]);
 async function findSystems(dir, depth, out) {
-  const index = join31(dir, "project", "design-system.json");
+  const index = join32(dir, "project", "design-system.json");
   if (existsSync18(index)) {
     try {
       const raw = JSON.parse(await readFile14(index, "utf8"));
       if (hasMarker(raw)) {
         const system = normalizeSystemIndex(raw);
-        const at2 = (path22) => existsSync18(join31(dir, "project", path22)) ? join31(dir, "project", path22) : null;
+        const at2 = (path22) => existsSync18(join32(dir, "project", path22)) ? join32(dir, "project", path22) : null;
         const shown = relative4(process.cwd(), dir);
         out.set(dir, {
           title: system.title,
@@ -80263,7 +80565,7 @@ async function findSystems(dir, depth, out) {
   }
   for (const entry2 of entries) {
     if (!entry2.isDirectory() || entry2.name.startsWith(".") || SKIP_DIRS.has(entry2.name)) continue;
-    await findSystems(join31(dir, entry2.name), depth - 1, out);
+    await findSystems(join32(dir, entry2.name), depth - 1, out);
   }
 }
 async function cmdList(args) {
@@ -80468,11 +80770,11 @@ async function cmdStop() {
   } catch {
     console.log("The recorded server was not running.");
   }
-  await rm9(join31(stateDir(), "server.json"), { force: true });
+  await rm9(join32(stateDir(), "server.json"), { force: true });
 }
 function defaultAssets() {
   const here = dirname14(SELF);
-  if (existsSync18(join31(here, "editors"))) return here;
+  if (existsSync18(join32(here, "editors"))) return here;
   return resolve20(here, "../../../dist/server");
 }
 async function cmdServe(args) {
@@ -80487,7 +80789,7 @@ async function cmdServe(args) {
     await server?.stop().catch(() => void 0);
     if (record5) {
       const current3 = await readRecord2();
-      if (current3?.pid === process.pid) await rm9(join31(stateDir(), "server.json"), { force: true });
+      if (current3?.pid === process.pid) await rm9(join32(stateDir(), "server.json"), { force: true });
     }
     process.exit(code);
   };
@@ -80510,7 +80812,7 @@ async function cmdServe(args) {
   if (record5) {
     await mkdir8(stateDir(), { recursive: true });
     const value3 = { pid: process.pid, url, secret, version: 1 };
-    await writeFile7(join31(stateDir(), "server.json"), `${JSON.stringify(value3, null, 2)}
+    await writeFile7(join32(stateDir(), "server.json"), `${JSON.stringify(value3, null, 2)}
 `, { mode: 384 });
   }
   const ready3 = { openArtifacts: "ready", url, localNames: true };
