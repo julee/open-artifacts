@@ -19,7 +19,7 @@ Subject: [PATCH] Local aliases: treat a declared tailnet name like localhost
 
 diff --git a/FORK-PATCH.md b/FORK-PATCH.md
 new file mode 100644
-index 00000000..e9afd8b2
+index 000000000..e9afd8b24
 --- /dev/null
 +++ b/FORK-PATCH.md
 @@ -0,0 +1,19 @@
@@ -43,29 +43,29 @@ index 00000000..e9afd8b2
 +    # ~/.dsh/profiles/web/package.json: "dsh-open-artifacts": "file:<path to that tgz>", then pnpm install there
 +    node ~/.dsh/profiles/web/node_modules/dsh-open-artifacts/vendor/open-artifacts.mjs daemon stop   # restarts on next use
 diff --git a/packages/daemon/src/daemon.ts b/packages/daemon/src/daemon.ts
-index 7da413cf..1126b0ca 100644
+index 8361011bb..77785823c 100644
 --- a/packages/daemon/src/daemon.ts
 +++ b/packages/daemon/src/daemon.ts
-@@ -160,7 +160,7 @@ import { HOME_HARNESS, Ownership, ownerGoneMs } from './ownership.ts';
- import { ensureDir, expandHome, files, homeResolution, inside, openArtifactsHome, readJson, realInside, writeJson } from './paths.ts';
+@@ -190,7 +190,7 @@ import { ensureDir, expandHome, files, homeResolution, inside, openArtifactsHome
  import { ACTION_CALL_MS, TypeServers } from './servers.ts';
  import { proxyRequest, proxyUpgrade, type ProxyTarget } from './local-proxy.ts';
--import { artifactHostOf, loopbackHostPort, retargetLocalName, typeHostOf } from '@openartifactsai/protocol/local-names';
-+import { artifactHostOf, localFrameSource, loopbackHostPort, retargetLocalName, typeHostOf } from '@openartifactsai/protocol/local-names';
+ import { OwnerAccess, type OwnerOptions } from './owner-access.ts';
+-import { artifactHostOf, localTypeOrigin, loopbackHostPort, retargetLocalName, typeHostOf } from '@openartifactsai/protocol/local-names';
++import { artifactHostOf, localFrameSource, localTypeOrigin, loopbackHostPort, retargetLocalName, typeHostOf } from '@openartifactsai/protocol/local-names';
  import { badModeVariable, nodeChildren } from './node-children.ts';
  import { readPreset, type CloudPreset } from './preset.ts';
  import { ReleaseGuard, releaseView, writeMarkerRelease } from './release-guard.ts';
-@@ -2061,7 +2061,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
-     // A restricted static type's page stays on a page origin of this daemon: frame-src holds every navigation of the
+@@ -2279,7 +2279,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
      // Shell's frame, the page's own too (CSP host sources cannot spell an id with '_': any page origin on this port).
      const port = this.portOf(req);
--    const policy = restrictedStatic(this.typeOf(record)) ? `frame-src http://*.frame.localhost${port ? `:${port}` : ''}` : null;
-+    const policy = restrictedStatic(this.typeOf(record)) ? `frame-src ${localFrameSource(port)}` : null;
+     const policy = restrictedStatic(this.typeOf(record))
+-      ? this.ownerRequests.has(req) ? `frame-src ${new URL(await this.ownerAccess.address(this.frameOrigin(id))).origin}` : `frame-src http://*.frame.localhost${port ? `:${port}` : ''}`
++      ? this.ownerRequests.has(req) ? `frame-src ${new URL(await this.ownerAccess.address(this.frameOrigin(id))).origin}` : `frame-src ${localFrameSource(port)}`
+       : null;
      sendHtml(res, (template ?? FALLBACK_SHELL).replace(BOOT_PLACEHOLDER, () => scriptJson(boot)), policy);
    }
- 
 diff --git a/packages/protocol/src/local-names.ts b/packages/protocol/src/local-names.ts
-index b82fb1bf..e6589ee6 100644
+index b82fb1bff..e6589ee65 100644
 --- a/packages/protocol/src/local-names.ts
 +++ b/packages/protocol/src/local-names.ts
 @@ -4,16 +4,80 @@
@@ -264,7 +264,7 @@ index b82fb1bf..e6589ee6 100644
  }
 diff --git a/packages/protocol/test/local-aliases.test.ts b/packages/protocol/test/local-aliases.test.ts
 new file mode 100644
-index 00000000..7cfcf9f6
+index 000000000..7cfcf9f6c
 --- /dev/null
 +++ b/packages/protocol/test/local-aliases.test.ts
 @@ -0,0 +1,56 @@
@@ -325,7 +325,7 @@ index 00000000..7cfcf9f6
 +  assert.equal(retargetLocalName('http://127.0.0.1:4800/a/x', at), 'http://127.0.0.1:4800/a/x');
 +});
 diff --git a/packages/runtime/src/legacy-storage.ts b/packages/runtime/src/legacy-storage.ts
-index 142106ee..75dc7af1 100644
+index 142106ee4..75dc7af12 100644
 --- a/packages/runtime/src/legacy-storage.ts
 +++ b/packages/runtime/src/legacy-storage.ts
 @@ -6,3 +6,20 @@
@@ -350,10 +350,10 @@ index 142106ee..75dc7af1 100644
 +  }
 +}
 diff --git a/packages/server-sdk/src/frame/client/shell.ts b/packages/server-sdk/src/frame/client/shell.ts
-index c2950a36..46782b50 100644
+index a863d4778..aa11a1fd0 100644
 --- a/packages/server-sdk/src/frame/client/shell.ts
 +++ b/packages/server-sdk/src/frame/client/shell.ts
-@@ -54,7 +54,14 @@ type Any = any;
+@@ -55,7 +55,14 @@ type Any = any;
    const askedOuter = params.get('open_artifacts_shell') || params.get(LEGACY_SHELL_PARAM) || '';
    // A loopback Shell is taken at once; any other only when the session names it (a site's app origin), so a page
    // that frames this one under a made-up parameter speaks to no one. Its messages until then wait in `outerEarly`.
@@ -370,13 +370,13 @@ index c2950a36..46782b50 100644
    const outerPending = !outer && !!askedOuter && window.parent !== window;
    const outerEarly: unknown[] = [];
 diff --git a/packages/server-sdk/src/frame/local.ts b/packages/server-sdk/src/frame/local.ts
-index 3d7398fe..4c1abb4d 100644
+index 757a2e7f6..364161f0b 100644
 --- a/packages/server-sdk/src/frame/local.ts
 +++ b/packages/server-sdk/src/frame/local.ts
-@@ -329,13 +329,13 @@ export function localFrameEnv(root: string, ctx: SiteContext, options: LocalFram
-     originsFor: (req) => {
-       const named = ctx.namedOrigins?.(req.headers.host) ?? null;
-       if (!named) return null;
+@@ -369,13 +369,13 @@ export function localFrameEnv(root: string, ctx: SiteContext, options: LocalFram
+           connectSrc: [named.shell.replace(/^https:/, 'wss:')], frameSrc: named.content,
+         };
+       }
 -      const port = new URL(named.shell).port;
        return {
          shell: named.shell,
@@ -390,7 +390,7 @@ index 3d7398fe..4c1abb4d 100644
      },
      withholdIdentity: false,
 diff --git a/packages/type-server/src/http.ts b/packages/type-server/src/http.ts
-index 1fbaacd1..e29db5d2 100644
+index aee0400f9..bb2950f49 100644
 --- a/packages/type-server/src/http.ts
 +++ b/packages/type-server/src/http.ts
 @@ -7,6 +7,7 @@ import { open } from 'node:fs/promises';
@@ -401,7 +401,7 @@ index 1fbaacd1..e29db5d2 100644
  
  /** Media types by extension (the protocol's table, which the daemon shares uploads by too). */
  export const MIME: Readonly<Record<string, string>> = MEDIA_TYPES;
-@@ -183,5 +184,5 @@ export function sendError(res: ServerResponse, error: unknown): void {
+@@ -211,5 +212,5 @@ export function sendError(res: ServerResponse, error: unknown): void {
  export function isLocalHost(host: string | undefined): boolean {
    if (!host) return false;
    const name = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
@@ -409,18 +409,18 @@ index 1fbaacd1..e29db5d2 100644
 +  return name === 'localhost' || name === '127.0.0.1' || name === '::1' || name.endsWith('.localhost') || isLocalAliasName(name);
  }
 diff --git a/plugins/dsh/src/server/routes.ts b/plugins/dsh/src/server/routes.ts
-index e8fc1493..a04cb9c8 100644
+index 5b82b3af4..92634d1d5 100644
 --- a/plugins/dsh/src/server/routes.ts
 +++ b/plugins/dsh/src/server/routes.ts
 @@ -8,6 +8,7 @@ import { ensureDaemon, type EnsureDaemonOptions } from '@openartifactsai/harness
  import { LIBRARY_ROUTES, hostToShellOf, type ArtifactView, type DaemonState, type FolderView, type HostToShell, type TypeView } from '@openartifactsai/protocol';
  import { artifactList, deleteAnswer, FOLDER_ROUTES, folderList, folderRouteOf, importedView, openAnswer, pageView as shapeView, SETTINGS_ROUTES, settingsRouteOf, thumbnailStamp, type ChangelogAnswer, type PageArtifact } from '@openartifactsai/library-page/library';
- import { PATHS, SHELL_EVENT, type UpdateCheck } from '../shared/routes.ts';
+ import { PATHS, SHELL_EVENT, type StartedArtifact, type UpdateCheck } from '../shared/routes.ts';
 +import { localAliases } from '@openartifactsai/protocol/local-names';
  import type { DshRoute } from './dsh.ts';
  import type { HostOpens } from './host-open.ts';
  
-@@ -171,7 +172,10 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
+@@ -177,7 +178,10 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
      // The page shows it in its session's Browser itself: the daemon's own host.open would open it a second time.
      const opened = await api<{ view_url?: string }>(LIBRARY_ROUTES.open, { body: { id, host: false } });
      const view = pageView(await api<ArtifactView>(LIBRARY_ROUTES.artifact, { query: { id } }));
@@ -432,7 +432,7 @@ index e8fc1493..a04cb9c8 100644
    });
  
    route(PATHS.preview, ['POST'], async (request) => {
-@@ -336,3 +340,43 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
+@@ -370,3 +374,43 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
      return json({ ok: true });
    });
  }
@@ -477,4 +477,4 @@ index e8fc1493..a04cb9c8 100644
 +  }
 +}
 
-base-commit: 2d7a2458a1a676efb5ff7675089916906d0bc521
+base-commit: 8de12c4355d11c87ac62f2769a7cca234e01215e
