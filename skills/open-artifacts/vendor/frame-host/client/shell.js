@@ -208,7 +208,9 @@
         if (r.ok) session = await r.json();
       } catch {
       }
-      if (m.reason === "type") reloadPage(session?.ver ?? ver);
+      if (m.reason !== "type") return;
+      await syncDevices();
+      reloadPage(session?.ver ?? ver);
     }
     function touches(sub, docPath) {
       if (sub.kind === "doc") return sub.path === docPath;
@@ -254,10 +256,124 @@
       }
     }
     const pageUrl = (v) => `${contentOrigin}/_f/${encodeURIComponent(v)}/${location.hash}`;
+    let devices = {};
+    let deviceStates = {};
+    let frameDevices = [];
+    let deviceSeq = 0;
+    const deviceAsks = /* @__PURE__ */ new Map();
+    let deviceReload = null;
+    const DEVICES_ANSWER_MS = 4e3;
+    function usableDevices() {
+      const declared = session?.devices;
+      if (!declared || !outer || embedded || cardRead || session?.snapshot) return {};
+      const policy = document.featurePolicy;
+      const allowed = (feature) => {
+        try {
+          return policy ? policy.allowsFeature(feature) : true;
+        } catch {
+          return true;
+        }
+      };
+      const nav = navigator;
+      const view = window;
+      const media = typeof nav.mediaDevices?.getUserMedia === "function";
+      const here = {
+        camera: media,
+        microphone: media,
+        speech: !!(view.SpeechRecognition ?? view.webkitSpeechRecognition) && allowed("microphone"),
+        screenshare: typeof nav.mediaDevices?.getDisplayMedia === "function",
+        geolocation: !!nav.geolocation,
+        motion: !!(view.DeviceMotionEvent ?? view.DeviceOrientationEvent),
+        midi: typeof nav.requestMIDIAccess === "function"
+      };
+      return Object.fromEntries(Object.entries(declared).filter(([name, features]) => here[name] && features.some(allowed)));
+    }
+    function deviceState(name) {
+      return Object.hasOwn(devices, name) ? deviceStates[name] ?? "unavailable" : "unavailable";
+    }
+    function deviceAllow(names) {
+      const features = new Set(names.flatMap((name) => devices[name] ?? []));
+      return [...features].map((feature) => `; ${feature} *`).join("");
+    }
+    function askDevices(op, names, extra = {}, waitMs = 6e5) {
+      const id = `d${++deviceSeq}`;
+      return new Promise((resolve) => {
+        const done = (states) => {
+          clearTimeout(timer);
+          deviceAsks.delete(id);
+          resolve(states);
+        };
+        const timer = setTimeout(done, waitMs, null);
+        deviceAsks.set(id, done);
+        toOuter({ openArtifacts: "devices", id, op, names, ...extra });
+      });
+    }
+    async function syncDevices() {
+      devices = usableDevices();
+      const names = Object.keys(devices);
+      if (!names.length) {
+        deviceStates = {};
+        if (!embedded) toOuter({ openArtifacts: "devices", id: `d${++deviceSeq}`, op: "states", names });
+        return;
+      }
+      const states = await askDevices("states", names, {}, DEVICES_ANSWER_MS);
+      if (!states) devices = {};
+      deviceStates = states ?? {};
+    }
+    function takeDeviceStates(states) {
+      deviceStates = states;
+      if (deviceReload) return;
+      deviceReload = setTimeout(() => {
+        deviceReload = null;
+        const now = Object.keys(devices).filter((name) => deviceState(name) === "granted");
+        if (!frame || deviceAllow(now) === deviceAllow(frameDevices)) return;
+        const lost = frameDevices.some((name) => !now.includes(name));
+        reloadPage(deferredVer ?? ver, lost);
+        if (lost && leaving) {
+          leaving.remove();
+          leaving = null;
+        }
+      }, 0);
+    }
+    function answerDevices(m, a, gesture, reply) {
+      const names = Object.keys(devices);
+      const statesOf = (list) => Object.fromEntries(list.map((name) => [name, deviceState(name)]));
+      if (m.method === "state") {
+        if (typeof a.device === "string") reply({ result: deviceState(a.device) });
+        else if (a.devices === true) reply({ result: statesOf(names) });
+        else return false;
+        return true;
+      }
+      if (m.method === "request") {
+        const list = a.devices === null ? names : a.devices;
+        if (!Array.isArray(list) || list.length > 32 || !list.every((name) => typeof name === "string" && name.length <= 100)) return false;
+        void (async () => {
+          const undecided = list.filter((name) => deviceState(name) === "prompt");
+          let states = null;
+          if (undecided.length) {
+            toPage({ __frame_cap_ack: true, id: m.id });
+            states = await askDevices("request", undecided, { gesture: gesture && document.visibilityState !== "hidden" });
+          }
+          reply({ result: Object.fromEntries(list.map((name) => [name, states && Object.hasOwn(devices, name) ? states[name] ?? "unavailable" : deviceState(name)])) });
+          if (states) takeDeviceStates(states);
+        })();
+        return true;
+      }
+      if (m.method === "manage" && names.some((name) => name !== "screenshare")) {
+        toPage({ __frame_cap_ack: true, id: m.id });
+        void askDevices("manage", names, { models: !!session?.grants.includes("sample") }).then((states) => {
+          reply(states ? { result: null } : { error: { code: "unavailable", message: "The Permissions panel did not open." } });
+          if (states) takeDeviceStates(states);
+        });
+        return true;
+      }
+      return false;
+    }
     function pageFrame(v) {
       const f = document.createElement("iframe");
       f.title = session?.title || "Artifact";
-      f.allow = "clipboard-read *; clipboard-write *; fullscreen *; autoplay *; translator *; language-detector *";
+      frameDevices = Object.keys(devices).filter((name) => deviceState(name) === "granted");
+      f.allow = "clipboard-read *; clipboard-write *; fullscreen *; autoplay *; translator *; language-detector *" + deviceAllow(frameDevices);
       f.referrerPolicy = "origin";
       if (session?.sandbox) f.setAttribute("sandbox", session.sandbox);
       const own = !session?.snapshot && !embedAsked && !params.has("open_artifacts_card") && window.parent === window.top;
@@ -398,6 +514,8 @@
       const s = session;
       const capabilities = {};
       for (const c of s.grants) capabilities[c] = { config: s.configs[c] ?? {} };
+      const declared = Object.keys(devices).filter((name) => deviceState(name) !== "unavailable");
+      if (declared.length) capabilities.permissions = { config: { ...s.configs.permissions, devices: { declared, delegated: frameDevices } } };
       return {
         __frame_init: {
           contract: s.contract,
@@ -443,13 +561,13 @@
       if (frame && ev.source === frame.contentWindow && ev.origin === contentOrigin) {
         pageWin = ev.source;
         takeOver();
-        void fromPage(m);
+        void fromPage(m, ev.userActivation?.isActive === true);
         return;
       }
       if (outer && ev.source === outer && ev.origin === outerOrigin) fromOuter(adoptLegacyEnvelope(m));
       else if (outerPending && !session && ev.source === window.parent && ev.origin === askedOuter && outerEarly.length < 50) outerEarly.push(adoptLegacyEnvelope(m));
     });
-    async function fromPage(m) {
+    async function fromPage(m, gesture) {
       if (m.__frame_connect === true) {
         forgetOverlays();
         pageSpoke = true;
@@ -462,7 +580,7 @@
         void refreshThreads();
         return;
       }
-      if (m.__frame_cap === true && typeof m.id === "string") return answerCap(m);
+      if (m.__frame_cap === true && typeof m.id === "string") return answerCap(m, gesture);
       if (m.__frame_cap_want === true) return answerWant(m);
       if (m.__frame_hot_state === true) {
         if (typeof m.gen === "number") captures.get(m.gen)?.("state");
@@ -823,7 +941,7 @@
       a.rel = "noopener noreferrer";
       a.click();
     }
-    async function answerCap(m) {
+    async function answerCap(m, gesture) {
       const reply = (body) => toPage({ __frame_cap_r: true, id: m.id, ...body });
       const capName = m.cap === "self" ? "artifact" : String(m.cap);
       const a = Array.isArray(m.args) && m.args[0] && typeof m.args[0] === "object" ? m.args[0] : {};
@@ -836,6 +954,7 @@
       if (session && !modeClick && !session.grants.includes(capName) && !(capName in session.stubs)) {
         return reply({ error: { code: "not_granted", message: `${capName}: ${UNDECLARED_MESSAGE}` } });
       }
+      if (capName === "permissions" && answerDevices(m, a, gesture, reply)) return;
       if (capName === "sample" && session?.grants.includes("sample")) return answerSample(m, reply);
       if (capName === "mcp" && session?.grants.includes("mcp")) return answerMcp(m, reply);
       if (capName === "media" && session?.grants.includes("media") && session.mediaBy === "shell") return answerMediaViaShell(m, a, reply);
@@ -1755,6 +1874,8 @@
         const state = m.state === "granted" || m.state === "prompt" || m.state === "denied" ? m.state : null;
         return permissionAsks.get(String(m.id))?.(state);
       }
+      if (m.openArtifacts === "devices_r") return deviceAsks.get(String(m.id))?.(m.states);
+      if (m.openArtifacts === "devices_changed") return takeDeviceStates(m.states);
       if (m.openArtifacts === "sample_ev") return shellAnswers.get(String(m.id))?.(m.ev);
       if (m.openArtifacts === "media_ev") return mediaShell?.event(String(m.id), m.ev);
       if (m.openArtifacts === "translate") return toPage({ __ft_cmd: { action: m.action, target: m.target, engineHost: m.engineHost === true } });
@@ -2238,6 +2359,7 @@
       gen = session.brokerGen;
       document.title = session.title || "Artifact";
       comments.count = session.comments?.count || 0;
+      await syncDevices();
       openStream();
       mountPage();
       if (!outer && session.comments?.available) ui();

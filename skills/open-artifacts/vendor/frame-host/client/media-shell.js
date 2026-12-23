@@ -94,6 +94,8 @@
     grantsAnswer: "grants.answer",
     /** `POST` {@link GrantsRevokeRequest}. */
     grantsRevoke: "grants.revoke",
+    /** `POST` {@link GrantsDevicesRequest}. */
+    grantsDevices: "grants.devices",
     /** `GET` → {@link UsageSummaryResponse}. */
     usageSummary: "usage.summary"
   });

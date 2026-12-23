@@ -125,6 +125,8 @@ var SAMPLE_LIBRARY_ROUTES = Object.freeze({
   grantsAnswer: "grants.answer",
   /** `POST` {@link GrantsRevokeRequest}. */
   grantsRevoke: "grants.revoke",
+  /** `POST` {@link GrantsDevicesRequest}. */
+  grantsDevices: "grants.devices",
   /** `GET` → {@link UsageSummaryResponse}. */
   usageSummary: "usage.summary"
 });
@@ -308,6 +310,116 @@ var MEDIA_LIBRARY_ROUTES = Object.freeze({
   mediaTools: "media.tools"
 });
 
+// packages/protocol/src/send.ts
+var SEND_FORMATS = Object.freeze(["article", "docx", "markdown", "html", "pdf", "text"]);
+var SEND_PROVIDERS = Object.freeze([
+  {
+    id: "wechat",
+    label: "WeChat Official Account",
+    format: "article",
+    // `media/uploadimg` takes JPEG and PNG under 1 MB.
+    article: { pictures: { types: ["image/png", "image/jpeg"], maxBytes: 1e6, maxWidth: 2160 }, links: "notes" },
+    titleMax: 32,
+    settings: [
+      { name: "appId", label: "AppID", required: true, binds: true, placeholder: "wx…" },
+      { name: "appSecret", label: "AppSecret", required: true, secret: true },
+      { name: "apiBase", label: "API address", binds: true, placeholder: "https://api.weixin.qq.com", default: "https://api.weixin.qq.com", help: "Only for a proxy of your own with a fixed IP address." }
+    ],
+    fields: [
+      { name: "author", label: "Author", type: "text", maxLength: 16 },
+      { name: "digest", label: "Summary", type: "textarea", maxLength: 120 },
+      { name: "cover", label: "Cover", type: "picture", help: "The first picture of the text when none is chosen." },
+      { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3 },
+      { name: "comments", label: "Open comments", type: "switch" }
+    ],
+    update: "replace",
+    leaves: "draft",
+    consoleUrl: "https://developers.weixin.qq.com/platform/"
+  },
+  {
+    id: "feishu",
+    label: "Feishu / Lark",
+    format: "docx",
+    settings: [
+      { name: "region", label: "Region", binds: true, default: "feishu", choices: [{ id: "feishu", label: "Feishu (feishu.cn)" }, { id: "lark", label: "Lark (larksuite.com)" }] },
+      { name: "appId", label: "App ID", required: true, binds: true, placeholder: "cli_…" },
+      { name: "appSecret", label: "App Secret", required: true, secret: true },
+      { name: "folder", label: "Folder", help: "The token at the end of a folder’s address. Your own space when empty." }
+    ],
+    fields: [],
+    update: "none",
+    signIn: true,
+    leaves: "document",
+    consoleUrl: "https://open.feishu.cn/app"
+  },
+  {
+    id: "google",
+    label: "Google Docs",
+    format: "docx",
+    settings: [
+      { name: "clientId", label: "OAuth client ID", required: true, binds: true, placeholder: "….apps.googleusercontent.com" },
+      { name: "clientSecret", label: "OAuth client secret", required: true, secret: true }
+    ],
+    fields: [],
+    update: "replace",
+    signIn: true,
+    leaves: "document",
+    consoleUrl: "https://console.cloud.google.com/apis/credentials"
+  }
+]);
+var SEND_COMMAND = Object.freeze({ describe: "describe", run: "run", version: 1 });
+var SEND_ERROR_CODES = Object.freeze([
+  "invalid_request",
+  "missing_field",
+  "not_found",
+  "not_granted",
+  "unsupported",
+  "busy",
+  "needs_sign_in",
+  "bad_credentials",
+  "ip_not_allowed",
+  "too_large",
+  "previous_gone",
+  "remote_changed",
+  "rate_limited",
+  "cancelled",
+  "timeout",
+  "uncertain",
+  "upstream_error"
+]);
+var SEND_LIBRARY_ROUTES = Object.freeze({
+  /** `GET` → {@link SendListResponse}. */
+  sendList: "send.list",
+  /** `POST` {@link SendSetRequest} → {@link SendListResponse}. */
+  sendSet: "send.set",
+  /** `POST` {@link SendTargetRequest} → {@link SendListResponse}. */
+  sendRemove: "send.remove",
+  /** `POST` {@link SendTestRequest} → {@link SendTestResult}. */
+  sendTest: "send.test",
+  /** `POST` {@link SendTargetRequest} → {@link SendSignInResponse}: the address to open in a browser. */
+  sendSignIn: "send.signin",
+  /** `POST` {@link SendTargetRequest} → {@link SendListResponse}. */
+  sendSignOut: "send.signout",
+  /** `GET ?code&state` (a page): where the service sends the browser back. Its `state` works once. */
+  sendCallback: "send.callback",
+  /**
+   * `GET ?artifact=<id>&tab=<id>` → {@link SendFactsResponse}; refused with `unsupported` for an artifact that cannot be
+   * sent. With `&probe=1` that is an answer too ({@link SendNowhere}, 200): a page asks it of every artifact, and a
+   * refusal is an error in the browser's console.
+   */
+  sendFacts: "send.facts",
+  /** `GET ?artifact=<id>&ref=<SendPictureRef>` → the picture's bytes, for the form. */
+  sendPicture: "send.picture",
+  /** `POST` (the picture's bytes, with its `content-type`; up to 10 MB) → {@link SendUploadResponse}. */
+  sendUpload: "send.upload",
+  /** `POST` {@link SendRequest} → {@link SendRun}, at once; `send/progress` tells the rest. */
+  sendStart: "send.start",
+  /** `GET ?id=<run>` → {@link SendRun}. */
+  sendRun: "send.run",
+  /** `POST` {@link SendCancelRequest} → {@link SendRun}. */
+  sendCancel: "send.cancel"
+});
+
 // packages/protocol/src/library.ts
 var SITE_TYPE_STANDINGS = Object.freeze(["new", "installed", "update", "published-here", "clash"]);
 var utf82 = new TextEncoder();
@@ -343,7 +455,7 @@ var LIBRARY_ROUTES = {
   thumbnailPick: "artifacts.thumbnail.pick",
   /**
    * `POST` {@link ThumbnailViewRequest}: a PNG of the artifact's page as the person sees it, at their view's size, taken
-   * in headless Chrome (`unsupported` when this computer has none). For "Use current view".
+   * in headless Chrome (`unsupported` when this computer has none). For Take screenshot.
    */
   thumbnailView: "artifacts.thumbnail.view",
   restore: "artifacts.restore",
@@ -576,6 +688,11 @@ var LIBRARY_ROUTES = {
    */
   ...MEDIA_LIBRARY_ROUTES,
   /**
+   * Sending an artifact to another service ({@link SEND_LIBRARY_ROUTES}, bodies in send.ts): the targets, their
+   * sign-ins, and a send. Setting up is the person's; a send can be delegated to agents. No answer carries a secret.
+   */
+  ...SEND_LIBRARY_ROUTES,
+  /**
    * Anonymous statistics (bodies in statistics.ts). `statistics` (`GET`): whether anything is sent and why not, what goes
    * next, and what was sent ({@link StatisticsView}); the others answer the same. `statistics.notice` (`POST { where }`):
    * the notice is before a person now (the home page, or a terminal), which is what lets counting begin.
@@ -803,16 +920,16 @@ var ARTIFACT_SCHEMA = {
     paths: { type: "array", items: { type: "string" }, description: "read: several files under the root at once." },
     at: { type: "integer", description: "read: the files (path, paths, or without either the file list) as this version left them: its n from history." },
     all: { type: "boolean", description: "history: every kept version, not only the newest 30." },
-    name: { type: "string", description: "call: the action's name (check, upload, ...; read with url lists them; media is every local type's)." },
+    name: { type: "string", description: "call: the action's name (check, upload, ...; read with url lists them; media is every local type's, send a doc's)." },
     args: {
       type: "object",
       additionalProperties: true,
-      description: "call: the action's arguments. upload: {file: absolute path, name?, group?}. media: {} says who makes speech, transcripts, pictures, music, sound effects and video here; {kind, ..., upload?} makes them into the artifact's uploads (upload: more arguments for its upload, such as {group})."
+      description: "call: the action's arguments. upload: {file: absolute path, name?, group?}. media: {} says who makes speech, transcripts, pictures, music, sound effects and video here; {kind, ..., upload?} makes them into the artifact's uploads (upload: more arguments for its upload, such as {group}). send: {} says where the person set up to send the doc (WeChat, Feishu, Google Docs, ...); {to, title?, fields?, ...} sends it."
     },
     panel: {
       type: "string",
       enum: ARTIFACT_PANELS,
-      description: "open: also open the page's Share panel (share), for the person to share it on the network, or its Export tab (export), for them to download a file."
+      description: "open: also open the page's Share panel (share), for the person to share it on the network, or its Export page (export), for them to download a file."
     },
     cloud: {
       type: "string",
@@ -883,7 +1000,7 @@ var TOOL_DESCRIPTIONS = {
     '- move {url, library_folder, from?}: file an artifact in a library folder (fld_..., from list scope "folders"), or at the top level ("top"). Only when the person asks.',
     "- read {url, path? | paths?, limit?, cursor?}: the artifact's record, files and actions, or some of its files with their sha256 (file listings page with limit and cursor). With at: the files as that version left them. read {type_url}: a type's instructions, before creating; with path (reference/<file>), one of the reference files those instructions name.",
     "- history {url, all?}: its versions, newest first, as the page's History panel numbers them: who changed which files when, notes, restores. open marks a newest version its author may still add to. A doc or a Sheet keeps its versions its own way.",
-    `- open {url, panel?}: show it to the person in the computer's browser (or the app, when it shows pages), once its content is written. When your app has a built-in browser, open view_url there instead. panel "share" or "export" opens its Share panel or Export tab for them.`,
+    `- open {url, panel?}: show it to the person in the computer's browser (or the app, when it shows pages), once its content is written. When your app has a built-in browser, open view_url there instead. panel "share" or "export" opens its Share panel or Export page for them.`,
     "- call {url, name, args?}: run one of the type's actions (check, upload, ...). A long one answers {task, pending: true}; its result comes later as a message.",
     "- adopt {url | folder}: take over an artifact, or add an existing folder. Only when the person asks.",
     "- import {source}: make a local copy of an artifact shared to the web, from its copy link (https://…/a/<id>/copy) or its page link, or of a design canvas, a slide deck, a design system or a page shared on claude.ai (https://claude.ai/artifact/<id>), as an artifact of that type (design, slides, design-system or page).",
@@ -912,7 +1029,7 @@ var TOOL_REMOTE_ACTIONS = {
 function toolDefinitions(remote = { any: false, actions: false }) {
   return Object.keys(TOOL_SCHEMAS).map((name) => {
     const sharing = name === "Artifact" && remote.networkSharing;
-    const open = name === "Artifact" ? remote.any || remote.media === true || sharing : remote.actions;
+    const open = name === "Artifact" ? remote.any || remote.media === true || remote.send === true || sharing : remote.actions;
     const schema = TOOL_SCHEMAS[name];
     return {
       name,
@@ -979,7 +1096,7 @@ Decide where your output will live before you make anything.
 - Something the person will read once and move on from (an answer, an explanation, a summary, a short report) goes in your reply, however long it is. A diagram or chart that explains your answer goes in the reply too, when you can show one there.
 - Something the person will keep, come back to, change themselves, comment on or show to others goes into an artifact when an installed type fits it. A request for a design, a deck or a board asks for the deliverable itself, even when it is phrased as "show me what it could look like".
 - When the person names a type ("make slides", "put it on a whiteboard"), they mean that installed type, not a look to imitate in another format.
-- How the result will leave later (emailed, printed, presented, uploaded) does not ask for a file: the person exports it from the artifact's page, and Artifact {action: "open", url, panel: "export"} opens its Export tab for them. When the type does not export the format they will need, say so in one line, or make the file instead.
+- How the result will leave later (emailed, printed, presented, uploaded) does not ask for a file: the person exports it from the artifact's page, and Artifact {action: "open", url, panel: "export"} opens its Export page for them. When the type does not export the format they will need, say so in one line, or make the file instead.
 - Make a plain file instead only when the person names a file format (a .pptx, a .md), says the result goes into their own code or tool, or no installed type fits. Code is always a file.
 - A file the person gave you and wants changed stays in its own format.
 - Ask one short question before building when the format is open: the output goes into a file the person mentions but you cannot find; the person names a format you cannot make here; or several types fit equally well. If no one answers, use the installed type that fits best.
@@ -1008,8 +1125,8 @@ function delegationInstructions(access, cli = "open-artifacts") {
   const mode = access ? `Local agentAccess is ${access}. If the person changed it since this session started, check ${check}.` : `For local sharing or administration, check ${check} when available. Assume protected when unknown.`;
   return `${mode} Only act on an explicit request in the conversation. Never change your own permissions or bypass a refusal.
 - In protected mode open the Share panel with Artifact {action: "open", url, panel: "share"}. A site with agentMayPublish also allows Artifact {action: "share", url, cloud: "<site>"} and the publish and unpublish commands there.
-- With sharing or full access you can also share, update or stop sharing artifacts and folders using the local CLI (\`${cli} share\`, \`${cli} folder share\`). For this network use Artifact {action: "share", url, lan: true, role: "viewer"} or lan: false to stop. Use the requested audience and role. Keep other invitation links private.
-- Only full access delegates CLI administration, including site management, automatic filing, configuration, type and plugin installation, and explicit publication of live connector data. At every level, media sources and the answers to a page's model and media calls stay the person's. Leave sign-in approval to the person. If a command is unavailable or refused, give the person the command or open the panel for them.`;
+- With sharing or full access you can also share, update or stop sharing artifacts and folders using the local CLI (\`${cli} share\`, \`${cli} folder share\`), and send a doc to another service (Artifact call \`send\`). For this network use Artifact {action: "share", url, lan: true, role: "viewer"} or lan: false to stop. Use the requested audience and role. Keep other invitation links private.
+- Only full access delegates CLI administration, including site management, automatic filing, configuration, type and plugin installation, and explicit publication of live connector data. At every level, media sources, send targets and the answers to a page's model and media calls stay the person's. Leave sign-in approval to the person. If a command is unavailable or refused, give the person the command or open the panel for them.`;
 }
 function boundaries({ agentAccess, hosted }) {
   const permissions = hosted ? 'On this site Artifact share reports the current access. To change it, give the person the view_url from Artifact {action: "open", url, panel: "share"}.' : `${delegationInstructions(agentAccess)}
@@ -1106,6 +1223,16 @@ var FRAME_STUBBED_CAPABILITIES = Object.freeze({
   tts: "capability_disabled",
   paste: "capability_disabled"
 });
+var FRAME_DEVICE_CAPABILITIES = Object.freeze({
+  camera: ["camera"],
+  microphone: ["microphone"],
+  speech: ["microphone"],
+  geolocation: ["geolocation"],
+  motion: ["accelerometer", "gyroscope", "magnetometer"],
+  screenshare: ["display-capture"],
+  midi: ["midi"]
+});
+var DEVICE_CONSENT_UNITS = Object.freeze(["camera", "microphone", "geolocation", "motion", "midi"]);
 
 // packages/protocol/src/type-package.ts
 var TYPE_PACKAGE_EXTENSIONS = Object.freeze([".zip", ".oatype"]);
@@ -1715,6 +1842,7 @@ var STATISTICS_AGENTS = Object.freeze([
   "opencode",
   "orca",
   "pi",
+  "trae",
   "workbuddy",
   "zcode"
 ]);
@@ -2172,7 +2300,7 @@ function publishFolder(home, staging, version) {
 // packages/daemon/package.json
 var package_default = {
   name: "@openartifactsai/daemon",
-  version: "0.34.200",
+  version: "0.35.0",
   private: true,
   type: "module",
   description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -2186,12 +2314,12 @@ var package_default = {
     "./light-launcher": "./src/light-launcher.ts"
   },
   dependencies: {
-    "@openartifactsai/harness-kit": "0.34.200",
-    "@openartifactsai/library-page": "0.34.200",
-    "@openartifactsai/model-gateway": "0.34.200",
-    "@openartifactsai/motion-core": "0.34.200",
-    "@openartifactsai/protocol": "0.34.200",
-    "@openartifactsai/server-sdk": "0.34.200"
+    "@openartifactsai/harness-kit": "0.35.0",
+    "@openartifactsai/library-page": "0.35.0",
+    "@openartifactsai/model-gateway": "0.35.0",
+    "@openartifactsai/motion-core": "0.35.0",
+    "@openartifactsai/protocol": "0.35.0",
+    "@openartifactsai/server-sdk": "0.35.0"
   },
   license: "Apache-2.0"
 };

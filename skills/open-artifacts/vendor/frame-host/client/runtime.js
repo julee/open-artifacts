@@ -95,6 +95,7 @@
           capBudgets: isRecord(packet.capBudgets) ? packet.capBudgets : {},
           capWants: packet.capWants === true
         };
+        shimDevices();
         if (isRecord(packet.embed) && packet.embed.embedded === true) startEmbedded(packet.embed.input);
       }
       const list = initWaiters;
@@ -598,6 +599,7 @@
       () => "unavailable"
     );
     function permissionState(name) {
+      if (isDevice(name)) return noDevices() ? Promise.resolve("unavailable") : call("permissions", "state", { device: name }).catch(() => "unavailable");
       if (name === "sample" && grants.indexOf("sample") >= 0) return samplePermission("state");
       if (name.startsWith("mcp:") && grants.indexOf("mcp") >= 0) return mcpPermission(name.slice(4));
       if (grants.indexOf(name === "self" ? "artifact" : name) >= 0) return Promise.resolve("granted");
@@ -616,15 +618,108 @@
       return out;
     }
     function stateOfPermissions(name) {
-      return name === void 0 ? permissionMap(grants) : permissionState(String(name));
+      if (name !== void 0) return permissionState(String(name));
+      const devices = noDevices() ? Promise.resolve({}) : call("permissions", "state", { devices: true }).catch(() => ({}));
+      return Promise.all([permissionMap(grants), devices]).then(([rest, device]) => ({ ...rest, ...device }));
     }
     const permissions = {
       state: stateOfPermissions,
-      // `sample` only when named: a bare request() asks the person nothing.
-      request: (names) => names === void 0 ? permissionMap(grants) : permissionMap(Array.isArray(names) ? names : [names], true),
-      // The Shell's AI models panel, for a page that declares `sample`; nothing else to manage here.
-      manage: () => grants.indexOf("sample") >= 0 ? call("sample", "manage", {}).then(() => void 0, () => void 0) : Promise.resolve()
+      // Of what is not a device, `sample` only when named: a bare request() asks the person about no model.
+      request: (names) => {
+        const list = names === void 0 ? null : (Array.isArray(names) ? names : [names]).map(String);
+        const devices = list && list.filter(isDevice);
+        const asked = devices && !devices.length ? Promise.resolve({}) : requestDevices(devices);
+        const rest = list ? permissionMap(list.filter((name) => !isDevice(name)), true) : permissionMap(grants);
+        return Promise.all([rest, asked]).then(([others, device]) => ({ ...others, ...device }));
+      },
+      // The Permissions panel, for a page that declares a device to decide about; else the AI models panel, for one that
+      // declares `sample`. Nothing else to manage here.
+      manage: async () => {
+        await whenInit();
+        if (declaredDevices()?.declared.some((name) => name !== "screenshare")) return call("permissions", "manage", {}).then(() => void 0);
+        return grants.indexOf("sample") >= 0 ? call("sample", "manage", {}).then(() => void 0, () => void 0) : void 0;
+      }
     };
+    function isDevice(name) {
+      return /^(camera|microphone|speech|geolocation|motion|screenshare|midi)$/.test(name);
+    }
+    function noDevices() {
+      return !framed || initDone && !declaredDevices();
+    }
+    function requestDevices(devices) {
+      if (noDevices()) return Promise.resolve(Object.fromEntries((devices ?? []).map((name) => [name, "unavailable"])));
+      return call("permissions", "request", { devices });
+    }
+    function declaredDevices() {
+      const devices = configs.permissions?.devices;
+      if (!isRecord(devices) || !Array.isArray(devices.declared) || !Array.isArray(devices.delegated)) return null;
+      return { declared: devices.declared, delegated: devices.delegated };
+    }
+    function shimDevices() {
+      const devices = declaredDevices();
+      if (!devices) return;
+      const lacks = (name) => devices.declared.includes(name) && !devices.delegated.includes(name);
+      if (lacks("camera") || lacks("microphone")) hookUserMedia(lacks);
+      if (lacks("geolocation")) hookLocation();
+      if (lacks("midi")) override(navigator, "requestMIDIAccess", () => askFirst(["midi"]));
+      if (lacks("speech")) hookSpeech();
+      if (lacks("motion")) hookMotion();
+    }
+    function override(owner, name, replacement) {
+      if (!owner || typeof owner[name] !== "function") return;
+      Object.defineProperty(owner, name, { value: replacement, configurable: true, writable: true });
+    }
+    function askFirst(names) {
+      return requestDevices(names).then((states) => names.every((name) => states[name] === "granted"), () => false).then((allowed) => new Promise((_, reject) => {
+        const refusal = new DOMException("The viewer has not allowed this artifact to use this device.", "NotAllowedError");
+        if (allowed) setTimeout(() => reject(refusal), 1e4);
+        else reject(refusal);
+      }));
+    }
+    function hookUserMedia(lacks) {
+      const media2 = navigator.mediaDevices;
+      const open = media2?.getUserMedia?.bind(media2);
+      override(media2, "getUserMedia", (wanted) => {
+        const asked = [wanted?.video ? "camera" : "", wanted?.audio ? "microphone" : ""].filter(lacks);
+        return asked.length ? askFirst(asked) : open(wanted);
+      });
+    }
+    function hookLocation() {
+      let watches = 0;
+      const locate = (_found, failed) => {
+        const no = { code: 1, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3, message: "User denied Geolocation" };
+        askFirst(["geolocation"]).catch(() => failed?.(no));
+      };
+      override(navigator.geolocation, "getCurrentPosition", locate);
+      override(navigator.geolocation, "watchPosition", (found, failed) => {
+        locate(found, failed);
+        return ++watches;
+      });
+    }
+    function hookSpeech() {
+      const kinds = window;
+      for (const kind of [kinds.SpeechRecognition, kinds.webkitSpeechRecognition]) {
+        override(kind?.prototype, "start", function() {
+          const recognizer = this;
+          askFirst(["speech"]).catch(() => {
+            for (const event of [Object.assign(new Event("error"), { error: "not-allowed" }), new Event("end")]) recognizer.dispatchEvent(event);
+          });
+        });
+      }
+    }
+    function hookMotion() {
+      const listen = window.addEventListener;
+      let asked = false;
+      override(window, "addEventListener", (type, listener, options) => {
+        if (!asked && /^device(motion|orientation|orientationabsolute)$/.test(type)) {
+          asked = true;
+          askFirst(["motion"]).catch(() => void 0);
+        }
+        listen.call(window, type, listener, options);
+      });
+      const kinds = window;
+      for (const kind of [kinds.DeviceMotionEvent, kinds.DeviceOrientationEvent]) override(kind, "requestPermission", () => askFirst(["motion"]).catch(() => "denied"));
+    }
     const FALLBACK_COLOR = "#c7c9d1";
     const userConfig = async () => {
       await whenInit();
