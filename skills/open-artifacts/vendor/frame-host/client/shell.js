@@ -260,7 +260,8 @@
       f.allow = "clipboard-read *; clipboard-write *; fullscreen *; autoplay *; translator *; language-detector *";
       f.referrerPolicy = "origin";
       if (session?.sandbox) f.setAttribute("sandbox", session.sandbox);
-      f.name = JSON.stringify({ tab: pageTab });
+      const own = !session?.snapshot && !embedAsked && !params.has("open_artifacts_card") && window.parent === window.top;
+      f.name = JSON.stringify({ tab: pageTab, ...own ? { keep: true } : {} });
       f.src = pageUrl(v);
       f.addEventListener("load", () => {
         if (f !== frame) return;

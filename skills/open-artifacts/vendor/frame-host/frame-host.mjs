@@ -872,7 +872,9 @@ var LIBRARY_ROUTES = {
   /**
    * Type packages (`type-package.ts`). `types.preview`: a package's bytes (`Content-Type: application/octet-stream`,
    * `?name=`) or `{ url }`, read and checked and kept by sha256: {@link TypePackagePreview}. `types.install`:
-   * `{ sha256, as? }`, the bytes the preview kept, never fetched again. `types.uninstall`: `{ id }`, or `{ id, scope: 'user' }`
+   * `{ sha256, as?, counted? }`, the bytes the preview kept, never fetched again. `counted` is about a template of the
+   * official marketplace: true, the person was shown that this install adds one to its public count; false, it must not;
+   * left out, whatever the statistics say (`statistics.ts`). `types.uninstall`: `{ id }`, or `{ id, scope: 'user' }`
    * for a type of the person's own types folder that a marketplace or a site lists ("Published from this computer"):
    * its folder goes to `<home>/trash/types/`, never deleted. `types.update`:
    * `{ id }` previews the recorded source again; `{ id, sha256 }` installs that preview. Install, uninstall and update
@@ -974,7 +976,19 @@ var LIBRARY_ROUTES = {
    * `media.list`, `media.set`, `media.remove`, `media.test`, `media.describe`, `media.install`. The person's: every
    * route but the list is refused from another origin and inside an agent's session, and none answers a key.
    */
-  ...MEDIA_LIBRARY_ROUTES
+  ...MEDIA_LIBRARY_ROUTES,
+  /**
+   * Anonymous statistics (bodies in statistics.ts). `statistics` (`GET`): whether anything is sent and why not, what goes
+   * next, and what was sent ({@link StatisticsView}); the others answer the same. `statistics.notice` (`POST { where }`):
+   * the notice is before a person now (the home page, or a terminal), which is what lets counting begin.
+   * `statistics.set` (`POST { on }`): the person's switch; off drops what was not sent. `statistics.clear` (`POST {}`):
+   * empties the list of what was sent. The person's: the writes are refused from another origin and inside an agent's
+   * session.
+   */
+  statistics: "statistics",
+  statisticsNotice: "statistics.notice",
+  statisticsSet: "statistics.set",
+  statisticsClear: "statistics.clear"
 };
 
 // packages/protocol/src/folders.ts
@@ -1412,6 +1426,7 @@ var TYPES_PUBLISH_POLICIES = Object.freeze(["off", "admins", "members"]);
 var SITE_TYPE_VISIBILITIES = Object.freeze(["private", "site", "link"]);
 
 // packages/protocol/src/share.ts
+var DEFAULT_SHARE_ENDPOINT = "https://open-artifacts.ai";
 var WEB_SHARE_PREVIEW_MAX_BYTES = 1 << 20;
 var WEB_SHARE_ORIGIN_MAX_BYTES = 64 * 1024;
 
@@ -2933,7 +2948,9 @@ var TEMPLATE_LIMITS = Object.freeze({
   needs: 10,
   related: 10,
   /** A value the person fills in (a pasted text may be long). */
-  value: 2e4
+  value: 2e4,
+  /** The whole prompt of a start form (`artifacts.create`'s `start.request`): every input at its longest fits. */
+  request: 5e5
 });
 var PREVIEW_EXTENSIONS = Object.freeze([".webp", ".png", ".jpg", ".jpeg"]);
 var GALLERY_CATEGORIES = Object.freeze([
@@ -2959,6 +2976,36 @@ var START_FILE_LIMITS = Object.freeze({
   bytes: 25 * 1024 * 1024,
   name: 120
 });
+
+// packages/protocol/src/statistics.ts
+var STATISTICS_ENDPOINT = DEFAULT_SHARE_ENDPOINT;
+var STATISTICS_PAGE = `${STATISTICS_ENDPOINT}/stats/`;
+var STATISTICS_HOLD_MS = 24 * 60 * 60 * 1e3;
+var STATISTICS_PLATFORMS = Object.freeze(["darwin-arm64", "darwin-x64", "win32-x64", "win32-arm64", "linux-x64", "linux-arm64"]);
+var STATISTICS_AGENTS = Object.freeze([
+  "antigravity",
+  "chatgpt",
+  "claude-code",
+  "codex",
+  "copilot",
+  "cursor",
+  "devin",
+  "doubao",
+  "dsh",
+  "gemini",
+  "grok",
+  "grok-bot",
+  "hermes",
+  "kimi",
+  "minimax",
+  "omp",
+  "opencode",
+  "orca",
+  "pi",
+  "workbuddy",
+  "zcode"
+]);
+var DAY_MS = 24 * 60 * 60 * 1e3;
 
 // packages/protocol/src/stream.ts
 var LF = 10;
@@ -7641,6 +7688,25 @@ function screenOffsetsFor(totalHeight, viewportHeight, maxScreens) {
   const maxY = Math.max(0, Math.ceil(totalHeight - step));
   return Array.from({ length: limit }, (_, i) => Math.round(i * maxY / (limit - 1)));
 }
+function screenScript(n, max) {
+  return `(() => {
+    const room = (el) => el.scrollHeight - el.clientHeight;
+    let box = document.scrollingElement ?? document.documentElement;
+    if (room(box) < 24) {
+      let most = 0;
+      for (const el of document.querySelectorAll('body *')) {
+        const size = el.clientWidth * el.clientHeight;
+        if (size <= most || room(el) < 24 || size < innerWidth * innerHeight * 0.25) continue;
+        if (!/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
+        most = size;
+        box = el;
+      }
+    }
+    const offsets = (${String(screenOffsetsFor)})(room(box) < 24 ? box.clientHeight : box.scrollHeight, box.clientHeight, ${max});
+    if (${n} > 1 && ${n} <= offsets.length) box.scrollTo({ top: offsets[${n - 1}], behavior: 'instant' });
+    return offsets.length;
+  })()`;
+}
 var MAX_LOADS = 15;
 var MAX_CONSOLE = 10;
 var AIM_MS = 2500;
@@ -8060,6 +8126,11 @@ async function watchInnerPage(cdp, top, page2) {
     await evaluate(session, TWO_FRAMES, true);
   };
   return {
+    screen: async (n, max) => {
+      const frame = await pageFrame();
+      const count = frame ? await evaluate(frame.session, screenScript(n, max)) : null;
+      return typeof count === "number" ? count : null;
+    },
     prepare: async () => {
       const initialOffset = page2.scrollOffsets?.length ? page2.scrollOffsets[0] : void 0;
       if (page2.scroll !== void 0) {
@@ -8224,14 +8295,15 @@ async function snapshotPageAndRead(chrome, request) {
   const png = Buffer.from(data, "base64");
   return inner ? { png, read, inner: { ...inner, pictures: inner.pictures.map((p) => Buffer.from(p, "base64")) } } : { png, read };
 }
+var PREVIEW_SCREENS = 20;
 async function snapshotPreview(request, frameCapture = false) {
   const chrome = findChrome();
-  if (!chrome) throw new OpenArtifactsError("unsupported", "Preview needs Chrome, Chromium or Edge on this computer.", { status: 400 });
+  if (!chrome) throw new OpenArtifactsError("no_browser", "Preview needs Chrome, Chromium or Edge on this computer.", { status: 400 });
   const timeoutMs = Math.min(request.timeoutMs ?? 25e3, 25e3);
-  const { data, read } = await capturePage(chrome, { ...request, timeoutMs }, "jpeg", frameCapture);
+  const { data, read, screens } = await capturePage(chrome, { ...request, timeoutMs }, "jpeg", frameCapture);
   const image2 = `data:image/jpeg;base64,${data}`;
   if (image2.length > 1024 * 1024) throw new OpenArtifactsError("too_large", "Preview exceeds 1 MiB.", { status: 413 });
-  return { image: image2, read };
+  return { image: image2, read, ...screens !== void 0 ? { screens } : {} };
 }
 async function withChromePage(chrome, options, work) {
   const profile = mkdtempSync(join9(tmpdir(), "open-artifacts-snapshot-"));
@@ -8365,7 +8437,7 @@ async function capturePage(chrome, request, format, frameCapture = false) {
     if (frameCapture) {
       await page2.send("Page.addScriptToEvaluateOnNewDocument", {
         source: `if (window === window.top) document.addEventListener('readystatechange', () => {
-          document.documentElement?.setAttribute('data-frame-capture', '');
+          document.documentElement?.setAttribute('data-frame-capture', 'still');
         }, { once: true });`
       });
     }
@@ -8387,7 +8459,12 @@ async function capturePage(chrome, request, format, frameCapture = false) {
       clip = areaIn(await page2.evaluate(request.area), request);
     }
     await sleep2(request.settleMs ?? 1500);
-    if (inner) await inner.prepare();
+    let screens;
+    if (request.screen) {
+      screens = (inner ? await inner.screen(request.screen, PREVIEW_SCREENS) : await page2.evaluate(screenScript(request.screen, PREVIEW_SCREENS))) ?? 1;
+      if (request.screen > screens) throw new OpenArtifactsError("no_page", `No page ${request.screen}: there are ${screens}.`, { status: 400 });
+      if (request.screen > 1) await sleep2(500);
+    } else if (inner) await inner.prepare();
     if (clip && request.area) clip = areaIn(await page2.evaluate(request.area), request) ?? clip;
     const capture = async () => (await page2.send("Page.captureScreenshot", {
       format,
@@ -8397,6 +8474,7 @@ async function capturePage(chrome, request, format, frameCapture = false) {
     const readNow = async () => request.read ? Promise.race([page2.evaluate(request.read, true), sleep2(1e4).then(() => void 0)]) : void 0;
     const data = await capture();
     const read = await readNow();
+    if (request.screen) return { data, read, screens };
     return inner ? { data, read, inner: await inner.finish(capture, request.read ? readNow : void 0, data) } : { data, read };
   });
 }
@@ -8713,13 +8791,16 @@ var snapshotAction = {
 var previewAction = {
   hidden: true,
   effect: "read",
-  run: async (artifact) => {
+  run: async (artifact, args) => {
     const site = artifact.site;
     if (!(site instanceof FrameSite)) throw new FrameError("not_found", `${artifact.id} is not open here.`, 404);
+    const screen = args.page === void 0 ? 1 : args.page;
+    if (typeof screen !== "number" || !Number.isSafeInteger(screen) || screen < 1) throw new FrameError("invalid_argument", "Preview page must be a positive integer.", 400);
     const visit = site.beginSnapshot();
     try {
-      const { image: image2 } = await snapshotPreview({ url: visit.url, width: 1100, height: 680, ready: SHELL_READY });
-      return { image: image2 };
+      const page2 = { origins: [site.contentOrigin], skip: (url) => runtimeAddress(url, site.contentOrigin) };
+      const { image: image2, screens = 1 } = await snapshotPreview({ url: visit.url, width: 1100, height: 680, ready: SHELL_READY, page: page2, screen });
+      return { image: image2, ...screens > 1 ? { page: screen, count: screens } : {} };
     } finally {
       visit.end();
     }

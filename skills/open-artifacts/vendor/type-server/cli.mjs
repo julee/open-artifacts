@@ -932,7 +932,9 @@ var init_library = __esm({
       /**
        * Type packages (`type-package.ts`). `types.preview`: a package's bytes (`Content-Type: application/octet-stream`,
        * `?name=`) or `{ url }`, read and checked and kept by sha256: {@link TypePackagePreview}. `types.install`:
-       * `{ sha256, as? }`, the bytes the preview kept, never fetched again. `types.uninstall`: `{ id }`, or `{ id, scope: 'user' }`
+       * `{ sha256, as?, counted? }`, the bytes the preview kept, never fetched again. `counted` is about a template of the
+       * official marketplace: true, the person was shown that this install adds one to its public count; false, it must not;
+       * left out, whatever the statistics say (`statistics.ts`). `types.uninstall`: `{ id }`, or `{ id, scope: 'user' }`
        * for a type of the person's own types folder that a marketplace or a site lists ("Published from this computer"):
        * its folder goes to `<home>/trash/types/`, never deleted. `types.update`:
        * `{ id }` previews the recorded source again; `{ id, sha256 }` installs that preview. Install, uninstall and update
@@ -1034,7 +1036,19 @@ var init_library = __esm({
        * `media.list`, `media.set`, `media.remove`, `media.test`, `media.describe`, `media.install`. The person's: every
        * route but the list is refused from another origin and inside an agent's session, and none answers a key.
        */
-      ...MEDIA_LIBRARY_ROUTES
+      ...MEDIA_LIBRARY_ROUTES,
+      /**
+       * Anonymous statistics (bodies in statistics.ts). `statistics` (`GET`): whether anything is sent and why not, what goes
+       * next, and what was sent ({@link StatisticsView}); the others answer the same. `statistics.notice` (`POST { where }`):
+       * the notice is before a person now (the home page, or a terminal), which is what lets counting begin.
+       * `statistics.set` (`POST { on }`): the person's switch; off drops what was not sent. `statistics.clear` (`POST {}`):
+       * empties the list of what was sent. The person's: the writes are refused from another origin and inside an agent's
+       * session.
+       */
+      statistics: "statistics",
+      statisticsNotice: "statistics.notice",
+      statisticsSet: "statistics.set",
+      statisticsClear: "statistics.clear"
     };
     DOWNLOADS_ENV = "OPEN_ARTIFACTS_DOWNLOADS";
   }
@@ -1452,8 +1466,8 @@ function annotationAtPhrase(at2) {
   if (!at2 || typeof at2 !== "object") return "";
   const parts2 = [];
   const { t, frame, fps, timecode, version: version2, ratio, played, to, toFrame, ...rest } = at2;
-  const film = typeof t === "number" || typeof frame === "number";
-  if (film) {
+  const film2 = typeof t === "number" || typeof frame === "number";
+  if (film2) {
     if (typeof t === "number") parts2.push(`second ${secondsText(t)} of the film`);
     if (typeof frame === "number") parts2.push(`frame ${n(frame)}${typeof fps === "number" ? ` at ${n(fps)} fps` : ""}`);
     else if (typeof fps === "number") parts2.push(`${n(fps)} fps`);
@@ -1543,8 +1557,8 @@ function annotationMarkLines(annotation2, { sameUnits = true, place } = {}) {
   if (!marks.length) return [];
   const units = sameUnits ? "same units" : `in ${annotationSpacePhrase(annotation2.space)}`;
   const drawnAt = annotation2.space.at ? annotationAtPhrase(annotation2.space.at) : "";
-  const placeAt2 = place?.at ? annotationAtPhrase(place.at) : "";
-  const elsewhere = drawnAt && placeAt2 && drawnAt !== placeAt2 ? `drawn at ${drawnAt}, ` : "";
+  const placeAt3 = place?.at ? annotationAtPhrase(place.at) : "";
+  const elsewhere = drawnAt && placeAt3 && drawnAt !== placeAt3 ? `drawn at ${drawnAt}, ` : "";
   const steps = marks.filter((mark) => mark.kind === "step").length;
   const seen = steps ? ` (the person sees the steps' numbers, not this list's)` : "";
   return [`Marks (${marks.length}), ${elsewhere}${units}${seen}:`, ...marks.map((mark, i) => `  ${i + 1}. ${annotationMarkPhrase(mark, annotation2.targets ?? [], { steps })}`)];
@@ -1793,12 +1807,13 @@ var init_network = __esm({
 });
 
 // packages/protocol/src/share.ts
-var WEB_SHARE_PREVIEW_MAX_BYTES, WEB_SHARE_ORIGIN_MAX_BYTES;
+var DEFAULT_SHARE_ENDPOINT, WEB_SHARE_PREVIEW_MAX_BYTES, WEB_SHARE_ORIGIN_MAX_BYTES;
 var init_share = __esm({
   "packages/protocol/src/share.ts"() {
     "use strict";
     init_legacy_wire();
     init_network();
+    DEFAULT_SHARE_ENDPOINT = "https://open-artifacts.ai";
     WEB_SHARE_PREVIEW_MAX_BYTES = 1 << 20;
     WEB_SHARE_ORIGIN_MAX_BYTES = 64 * 1024;
   }
@@ -2564,6 +2579,21 @@ var init_mcp = __esm({
   }
 });
 
+// packages/protocol/src/mcp-card.ts
+function withCardPageReady(html) {
+  const script = `<script>(()=>{if(parent===window)return;const end=Date.now()+20000,look=()=>{const b=document.body;if(document.readyState==='complete'&&b&&(b.innerText.trim()||document.querySelector('img,canvas,svg,iframe,video')))setTimeout(()=>parent.postMessage({type:'${CARD_PAGE_READY}'},'*'),300);else if(Date.now()<end)setTimeout(look,150)};look()})()</script>`;
+  const at2 = html.search(/<\/body>/i);
+  return at2 < 0 ? html + script : html.slice(0, at2) + script + html.slice(at2);
+}
+var CARD_PAGE_READY;
+var init_mcp_card = __esm({
+  "packages/protocol/src/mcp-card.ts"() {
+    "use strict";
+    init_shell();
+    CARD_PAGE_READY = "open-artifacts:page-ready";
+  }
+});
+
 // packages/protocol/src/mcp-feedback.ts
 var init_mcp_feedback = __esm({
   "packages/protocol/src/mcp-feedback.ts"() {
@@ -3029,7 +3059,9 @@ var init_template = __esm({
       needs: 10,
       related: 10,
       /** A value the person fills in (a pasted text may be long). */
-      value: 2e4
+      value: 2e4,
+      /** The whole prompt of a start form (`artifacts.create`'s `start.request`): every input at its longest fits. */
+      request: 5e5
     });
     PREVIEW_EXTENSIONS = Object.freeze([".webp", ".png", ".jpg", ".jpeg"]);
     GALLERY_CATEGORIES = Object.freeze([
@@ -3061,6 +3093,45 @@ var init_start_files = __esm({
       bytes: 25 * 1024 * 1024,
       name: 120
     });
+  }
+});
+
+// packages/protocol/src/statistics.ts
+var STATISTICS_ENDPOINT, STATISTICS_PAGE, STATISTICS_HOLD_MS, STATISTICS_PLATFORMS, STATISTICS_AGENTS, DAY_MS;
+var init_statistics = __esm({
+  "packages/protocol/src/statistics.ts"() {
+    "use strict";
+    init_marketplace();
+    init_share();
+    init_type_authoring();
+    STATISTICS_ENDPOINT = DEFAULT_SHARE_ENDPOINT;
+    STATISTICS_PAGE = `${STATISTICS_ENDPOINT}/stats/`;
+    STATISTICS_HOLD_MS = 24 * 60 * 60 * 1e3;
+    STATISTICS_PLATFORMS = Object.freeze(["darwin-arm64", "darwin-x64", "win32-x64", "win32-arm64", "linux-x64", "linux-arm64"]);
+    STATISTICS_AGENTS = Object.freeze([
+      "antigravity",
+      "chatgpt",
+      "claude-code",
+      "codex",
+      "copilot",
+      "cursor",
+      "devin",
+      "doubao",
+      "dsh",
+      "gemini",
+      "grok",
+      "grok-bot",
+      "hermes",
+      "kimi",
+      "minimax",
+      "omp",
+      "opencode",
+      "orca",
+      "pi",
+      "workbuddy",
+      "zcode"
+    ]);
+    DAY_MS = 24 * 60 * 60 * 1e3;
   }
 });
 
@@ -3340,6 +3411,7 @@ var init_src = __esm({
     init_skill();
     init_settings();
     init_mcp();
+    init_mcp_card();
     init_mcp_modern();
     init_mcp_events();
     init_mcp_feedback();
@@ -3359,6 +3431,7 @@ var init_src = __esm({
     init_template();
     init_start_files();
     init_marketplace();
+    init_statistics();
     init_stream();
     init_pending();
     init_legacy_wire();
@@ -5435,11 +5508,12 @@ var init_agent = __esm({
 });
 
 // packages/motion-core/src/units.ts
-var filmSeconds;
+var filmSeconds, playSeconds;
 var init_units = __esm({
   "packages/motion-core/src/units.ts"() {
     "use strict";
     filmSeconds = (value3) => value3;
+    playSeconds = (value3) => value3;
   }
 });
 
@@ -5462,6 +5536,9 @@ function parseJsonRecord(text, maxChars = MAX_RECORD_CHARS) {
     return null;
   }
 }
+function readRecordInput(input) {
+  return typeof input === "string" ? parseJsonRecord(input) : isPlainObject(input) ? input : null;
+}
 function storeBytes(value3) {
   const text = JSON.stringify(value3) ?? "";
   return utf8Bytes2(text) + 5 * (text.match(/[<>&]/g)?.length ?? 0) + 3 * (text.match(/[\u2028\u2029]/g)?.length ?? 0);
@@ -5475,7 +5552,7 @@ function clipVisibleText(input, max) {
   if (typeof input !== "string") return "";
   return Array.from(input).slice(0, max).join("").replace(HIDDEN_OR_EMOJI_PATTERN, (_match, emoji) => emoji ?? " ");
 }
-var isPlainObject, isFiniteNumber, MAX_RECORD_CHARS, encoder, utf8Bytes2, formatKib, formatMib, HIDDEN_OR_EMOJI_PATTERN;
+var isPlainObject, isFiniteNumber, MAX_RECORD_CHARS, encoder, utf8Bytes2, formatKib, formatMib, INVISIBLE_RUN_PATTERN, HIDDEN_OR_EMOJI_PATTERN, hasVisibleText;
 var init_json = __esm({
   "packages/motion-core/src/json.ts"() {
     "use strict";
@@ -5486,7 +5563,9 @@ var init_json = __esm({
     utf8Bytes2 = (text) => encoder.encode(text).length;
     formatKib = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(2)} MiB` : `${(bytes / 1024).toFixed(1)} KiB`;
     formatMib = (bytes) => `${bytes / 1024 / 1024} MiB`;
+    INVISIBLE_RUN_PATTERN = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Noncharacter_Code_Point}\p{Default_Ignorable_Code_Point}⠀￼\u{16fe4}\s]+/gu;
     HIDDEN_OR_EMOJI_PATTERN = new RegExp("(\\p{Extended_Pictographic}[\uFE0F\\p{Emoji_Modifier}]?(?:\u200D\\p{Extended_Pictographic}[\uFE0F\\p{Emoji_Modifier}]?)*|[0-9#*]\uFE0F?\u20E3)|[\\p{Cc}\\p{Cf}\\p{Co}\\p{Cs}\\p{Zl}\\p{Zp}\\p{Noncharacter_Code_Point}\\p{Default_Ignorable_Code_Point}\u2800\uFFFC\\u{16fe4}]+", "gu");
+    hasVisibleText = (input) => typeof input === "string" && input.replace(INVISIBLE_RUN_PATTERN, "") !== "";
   }
 });
 
@@ -5813,6 +5892,16 @@ var init_documents = __esm({
 });
 
 // packages/motion-core/src/records/common.ts
+function readVersionOneRecord(input, key2) {
+  const record5 = readRecordInput(input);
+  return record5 !== null && record5.v === FILM_SCHEMA_VERSION && Array.isArray(record5[key2]) ? record5 : null;
+}
+function recordAbout(record5) {
+  return record5 !== null && hasVisibleText(record5.about) ? record5.about : void 0;
+}
+function normalizeSceneLabel(input) {
+  return Array.from(input.slice(0, 2 * MAX_SCENE_NAME_CHARS)).slice(0, MAX_SCENE_NAME_CHARS).join("").replace(INVISIBLE_RUN_PATTERN, " ").trim();
+}
 var matching;
 var init_common = __esm({
   "packages/motion-core/src/records/common.ts"() {
@@ -6098,6 +6187,109 @@ var init_media_names = __esm({
 });
 
 // packages/motion-core/src/records/recut.ts
+function isAllowedRecutDuration(filmDur, playDur) {
+  return playDur >= filmDur * MIN_SCENE_DURATION_SCALE - 1e-9 && playDur <= filmDur * MAX_SCENE_DURATION_SCALE + 1e-9 && playDur >= Math.min(MIN_SHORT_SCENE_SECONDS, filmDur) && playDur <= MAX_FILM_SECONDS;
+}
+function parseEntry(item) {
+  if (!isPlainObject(item)) return null;
+  const target = isSceneId(item.id) ? { by: "id", id: item.id } : item.id === void 0 && Number.isInteger(item.part) && item.part >= 0 && item.part < MAX_RECUT_SCENES ? { by: "part", part: item.part } : null;
+  if (target === null) return null;
+  const entry2 = { target };
+  const dur = item.dur;
+  if (isPlainObject(dur) && isFiniteNumber(dur.was) && isFiniteNumber(dur.v)) {
+    const was = dur.was;
+    const v = dur.v;
+    if ([was - SCENE_DURATION_EPSILON, was, was + SCENE_DURATION_EPSILON].some((film2) => isSceneDuration(film2) && isAllowedRecutDuration(film2, v)))
+      entry2.dur = { was, v };
+  }
+  const name = item.name;
+  if (isPlainObject(name) && typeof name.was === "string" && name.was.length <= MAX_SCENE_NAME_CHARS) {
+    const label2 = typeof name.v === "string" ? normalizeSceneLabel(name.v) : "";
+    entry2.name = { was: name.was, ...label2 !== "" ? { v: label2 } : {} };
+  }
+  if (target.by === "id") {
+    const place = item.place;
+    if (isPlainObject(place) && isFiniteNumber(place.was) && Math.abs(place.was) < 100 && isFiniteNumber(place.v) && Number.isInteger(place.v) && place.v >= 0 && place.v < MAX_RECUT_SCENES)
+      entry2.place = { was: place.was, v: place.v };
+    const trim = item.trim;
+    if (isPlainObject(trim) && isSceneDuration(trim.was) && isFiniteNumber(trim.from) && isFiniteNumber(trim.to))
+      entry2.trim = { was: trim.was, from: trim.from, to: trim.to };
+    const split2 = item.split;
+    if (isPlainObject(split2) && isSceneId(split2.of) && split2.of !== target.id && isSceneDuration(split2.was) && isFiniteNumber(split2.at))
+      entry2.split = { of: split2.of, was: split2.was, at: split2.at };
+    const gone = item.gone;
+    if (isPlainObject(gone) && isSceneDuration(gone.was)) entry2.gone = { was: gone.was };
+    const enter = item.enter;
+    if (isPlainObject(enter) && isEnterChoice(enter.was) && isEnterChoice(enter.v) && enter.was !== enter.v) entry2.enter = { was: enter.was, v: enter.v };
+  }
+  return entry2;
+}
+function parseRecutRecord(input) {
+  const record5 = readVersionOneRecord(input, "scenes");
+  if (record5 === null) return { scenes: [] };
+  const scenes = record5.scenes.slice(0, MAX_RECUT_SCENES).flatMap((item) => {
+    const entry2 = parseEntry(item);
+    return entry2 === null ? [] : [entry2];
+  });
+  const about = recordAbout(record5);
+  return { ...about !== void 0 ? { about } : {}, scenes };
+}
+function entryMatchesPart(entry2, part, index) {
+  if (part.key !== null) return entry2.target.by === "id" && entry2.target.id === part.key;
+  return entry2.target.by === "part" && entry2.target.part === index && entry2.name?.was === part.own;
+}
+function trimSpan(trim, whole) {
+  if (Math.abs(trim.was - whole) > SCENE_DURATION_EPSILON || trim.from < 0 || trim.to > whole + SCENE_DURATION_EPSILON) return null;
+  const from2 = trim.from <= SCENE_DURATION_EPSILON ? 0 : trim.from;
+  const to = trim.to >= whole - SCENE_DURATION_EPSILON ? whole : trim.to;
+  const keepsEnough = to - from2 >= MIN_SHORT_SCENE_SECONDS - 1e-9;
+  return keepsEnough && (from2 > 0 || to < whole) ? [from2, to] : null;
+}
+function trimmedLength(trim, whole) {
+  const span = trim == null ? null : trimSpan(trim, whole);
+  return span === null ? whole : round6(span[1] - span[0]);
+}
+function partRecut(record5, parts2, index) {
+  const part = parts2[index];
+  const result = { trim: null, dur: null, name: null, enter: null };
+  if (part === void 0) return result;
+  const whole = wholeLength(part);
+  for (const entry2 of record5.scenes)
+    if (entry2.trim !== void 0 && entryMatchesPart(entry2, part, index) && trimSpan(entry2.trim, whole) !== null) result.trim = entry2.trim;
+  const shown = trimmedLength(result.trim, whole);
+  for (const entry2 of record5.scenes) {
+    if (!entryMatchesPart(entry2, part, index)) continue;
+    if (entry2.place) result.place = entry2.place;
+    const { enter, dur, name } = entry2;
+    const enterHolds = enter !== void 0 && (part.enter === void 0 || part.enter === enter.was);
+    if (enterHolds) result.enter = enter;
+    const durHolds = dur !== void 0 && Math.abs(shown - dur.was) <= SCENE_DURATION_EPSILON && isAllowedRecutDuration(shown, dur.v);
+    if (durHolds) result.dur = dur;
+    const renamed = name !== void 0 && name.v !== void 0 && part.own === name.was ? name.v : void 0;
+    if (renamed !== void 0 && name !== void 0) result.name = { was: name.was, v: renamed };
+  }
+  return result;
+}
+function recutByPart(record5, parts2) {
+  return parts2.map((_part, index) => partRecut(record5, parts2, index));
+}
+function recutExceedsFilmLimit(record5, parts2) {
+  const values = recutByPart(record5, parts2);
+  if (!values.some((value3) => value3.dur !== null)) return false;
+  const total = parts2.reduce((sum2, part, index) => sum2 + (values[index].dur?.v ?? trimmedLength(values[index].trim, wholeLength(part))), 0);
+  return Math.round(total * 1e6) / 1e6 > MAX_FILM_SECONDS;
+}
+function goneSceneIds(record5, scenes) {
+  const hidden = new Set(
+    scenes.filter(
+      (scene) => record5.scenes.some(
+        (entry2) => entry2.target.by === "id" && entry2.target.id === scene.id && entry2.gone !== void 0 && Math.abs(entry2.gone.was - scene.dur) <= SCENE_DURATION_EPSILON
+      )
+    ).map((scene) => scene.id)
+  );
+  return hidden.size < scenes.length ? hidden : /* @__PURE__ */ new Set();
+}
+var MAX_RECUT_SCENES, MIN_SCENE_DURATION_SCALE, MAX_SCENE_DURATION_SCALE, MIN_SHORT_SCENE_SECONDS, SCENE_DURATION_EPSILON, MAX_SPLIT_SCENES, isSceneDuration, isEnterChoice, wholeLength, round6;
 var init_recut = __esm({
   "packages/motion-core/src/records/recut.ts"() {
     "use strict";
@@ -6106,10 +6298,106 @@ var init_recut = __esm({
     init_names();
     init_enter();
     init_common();
+    MAX_RECUT_SCENES = 33;
+    MIN_SCENE_DURATION_SCALE = 0.5;
+    MAX_SCENE_DURATION_SCALE = 3;
+    MIN_SHORT_SCENE_SECONDS = 1;
+    SCENE_DURATION_EPSILON = 1e-3;
+    MAX_SPLIT_SCENES = 32;
+    isSceneDuration = (value3) => isFiniteNumber(value3) && value3 > 0 && value3 <= MAX_FILM_SECONDS;
+    isEnterChoice = (value3) => typeof value3 === "string" && ENTER_CHOICES.includes(value3);
+    wholeLength = (part) => part.whole ?? part.filmDur;
+    round6 = (value3) => Math.round(value3 * 1e6) / 1e6;
   }
 });
 
 // packages/motion-core/src/clock.ts
+function mapThroughParts(spans, t, end, inverted, reverse) {
+  if (spans.length === 0 || t < 0) return t;
+  const last = spans[spans.length - 1];
+  const fromEnd = last.fromStart + last.fromDur;
+  if (t >= fromEnd) {
+    if (reverse && inverted && last.toStart + last.toDur < end && t - fromEnd <= 1e-6) return last.toStart + last.toDur - 1e-6;
+    return end + (t - fromEnd);
+  }
+  let found = spans[0];
+  for (const span of spans) if (span.fromStart <= t + (inverted ? 1e-10 : 0)) found = span;
+  if (inverted && !reverse && t >= found.fromStart + found.fromDur - 1e-10) {
+    const next = spans.find((span) => span.fromStart >= t);
+    if (next) return next.toStart;
+  }
+  if (found.fromDur <= 0) return found.toStart;
+  const local = Math.max(0, Math.min(t - found.fromStart, found.fromDur));
+  if (inverted && !reverse && found.toStart + found.toDur >= end - 1e-9 && local > found.fromDur - 101e-8) return end;
+  return found.toStart + Math.min(found.toDur - (inverted && reverse ? 1e-6 : 0), local * found.toDur / found.fromDur);
+}
+function lastStartingBy(starts, t) {
+  let index = starts.length === 0 ? -1 : 0;
+  starts.forEach((start, at2) => {
+    if (start <= t + 1e-6) index = at2;
+  });
+  return index;
+}
+function buildClock(inputs, recut = null) {
+  const recutParts = inputs.map((part) => ({ key: part.key, own: part.name, filmDur: part.dur, ...cutOf(part) }));
+  const values = recut === null ? inputs.map(() => ({ dur: null, name: null })) : recutByPart(recut, recutParts);
+  const overLimit = recut !== null && recutExceedsFilmLimit(recut, recutParts);
+  let filmAt = 0;
+  let playAt = 0;
+  const parts2 = inputs.map((input, index) => {
+    const value3 = values[index];
+    const playDur = !overLimit && value3.dur !== null ? value3.dur.v : input.dur;
+    if (input.start !== void 0) filmAt = input.start;
+    const part = {
+      key: input.key,
+      own: input.name,
+      label: value3.name?.v ?? input.name,
+      renamed: value3.name?.v ?? null,
+      filmStart: filmSeconds(round62(filmAt)),
+      filmDur: input.dur,
+      playStart: playSeconds(round62(playAt)),
+      playDur: playSeconds(playDur),
+      retimed: playDur !== input.dur,
+      ...cutOf(input)
+    };
+    filmAt += input.dur;
+    playAt += playDur;
+    return part;
+  });
+  const retimed = parts2.some((part) => part.retimed || Math.abs(part.filmStart - part.playStart) > 1e-6);
+  const toPlaySpans = parts2.map((part) => ({
+    fromStart: part.filmStart,
+    fromDur: part.filmDur,
+    toStart: part.playStart,
+    toDur: part.playDur
+  }));
+  const toFilmSpans = parts2.map((part) => ({
+    fromStart: part.playStart,
+    fromDur: part.playDur,
+    toStart: part.filmStart,
+    toDur: part.filmDur
+  }));
+  const byFilm = parts2.map((p, i) => ({ i, start: p.filmStart })).sort((a, b) => a.start - b.start);
+  const inverted = byFilm.some((p, i) => p.i !== i);
+  const filmStarts = byFilm.map((p) => p.start);
+  if (inverted) {
+    toPlaySpans.sort((a, b) => a.fromStart - b.fromStart);
+    filmAt = Math.max(...parts2.map((p) => p.filmStart + p.filmDur));
+  }
+  const playStarts = parts2.map((part) => part.playStart);
+  return {
+    parts: parts2,
+    filmTotal: filmSeconds(round62(filmAt)),
+    playTotal: playSeconds(round62(playAt)),
+    retimed,
+    overLimit,
+    toPlay: (t) => retimed ? playSeconds(mapThroughParts(toPlaySpans, t, playAt, inverted, false)) : playSeconds(t),
+    toFilm: (t) => retimed ? filmSeconds(mapThroughParts(toFilmSpans, t, filmAt, inverted, true)) : filmSeconds(t),
+    partAtPlay: (t) => lastStartingBy(playStarts, t),
+    partAtFilm: (t) => byFilm[lastStartingBy(filmStarts, t)]?.i ?? -1
+  };
+}
+var round62, cutOf;
 var init_clock = __esm({
   "packages/motion-core/src/clock.ts"() {
     "use strict";
@@ -6117,6 +6405,12 @@ var init_clock = __esm({
     init_limits();
     init_recut();
     init_units();
+    round62 = (value3) => Math.round(value3 * 1e6) / 1e6;
+    cutOf = (part) => ({
+      ...part.whole !== void 0 ? { whole: part.whole } : {},
+      ...part.trimFrom !== void 0 ? { trimFrom: part.trimFrom } : {},
+      ...part.piece !== void 0 ? { piece: part.piece } : {}
+    });
   }
 });
 
@@ -6568,6 +6862,32 @@ var init_hand_title_times = __esm({
 });
 
 // packages/motion-core/src/records/scene-order.ts
+function placedSceneIds(keys, record5) {
+  const marks = /* @__PURE__ */ new Map();
+  for (const row of record5.scenes) if (row.target.by === "id" && row.place) marks.set(row.target.id, row.place);
+  const known = keys.filter((key2) => marks.has(key2));
+  if (known.length < 2 || known.some((key2, i) => i && marks.get(known[i - 1]).was > marks.get(key2).was)) return [...keys];
+  const start = keys.indexOf(known[0]);
+  const end = keys.lastIndexOf(known.at(-1));
+  const groups = /* @__PURE__ */ new Map();
+  let current3 = [];
+  for (const key2 of keys.slice(start, end + 1)) {
+    if (marks.has(key2)) {
+      current3 = [];
+      groups.set(key2, current3);
+    }
+    current3.push(key2);
+  }
+  known.sort((a, b) => marks.get(a).v - marks.get(b).v);
+  return [...keys.slice(0, start), ...known.flatMap((k) => groups.get(k)), ...keys.slice(end + 1)];
+}
+function inPlayOrder(items, record5, identify) {
+  if (!record5.scenes.some((row) => row.place)) return items.slice();
+  const lookup2 = new Map(items.map((item) => [identify(item), item]));
+  if (lookup2.size !== items.length || lookup2.has(null)) return items.slice();
+  const keys = [...lookup2.keys()].filter((key2) => key2 !== null);
+  return placedSceneIds(keys, record5).map((k) => lookup2.get(k));
+}
 var init_scene_order = __esm({
   "packages/motion-core/src/records/scene-order.ts"() {
     "use strict";
@@ -6575,6 +6895,40 @@ var init_scene_order = __esm({
 });
 
 // packages/motion-core/src/records/recut-trims.ts
+function splitScenes(scenes, record5) {
+  return inPlayOrder(sourcePieces(scenes, record5), record5, (scene) => scene.id);
+}
+function sourcePieces(scenes, record5) {
+  if (scenes.some((scene) => !(scene.dur > 0))) return [...scenes];
+  const ids = new Set(scenes.map((scene) => scene.id));
+  const cuts = [];
+  for (const entry2 of record5.scenes) {
+    if (entry2.target.by !== "id" || entry2.split === void 0 || ids.has(entry2.target.id)) continue;
+    ids.add(entry2.target.id);
+    cuts.push({ id: entry2.target.id, ...entry2.split });
+  }
+  cuts.sort((a, b) => a.at - b.at);
+  let room = MAX_SPLIT_SCENES - scenes.length;
+  const listed2 = scenes.flatMap((scene) => {
+    const starts = [{ id: scene.id, at: 0 }];
+    for (const cut of cuts) {
+      const last = starts[starts.length - 1].at;
+      const fits = cut.at - last >= MIN_SHORT_SCENE_SECONDS - 1e-9 && scene.dur - cut.at >= MIN_SHORT_SCENE_SECONDS - 1e-9;
+      if (cut.of !== scene.id || Math.abs(cut.was - scene.dur) > SCENE_DURATION_EPSILON || !fits || room <= 0) continue;
+      starts.push({ id: cut.id, at: cut.at });
+      room -= 1;
+    }
+    if (starts.length === 1) return [scene];
+    return starts.map((start, index) => ({
+      ...scene,
+      id: start.id,
+      dur: round63((starts[index + 1]?.at ?? scene.dur) - start.at),
+      piece: { of: scene.id, from: film(start.at), was: film(scene.dur) }
+    }));
+  });
+  return listed2;
+}
+var round63, film;
 var init_recut_trims = __esm({
   "packages/motion-core/src/records/recut-trims.ts"() {
     "use strict";
@@ -6582,6 +6936,8 @@ var init_recut_trims = __esm({
     init_limits();
     init_names();
     init_recut();
+    round63 = (value3) => Math.round(value3 * 1e6) / 1e6;
+    film = (value3) => value3;
   }
 });
 
@@ -8303,9 +8659,9 @@ function asFilmModule(data2) {
 }
 function versionFilmDocuments(documents, id, versions = readFilmVersions(documents)) {
   if (id === null || !versions.records.some((record5) => record5.id === id)) {
-    const film = /* @__PURE__ */ new Map();
-    for (const [path22, data2] of documents) if (isFilmPath(path22)) film.set(path22, data2);
-    return film;
+    const film2 = /* @__PURE__ */ new Map();
+    for (const [path22, data2] of documents) if (isFilmPath(path22)) film2.set(path22, data2);
+    return film2;
   }
   const out = /* @__PURE__ */ new Map();
   for (const [path22, data2] of documents) if (path22 === FILM_META_PATH || path22 === `${MODULES_COLLECTION}/${CLIP_MUSIC_MODULE}` || path22.startsWith(`${ASSETS_COLLECTION}/`)) out.set(path22, data2);
@@ -9885,11 +10241,28 @@ var init_subrip = __esm({
 });
 
 // packages/motion-core/src/review.ts
-var SOCIAL_BOX;
+function floorToFrame(seconds4, fps) {
+  const rate2 = wholeRate(fps);
+  const safe = Number.isFinite(seconds4) && seconds4 > 0 ? seconds4 : 0;
+  return Math.floor(safe * rate2 + HAIR) / rate2;
+}
+function readMoment(fragment) {
+  const found = MOMENT.exec(fragment);
+  return found === null ? null : { t: Number(found[2]), watch: found[1] !== void 0 };
+}
+function momentFragment(seconds4, fps, watch3) {
+  const at2 = Math.round(floorToFrame(seconds4, fps) * 1e3) / 1e3;
+  const fragment = `#${watch3 ? "watch-" : ""}t${at2}`;
+  return readMoment(fragment) === null ? `#${watch3 ? "watch-" : ""}t0` : fragment;
+}
+var HAIR, wholeRate, MOMENT, SOCIAL_BOX;
 var init_review = __esm({
   "packages/motion-core/src/review.ts"() {
     "use strict";
     init_shape_ratio();
+    HAIR = 1e-6;
+    wholeRate = (fps) => Number.isFinite(fps) && fps > 0 ? Math.round(fps) : 60;
+    MOMENT = /^#?(watch-)?t(\d{1,6}(?:\.\d{1,3})?)$/;
     SOCIAL_BOX = { top: 250 / 1920 * 100, right: 120 / 1080 * 100, bottom: 670 / 1920 * 100, left: 80 / 1080 * 100 };
   }
 });
@@ -45106,11 +45479,34 @@ var init_note_css = __esm({
 });
 
 // packages/design-core/src/note-media.ts
+function cleanCrop(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return void 0;
+  const value3 = raw;
+  const crop2 = {
+    zoom: round(within(value3.zoom, 1, MAX_CROP_ZOOM, UNCROPPED.zoom), 4),
+    x: round(within(value3.x, 0, 1, UNCROPPED.x), 5),
+    y: round(within(value3.y, 0, 1, UNCROPPED.y), 5)
+  };
+  return isUncropped(crop2) ? void 0 : crop2;
+}
+function isUncropped(crop2) {
+  return crop2.zoom === UNCROPPED.zoom && crop2.x === UNCROPPED.x && crop2.y === UNCROPPED.y;
+}
 function cropApplies(css) {
   return cleanNoteCss(css)?.["object-fit"] === "cover";
 }
 function isUploadAddress(value3) {
   return typeof value3 === "string" && /^\/_blob\/[A-Za-z0-9_-]{1,128}$/.test(value3);
+}
+function cleanNoteMedia(note) {
+  if (note.kind !== "image") return;
+  if ("crop" in note) {
+    const crop2 = cropApplies(note.css) ? cleanCrop(note.crop) : void 0;
+    if (crop2) note.crop = crop2;
+    else delete note.crop;
+  }
+  if ("video" in note && !isUploadAddress(note.video)) delete note.video;
+  for (const key2 of SETTING_KEYS2) if (key2 in note && (note.video === void 0 || note[key2] !== VIDEO_SETTINGS[key2])) delete note[key2];
 }
 function droppedNoteMedia(note) {
   if (note.kind !== "image") return [];
@@ -45123,17 +45519,31 @@ function droppedNoteMedia(note) {
   }
   return dropped;
 }
-var VIDEO_SETTINGS, SETTING_KEYS2;
+var UNCROPPED, MAX_CROP_ZOOM, round, within, VIDEO_SETTINGS, SETTING_KEYS2;
 var init_note_media = __esm({
   "packages/design-core/src/note-media.ts"() {
     "use strict";
     init_note_css();
+    UNCROPPED = { zoom: 1, x: 0.5, y: 0.5 };
+    MAX_CROP_ZOOM = 50;
+    round = (value3, places) => {
+      const scale3 = 10 ** places;
+      return Math.round(value3 * scale3) / scale3;
+    };
+    within = (value3, min, max, fallback) => typeof value3 === "number" && Number.isFinite(value3) ? Math.min(max, Math.max(min, value3)) : fallback;
     VIDEO_SETTINGS = { videoStart: "click", videoLoop: "off", videoSound: "on", videoCover: "custom" };
     SETTING_KEYS2 = Object.keys(VIDEO_SETTINGS);
   }
 });
 
 // packages/design-core/src/canvas.ts
+function sectionSide(value3, fallback) {
+  if (value3 === void 0 || !Number.isFinite(value3)) return fallback;
+  return Math.max(SECTION_MIN, Math.min(SECTION_MAX, Math.round(value3)));
+}
+function isLinkKind(value3) {
+  return typeof value3 === "string" && LINK_KINDS.includes(value3);
+}
 function noteFontSize(size3, kind) {
   if (typeof size3 === "number" && Number.isFinite(size3)) return Math.max(8, Math.min(400, Math.round(size3)));
   const sizes = { s: 14, m: 24, l: 40, xl: 72, xxl: 120 };
@@ -45152,6 +45562,114 @@ function emptyCanvas(title, now2 = /* @__PURE__ */ new Date()) {
     designSystems: []
   };
 }
+function normalizeCanvas(input) {
+  const raw = isRecord12(input) ? input : {};
+  const boards = {};
+  if (isRecord12(raw.boards)) {
+    for (const [path22, entry2] of Object.entries(raw.boards)) {
+      if (!isRecord12(entry2)) continue;
+      boards[path22] = {
+        ...entry2,
+        x: finite2(entry2.x, 0),
+        y: finite2(entry2.y, 0),
+        w: clampSize(entry2.w, 880),
+        h: clampSize(entry2.h, 560)
+      };
+      if (Array.isArray(entry2.guides)) {
+        boards[path22].guides = entry2.guides.filter((g) => isRecord12(g) && ["grid", "rows", "columns"].includes(String(g.kind))).slice(0, MAX_GUIDES);
+      } else delete boards[path22].guides;
+    }
+  }
+  const seen = /* @__PURE__ */ new Set();
+  const order2 = [];
+  for (const path22 of Array.isArray(raw.order) ? raw.order : []) {
+    if (typeof path22 === "string" && boards[path22] && !seen.has(path22)) {
+      seen.add(path22);
+      order2.push(path22);
+    }
+  }
+  for (const path22 of Object.keys(boards)) if (!seen.has(path22)) order2.push(path22);
+  const pages = (Array.isArray(raw.pages) ? raw.pages : []).filter((page2) => isRecord12(page2) && typeof page2.id === "string" && ID_PATTERN.test(page2.id)).map((page2) => ({ ...page2, name: typeof page2.name === "string" ? page2.name : page2.id })).slice(0, MAX_PAGES);
+  const notes2 = {};
+  if (isRecord12(raw.notes)) {
+    for (const [id, note] of Object.entries(raw.notes)) {
+      if (!isRecord12(note)) continue;
+      const { groups: rawGroups, ...rest2 } = note;
+      const groups = normalizeNoteGroups(rawGroups);
+      const x = finite2(note.x, 0);
+      const y = finite2(note.y, 0);
+      const item = { ...rest2, x, y, ...groups ? { groups } : {} };
+      const oldFill = isRecord12(item.css) ? item.css.fill : void 0;
+      if (typeof oldFill === "string" && oldFill.trim() && item.fill === void 0 && (item.kind === "rect" || item.kind === "oval")) item.fill = oldFill.trim();
+      const css = cleanNoteCss(item.css);
+      if (css) item.css = css;
+      else delete item.css;
+      if (!Number.isFinite(item.rotate)) delete item.rotate;
+      if (item.points !== void 0) {
+        if (Array.isArray(item.points)) item.points = item.points.filter((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
+        else delete item.points;
+      }
+      for (const key2 of ["title", "href", "alt", "d"]) if (typeof item[key2] !== "string") delete item[key2];
+      if (item.kind === "link") delete item.title;
+      if (item.kind !== "link" || !isRecord12(item.live)) delete item.live;
+      else {
+        const { editable, cardWidth, cardHeight } = item.live;
+        item.live = {
+          editable: editable === true,
+          ...typeof cardWidth === "number" && cardWidth > 0 && cardWidth <= 2e5 ? { cardWidth } : {},
+          ...typeof cardHeight === "number" && cardHeight > 0 && cardHeight <= 2e5 ? { cardHeight } : {}
+        };
+      }
+      if (!isLinkKind(item.linkKind)) delete item.linkKind;
+      cleanNoteMedia(item);
+      if (typeof item.text !== "string") delete item.text;
+      if (item.kind === "section") {
+        if (item.text !== void 0) {
+          delete item.kind;
+          delete item.name;
+        } else {
+          if (typeof item.name !== "string") item.name = "Section";
+          item.w = sectionSide(item.w, 1200);
+          item.h = sectionSide(item.h, 800);
+        }
+      }
+      if ((item.kind === "line" || item.kind === "arrow") && Number.isFinite(note.x2) && Number.isFinite(note.y2) && !item.points?.length) {
+        item.points = [[0, 0], [Number(note.x2) - x, Number(note.y2) - y]];
+      }
+      if (item.kind === "line" || item.kind === "arrow") {
+        delete item.x2;
+        delete item.y2;
+        if (!Number.isFinite(item.bendV)) {
+          delete item.bendU;
+          delete item.bendV;
+        } else if (!Number.isFinite(item.bendU)) item.bendU = 0.5;
+      }
+      notes2[id] = item;
+    }
+  }
+  let launch2;
+  if (isRecord12(raw.launch)) {
+    if (raw.launch.view === "focused" && typeof raw.launch.file === "string") launch2 = { view: "focused", file: raw.launch.file };
+    else launch2 = typeof raw.launch.page === "string" ? { view: "canvas", page: raw.launch.page } : { view: "canvas" };
+  }
+  const { cover, ...rest } = raw;
+  return {
+    ...rest,
+    ...typeof cover === "string" && Object.hasOwn(boards, cover) ? { cover } : {},
+    v: finite2(raw.v, CANVAS_VERSION),
+    ...launch2 ? { launch: launch2 } : {},
+    pages,
+    boards,
+    order: order2,
+    notes: notes2,
+    designSystems: Array.isArray(raw.designSystems) ? raw.designSystems.filter(isRecord12) : []
+  };
+}
+function normalizeNoteGroups(value3) {
+  if (!Array.isArray(value3)) return void 0;
+  const out = [...new Set(value3.filter((group3) => typeof group3 === "string" && ID_PATTERN.test(group3)))].slice(0, MAX_NOTE_GROUPS);
+  return out.length ? out : void 0;
+}
 function canvasProblem(input) {
   if (!isRecord12(input)) return "canvas.json must be an object.";
   for (const key2 of ["boards", "notes"]) {
@@ -45166,6 +45684,15 @@ function canvasProblem(input) {
     if (input[key2] !== void 0 && !Array.isArray(input[key2])) return `canvas.json "${key2}" must be an array.`;
   }
   return null;
+}
+function parseCanvas(text) {
+  try {
+    const input = JSON.parse(text);
+    const error = canvasProblem(input);
+    return { canvas: error ? emptyCanvas() : normalizeCanvas(input), error };
+  } catch (error) {
+    return { canvas: emptyCanvas(), error: error instanceof Error ? error.message : String(error) };
+  }
 }
 function penDash(dash, width2) {
   const w = Math.min(300, Math.max(1, Math.round(width2)));
@@ -45205,7 +45732,33 @@ function serializeCanvas(canvas) {
   return `${JSON.stringify({ ...canvas, notes: notes2 }, null, 2)}
 `;
 }
-var CANVAS_VERSION, MIN_BOARD_SIZE, MAX_BOARD_SIZE, MAX_PAGES, MAX_GUIDES, MAX_INDEX_BYTES, MAX_NOTE_GROUPS, ID_PATTERN, DS_FOLDER_PATTERN, NOTE_KINDS, SECTION_MIN, SECTION_MAX, isRecord12;
+function pageOf2(canvas, item) {
+  if (!canvas.pages.length) return null;
+  const first = canvas.pages[0].id;
+  return item.page && canvas.pages.some((page2) => page2.id === item.page) ? item.page : first;
+}
+function boardsOnPage(canvas, page2) {
+  return canvas.order.filter((path22) => page2 === null || pageOf2(canvas, canvas.boards[path22]) === page2);
+}
+function readingOrder(canvas, paths) {
+  return readingRows(paths, (path22) => canvas.boards[path22]);
+}
+function readingRows(items, rect2) {
+  const sorted = [...items].sort((a, b) => rect2(a).y - rect2(b).y || rect2(a).x - rect2(b).x);
+  const out = [], row = [];
+  const flush = () => {
+    out.push(...row.sort((a, b) => rect2(a).x - rect2(b).x));
+    row.length = 0;
+  };
+  for (const item of sorted) {
+    const first = row.length ? rect2(row[0]) : void 0;
+    if (first && rect2(item).y >= first.y + first.h / 2) flush();
+    row.push(item);
+  }
+  flush();
+  return out;
+}
+var CANVAS_VERSION, MIN_BOARD_SIZE, MAX_BOARD_SIZE, MAX_PAGES, MAX_GUIDES, MAX_INDEX_BYTES, MAX_NOTE_GROUPS, ID_PATTERN, DS_FOLDER_PATTERN, NOTE_KINDS, SECTION_MIN, SECTION_MAX, LINK_KINDS, isRecord12, finite2, clampSize;
 var init_canvas = __esm({
   "packages/design-core/src/canvas.ts"() {
     "use strict";
@@ -45223,7 +45776,10 @@ var init_canvas = __esm({
     NOTE_KINDS = ["title1", "sticky", "rect", "oval", "pen", "line", "arrow", "image", "link", "section"];
     SECTION_MIN = 40;
     SECTION_MAX = 2e5;
+    LINK_KINDS = ["slides", "motion", "doc", "sheet", "design", "dashboard", "whiteboard"];
     isRecord12 = (value3) => Boolean(value3) && typeof value3 === "object" && !Array.isArray(value3);
+    finite2 = (value3, fallback) => typeof value3 === "number" && Number.isFinite(value3) ? value3 : fallback;
+    clampSize = (value3, fallback) => Math.min(MAX_BOARD_SIZE, Math.max(MIN_BOARD_SIZE, Math.round(finite2(value3, fallback))));
   }
 });
 
@@ -54529,6 +55085,12 @@ function normalizeBoardTextSize(value3) {
   if (px2 < TEXT_SIZE_PIXEL_RANGE.min || px2 > TEXT_SIZE_PIXEL_RANGE.max) return void 0;
   return TEXT_SIZES.find((name) => TEXT_SIZE_STYLES[name].px === px2) ?? px2;
 }
+function findArrowSide(side2) {
+  return ARROW_SIDES.find((edge) => edge === side2);
+}
+function arrowPartSide(side2) {
+  return side2 === void 0 || findArrowSide(side2) !== void 0 ? void 0 : side2;
+}
 function linkCardSize(link) {
   if (link.preview) return { w: link.preview.w, h: link.preview.h };
   return link.look === "page" ? { w: PAGE_CARD_SIZE.w, h: PAGE_CARD_SIZE.h } : { ...LINK_CARD_SIZE };
@@ -54538,6 +55100,9 @@ function isBoxElement(element) {
 }
 function isRotatableElement(element) {
   return ROTATABLE.has(element.type);
+}
+function isElementLocked(element) {
+  return element?.locked === true;
 }
 function arrowEndIds(arrow) {
   return [arrow.from, arrow.to].filter((end) => typeof end === "string");
@@ -54551,7 +55116,7 @@ function normalizeTurnDegrees(degrees) {
   const wrapped2 = (Math.round(degrees) % 360 + 360) % 360;
   return wrapped2 > 180 ? wrapped2 - 360 : wrapped2;
 }
-var MAX_BOARD_ELEMENTS, MAX_TEXT_CHARS, MAX_LABEL_CHARS, MAX_STROKE_POINTS, MAX_RASTER_DATA_URL_CHARS, COORDINATE_LIMIT, MIN_ELEMENT_SIZE, MAX_ELEMENT_SIZE, DEFAULT_STICKER_SIZE, MAX_NOTE_TILT, MAX_ELEMENT_GROUPS, MAX_ARROW_BENDS, MAX_ARROW_JOG, MAX_ARROW_BOW, MAX_ARROW_WEIGHT, MAX_PEN_WIDTH, MAX_HIGHLIGHTER_WIDTH, STROKE_BRUSHES, MAX_HTML_CHARS, MAX_HTML_STATE_CHARS, MAX_TIMER_MS, DEFAULT_TIMER_MS, MAX_CLAIMS_WITH_AREA, MAX_CLAIM_IDS, MAX_BARE_CLAIMS, MAX_AUTHOR_ID_CHARS, MAX_LINK_HREF_CHARS, MAX_LINK_TITLE_CHARS, MAX_IMAGE_HREF_CHARS, MAX_PLACEHOLDER_CHARS, ELEMENT_ID_PATTERN, HEX_COLOR_PATTERN3, WORDS_PATTERN, NOTE_COLORS, INK_COLOR_NAMES, FILL_COLOR_ALIASES, INK_COLOR_ALIASES, HIGHLIGHTER_COLOR_ALIASES, FILL_COLOR_NAMES, TEXT_SIZES, TEXT_SIZE_STYLES, TEXT_SIZE_PIXEL_RANGE, TEXT_LINE_HEIGHT, TEXT_ALIGNMENTS, SHAPE_KINDS2, ARROW_SIDES, ARROW_HEAD_MODES, ARROW_HEAD_KINDS, LINK_KINDS, DRAWING_STYLES, DRAWING_STYLE_PATTERN, LINK_CARD_SIZE, PAGE_CARD_SIZE, ROTATABLE_ELEMENT_TYPES, FACE_STICKER_ART, DRAWING_STROKE_TOOLS, DRAWING_STROKE_STYLES, EMBED_BOARD_ACCESS, BOX_TYPES, ROTATABLE;
+var MAX_BOARD_ELEMENTS, MAX_TEXT_CHARS, MAX_LABEL_CHARS, MAX_STROKE_POINTS, MAX_RASTER_DATA_URL_CHARS, COORDINATE_LIMIT, MIN_ELEMENT_SIZE, MAX_ELEMENT_SIZE, DEFAULT_STICKER_SIZE, MAX_NOTE_TILT, MAX_ELEMENT_GROUPS, MAX_ARROW_BENDS, MAX_ARROW_JOG, MAX_ARROW_BOW, MAX_ARROW_WEIGHT, MAX_PEN_WIDTH, MAX_HIGHLIGHTER_WIDTH, STROKE_BRUSHES, MAX_HTML_CHARS, MAX_HTML_STATE_CHARS, MAX_TIMER_MS, DEFAULT_TIMER_MS, MAX_BOARD_INKS, MAX_CLAIMS_WITH_AREA, MAX_CLAIM_IDS, MAX_BARE_CLAIMS, MAX_AUTHOR_ID_CHARS, MAX_LINK_HREF_CHARS, MAX_LINK_TITLE_CHARS, MAX_IMAGE_HREF_CHARS, MAX_PLACEHOLDER_CHARS, ELEMENT_ID_PATTERN, HEX_COLOR_PATTERN3, WORDS_PATTERN, NOTE_COLORS, INK_COLOR_NAMES, FILL_COLOR_ALIASES, INK_COLOR_ALIASES, HIGHLIGHTER_COLOR_ALIASES, FILL_COLOR_NAMES, TEXT_SIZES, TEXT_SIZE_STYLES, TEXT_SIZE_PIXEL_RANGE, TEXT_LINE_HEIGHT, TEXT_ALIGNMENTS, SHAPE_KINDS2, ARROW_SIDES, ARROW_HEAD_MODES, ARROW_HEAD_KINDS, LINK_KINDS2, DRAWING_STYLES, DRAWING_STYLE_PATTERN, LINK_CARD_SIZE, PAGE_CARD_SIZE, ROTATABLE_ELEMENT_TYPES, FACE_STICKER_ART, DRAWING_STROKE_TOOLS, DRAWING_STROKE_STYLES, EMBED_BOARD_ACCESS, BOX_TYPES, ROTATABLE;
 var init_schema = __esm({
   "packages/whiteboard-core/src/schema.ts"() {
     "use strict";
@@ -54577,6 +55142,7 @@ var init_schema = __esm({
     MAX_HTML_STATE_CHARS = 16384;
     MAX_TIMER_MS = 216e5;
     DEFAULT_TIMER_MS = 3e5;
+    MAX_BOARD_INKS = 64;
     MAX_CLAIMS_WITH_AREA = 4;
     MAX_CLAIM_IDS = 50;
     MAX_BARE_CLAIMS = 32;
@@ -54644,7 +55210,7 @@ var init_schema = __esm({
     ARROW_SIDES = ["top", "right", "bottom", "left"];
     ARROW_HEAD_MODES = ["end", "both", "none"];
     ARROW_HEAD_KINDS = ["none", "arrow", "circle"];
-    LINK_KINDS = ["whiteboard", "design", "design-system", "slides", "doc", "sheet", "dashboard", "motion", "web"];
+    LINK_KINDS2 = ["whiteboard", "design", "design-system", "slides", "doc", "sheet", "dashboard", "motion", "web"];
     DRAWING_STYLES = ["watercolor", "comic", "draft", "paper", "blueprint", "marker", "plain"];
     DRAWING_STYLE_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
     LINK_CARD_SIZE = { w: 320, h: 56 };
@@ -60748,6 +61314,9 @@ var init_geometry = __esm({
 });
 
 // packages/whiteboard-core/src/attachments.ts
+function ridesHost(element) {
+  return element.type === "sticker" || element.type === "stroke" && element.brush === "highlighter" && !isElementLocked(element);
+}
 var init_attachments = __esm({
   "packages/whiteboard-core/src/attachments.ts"() {
     "use strict";
@@ -60790,6 +61359,36 @@ var init_groups = __esm({
 function isPageId(value3) {
   return typeof value3 === "string" && value3.length <= MAX_PAGE_ID_CHARS && LOWERCASE_LETTER.test(value3.charAt(0)) && LOWERCASE_LETTERS_AND_DIGITS.test(value3) && value3 !== "constructor";
 }
+function cleanPageName(name) {
+  const text = sliceChars(typeof name === "string" ? name : "", MAX_PAGE_NAME_CHARS).replace(/\s+/g, " ").replace(/[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu, "").trim();
+  return /[^\s\p{Cf}]/u.test(text) ? text : "";
+}
+function normalizePages(raw) {
+  const byId = /* @__PURE__ */ new Map();
+  for (const entry2 of Array.isArray(raw) ? raw : []) {
+    if (typeof entry2 !== "object" || entry2 === null) continue;
+    const fields2 = entry2;
+    if (!isPageId(fields2.id) || byId.has(fields2.id)) continue;
+    byId.set(fields2.id, {
+      id: fields2.id,
+      name: cleanPageName(fields2.name),
+      at: fields2.loose === true ? void 0 : clampFiniteNumber(fields2.at, -PAGE_AT_LIMIT, PAGE_AT_LIMIT),
+      ...isPageId(fields2.parent) && fields2.parent !== fields2.id ? { parent: fields2.parent } : {},
+      ...typeof fields2.gone === "boolean" ? { gone: fields2.gone } : {}
+    });
+  }
+  const sorted = [...byId.values()].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity) || (a.id < b.id ? -1 : 1));
+  let previousAt = 0;
+  const placed = sorted.map((page2) => {
+    previousAt = page2.at ?? previousAt + 1;
+    return { ...page2, at: previousAt, ...page2.at === void 0 ? { loose: true } : {} };
+  });
+  const keep = /* @__PURE__ */ new Set([
+    ...placed.filter((page2) => page2.gone !== true).slice(0, MAX_PAGES2 * 2),
+    ...placed.filter((page2) => page2.gone === true).slice(-MAX_PAGES2 * 2)
+  ]);
+  return placed.filter((page2) => keep.has(page2) || page2.id === FIRST_PAGE_ID);
+}
 function pagesFromRecord(record5) {
   if (typeof record5 !== "object" || record5 === null) return void 0;
   const fields2 = record5;
@@ -60800,7 +61399,86 @@ function pagesFromRecord(record5) {
   const entries = [...Object.entries(listed2), ...loose];
   return entries.flatMap(([id, value3]) => typeof value3 === "object" && value3 !== null ? [{ ...value3, id }] : []);
 }
-var FIRST_PAGE_ID, BOARD_PAGES_PATH, MAX_PAGE_ID_CHARS, LOWERCASE_LETTER, LOWERCASE_LETTERS_AND_DIGITS;
+function pageOf3(content, id) {
+  const paged2 = content.paged;
+  return paged2 !== void 0 && Object.hasOwn(paged2, id) ? paged2[id] ?? FIRST_PAGE_ID : FIRST_PAGE_ID;
+}
+function pageAnchorId(element, byId, seen = /* @__PURE__ */ new Set()) {
+  seen.add(element.id);
+  const hostId = element.type === "arrow" ? arrowEndIds(element)[0] : ridesHost(element) && element.on !== void 0 && element.x === element.on[3] && element.y === element.on[4] ? element.on[0] : void 0;
+  const host = hostId === void 0 ? void 0 : byId.get(hostId);
+  if (host === void 0 || host.type === "arrow" || ridesHost(host) && ridesHost(element) || seen.has(host.id)) return element.id;
+  return pageAnchorId(host, byId, seen);
+}
+function normalizePaged(raw, elements2, pages) {
+  const stored = typeof raw === "object" && raw !== null ? raw : {};
+  const byId = new Map(elements2.map((element) => [element.id, element]));
+  const known = new Set(pages.map((page2) => page2.id));
+  const read = (id) => Object.hasOwn(stored, id) ? stored[id] : void 0;
+  let unknown = 0;
+  const entries = [];
+  for (const element of elements2) {
+    const page2 = read(pageAnchorId(element, byId));
+    if (!isPageId(page2) || page2 === FIRST_PAGE_ID) continue;
+    if (!known.has(page2)) {
+      if (++unknown > MAX_PAGES2) continue;
+      known.add(page2);
+    }
+    entries.push([element.id, page2]);
+  }
+  return Object.fromEntries(entries);
+}
+function pagesInUse(content) {
+  return new Set(content.elements.map((element) => pageOf3(content, element.id)));
+}
+function unnamedPageName(pages, start) {
+  let n2 = start;
+  while (pages.some((page2) => page2.name === `Page ${n2}`)) n2 += 1;
+  return `Page ${n2}`;
+}
+function boardPages(content) {
+  const cached = listedCache.get(content);
+  if (cached !== void 0) return cached;
+  const stored = content.pages ?? [];
+  const inUse = pagesInUse(content);
+  const isListed = (id) => stored.some((page2) => page2.id === id);
+  const unlisted = [...inUse].filter((id) => id !== FIRST_PAGE_ID && !isListed(id)).sort();
+  const all2 = [
+    ...isListed(FIRST_PAGE_ID) ? [] : [{ id: FIRST_PAGE_ID, name: "", at: (stored[0]?.at ?? 2) - 1 }],
+    ...stored,
+    ...unlisted.map((id, index) => ({ id, name: "", at: (stored.at(-1)?.at ?? 1) + 1 + index }))
+  ];
+  const kept = all2.filter((page2) => page2.gone !== true || inUse.has(page2.id));
+  const shown = (kept.length > 0 ? kept : all2.filter((page2) => page2.id === FIRST_PAGE_ID)).map(({ gone: _gone, loose: _loose, ...page2 }) => ({ ...page2 }));
+  shown.forEach((page2, index) => {
+    if (page2.name === "") shown[index] = { ...page2, name: unnamedPageName(shown, index + 1) };
+  });
+  const result = pageTree(shown, all2);
+  listedCache.set(content, result);
+  return result;
+}
+function pageTree(shown, all2) {
+  const shownIds = new Set(shown.map((page2) => page2.id));
+  const parentOf = new Map(all2.map((page2) => [page2.id, page2.parent]));
+  const climb = (start, step, stop) => {
+    const seen = /* @__PURE__ */ new Set();
+    let at2 = step(start);
+    while (at2 !== void 0 && !stop(at2) && !seen.has(at2)) {
+      seen.add(at2);
+      at2 = step(at2);
+    }
+    return at2 !== void 0 && stop(at2) ? at2 : void 0;
+  };
+  const nearest = new Map(shown.map((page2) => [page2.id, climb(page2.id, (id) => parentOf.get(id), (id) => shownIds.has(id))]));
+  const placed = shown.map((page2) => {
+    const under = nearest.get(page2.id);
+    const loops = under !== void 0 && climb(page2.id, (id) => nearest.get(id), (id) => id === page2.id) !== void 0;
+    return under === void 0 || loops ? { ...page2 } : { ...page2, under };
+  });
+  const below = (under, depth) => placed.filter((page2) => page2.under === under).flatMap((page2) => [{ ...page2, depth }, ...below(page2.id, depth + 1)]);
+  return below(void 0, 0);
+}
+var FIRST_PAGE_ID, MAX_PAGES2, MAX_PAGE_NAME_CHARS, BOARD_PAGES_PATH, PAGE_AT_LIMIT, MAX_PAGE_ID_CHARS, LOWERCASE_LETTER, LOWERCASE_LETTERS_AND_DIGITS, listedCache;
 var init_pages2 = __esm({
   "packages/whiteboard-core/src/pages.ts"() {
     "use strict";
@@ -60810,16 +61488,20 @@ var init_pages2 = __esm({
     init_schema();
     init_text_limits();
     FIRST_PAGE_ID = "p1";
+    MAX_PAGES2 = 40;
+    MAX_PAGE_NAME_CHARS = 120;
     BOARD_PAGES_PATH = "board/pages";
+    PAGE_AT_LIMIT = 1e15;
     MAX_PAGE_ID_CHARS = 24;
     LOWERCASE_LETTER = /[a-z]/;
     LOWERCASE_LETTERS_AND_DIGITS = /^[a-z\d]+$/;
+    listedCache = /* @__PURE__ */ new WeakMap();
   }
 });
 
 // packages/whiteboard-core/src/links.ts
-function isLinkKind(kind) {
-  return typeof kind === "string" && LINK_KINDS.includes(kind);
+function isLinkKind2(kind) {
+  return typeof kind === "string" && LINK_KINDS2.includes(kind);
 }
 function normalizeHttpUrl(href, maxChars = MAX_IMAGE_HREF_CHARS) {
   const url = typeof href === "string" ? percentEncodeMarkdownChars(href) : "";
@@ -60913,7 +61595,7 @@ function normalizeLinkFields(input) {
     href,
     ...title !== "" ? { title } : {},
     ...preview ? { preview } : {},
-    ...isLinkKind(kind) ? { kind } : isArtifactLink(href) ? {} : { kind: "web" }
+    ...isLinkKind2(kind) ? { kind } : isArtifactLink(href) ? {} : { kind: "web" }
   };
 }
 var VISIBLE_TITLE_CHAR_PATTERN, ELEMENT_ANCHOR_PREFIX, ARTIFACT_ADDRESS_PREFIX, ARTIFACT_PLACE_PATTERN, BOARD_PAGE_ANCHOR_PREFIX, ARTIFACT_FRAME;
@@ -61246,6 +61928,15 @@ function draw(markup, w) {
   const sketch = { w: drawn.w, h: drawn.h, svg: drawn.svg, words: drawn.words, ...drawn.parts !== void 0 ? { parts: drawn.parts } : {} };
   return { markup, w, sketch, work: counter.spent + drawn.svg.length + drawn.words.length * WORK_PER_WORD };
 }
+function withScreenSketchBudget(pass) {
+  const outer = budgetLeft;
+  budgetLeft = SCREEN_SKETCH_LIMITS.boardWork;
+  try {
+    return pass();
+  } finally {
+    budgetLeft = outer;
+  }
+}
 function screenSketchForElement(id, markup, width2, verdict) {
   const w = screenSketchWidth(width2 ?? SCREEN_SKETCH_FALLBACK_SIZE);
   if (width2 === void 0) return notDrawn(w, SCREEN_SKETCH_REASONS.noWidth);
@@ -61300,7 +61991,7 @@ var init_screen_sketch = __esm({
 function clamp3(value3, min, max) {
   return Math.min(max, Math.max(min, value3));
 }
-function round(value3, digits) {
+function round2(value3, digits) {
   return Math.round(value3 * 10 ** digits) / 10 ** digits;
 }
 function imageCropsEqual(a, b) {
@@ -61313,7 +62004,7 @@ function normalizeImageCrop(value3) {
   const read = (key2) => typeof record5[key2] === "number" && Number.isFinite(record5[key2]) ? record5[key2] : null;
   const [zoom, x, y] = [read("zoom"), read("x"), read("y")];
   if (zoom === null || x === null || y === null) return void 0;
-  const crop2 = { zoom: round(clamp3(zoom, 1, 50), 4), x: round(clamp3(x, 0, 1), 5), y: round(clamp3(y, 0, 1), 5) };
+  const crop2 = { zoom: round2(clamp3(zoom, 1, 50), 4), x: round2(clamp3(x, 0, 1), 5), y: round2(clamp3(y, 0, 1), 5) };
   return imageCropsEqual(crop2, DEFAULT_IMAGE_CROP) ? void 0 : crop2;
 }
 var DEFAULT_IMAGE_CROP;
@@ -61341,7 +62032,7 @@ var init_alt_text = __esm({
 });
 
 // packages/whiteboard-core/src/stroke-replay.ts
-function within(value3, low, high) {
+function within2(value3, low, high) {
   return typeof value3 === "number" && value3 >= low && value3 <= high;
 }
 function decodeReplaySamples(text) {
@@ -61374,8 +62065,8 @@ function boxFits(box, extent, size3, cut) {
   const outer = cut ? size3 : 0;
   const inner = cut ? CUT_INNER_ROOM : 0;
   const [left, top, right, bottom] = box;
-  if (!within(left, minX - slack - outer, minX + slack + inner) || !within(top, minY - slack - outer, minY + slack + inner)) return false;
-  return within(right, Math.max(left, maxX - slack - inner), maxX + slack + outer) && within(bottom, Math.max(top, maxY - slack - inner), maxY + slack + outer);
+  if (!within2(left, minX - slack - outer, minX + slack + inner) || !within2(top, minY - slack - outer, minY + slack + inner)) return false;
+  return within2(right, Math.max(left, maxX - slack - inner), maxX + slack + outer) && within2(bottom, Math.max(top, maxY - slack - inner), maxY + slack + outer);
 }
 function normalizeStrokeReplay(input) {
   if (typeof input !== "object" || input === null) return void 0;
@@ -61383,14 +62074,14 @@ function normalizeStrokeReplay(input) {
   const { points, size: size3, seed, zoom, count: count2 } = fields2;
   if (typeof points !== "string" || points.length > MAX_REPLAY_TEXT) return void 0;
   const extent = replaySampleExtent(points);
-  if (extent === void 0 || !within(count2, 1, 1e4) || !within(size3, 1, 40) || !within(seed, 0, 2147483648) || !Number.isInteger(seed) || !within(zoom, 0.02, 64)) return void 0;
+  if (extent === void 0 || !within2(count2, 1, 1e4) || !within2(size3, 1, 40) || !within2(seed, 0, 2147483648) || !Number.isInteger(seed) || !within2(zoom, 0.02, 64)) return void 0;
   const cutIn = Array.isArray(fields2.cut) ? fields2.cut : [];
-  const cut = within(cutIn[0], ...CUT_RANGE) && within(cutIn[1], ...CUT_RANGE) ? [cutIn[0], cutIn[1]] : void 0;
+  const cut = within2(cutIn[0], ...CUT_RANGE) && within2(cutIn[1], ...CUT_RANGE) ? [cutIn[0], cutIn[1]] : void 0;
   const box = Array.isArray(fields2.box) ? fields2.box.slice(0, 4) : [];
   if (!boxFits(box, extent, size3, cut !== void 0)) return void 0;
   const partIn = Array.isArray(fields2.part) ? fields2.part : [];
   const pieceMark = partIn[1];
-  const part = cut !== void 0 && within(partIn[0], 0, 1e7) && (pieceMark === 0 || pieceMark === 1) ? [partIn[0], pieceMark] : void 0;
+  const part = cut !== void 0 && within2(partIn[0], 0, 1e7) && (pieceMark === 0 || pieceMark === 1) ? [partIn[0], pieceMark] : void 0;
   return {
     points,
     size: size3,
@@ -61447,7 +62138,7 @@ function isWrittenFill(text) {
   if (lower.startsWith("rgb(") && lower.endsWith(")")) return madeOf(lower.slice(4, -1), `${DIGITS3} ,`, 5, 20);
   return madeOf(lower, BASE36.slice(10), 1, 20);
 }
-function within2(value3, low, high) {
+function within3(value3, low, high) {
   return typeof value3 === "number" && value3 >= low && value3 <= high;
 }
 function isPlainObject3(value3) {
@@ -61462,7 +62153,7 @@ function normalizeDrawingStroke(input) {
   const style = DRAWING_STROKE_STYLES.find((each) => each === input.style);
   const { size: size3, unit, zoom, seed, color: color3, points } = input;
   if (tool === void 0 || style === void 0 || size3 !== 0 && size3 !== 1 && size3 !== 2) return void 0;
-  if (!within2(unit, 1e-3, 400) || !within2(zoom, 0.02, 64) || !within2(seed, 0, 2 ** 31) || !Number.isInteger(seed)) return void 0;
+  if (!within3(unit, 1e-3, 400) || !within3(zoom, 0.02, 64) || !within3(seed, 0, 2 ** 31) || !Number.isInteger(seed)) return void 0;
   if (typeof color3 !== "string" || color3 !== "ink" && !HEX_COLOR_PATTERN3.test(color3)) return void 0;
   if (typeof points !== "string" || points.length > DRAWING_EDIT_LIMITS.chars || replaySampleExtent(points) === void 0) return void 0;
   const { behind, joins, layer } = input;
@@ -62135,6 +62826,17 @@ function normalizeArrowSide(input) {
 function normalizeArrowEndSide(input, end) {
   return normalizeArrowSide(input) ?? (typeof end === "string" ? sanitizeShortLabel(input, MAX_ARROW_PART_SIDE_CHARS) || void 0 : void 0);
 }
+function withPartSidesOnSketches(arrow, byId) {
+  const stray = (end, side2) => {
+    if (arrowPartSide(side2) === void 0) return false;
+    const element = typeof end === "string" ? byId.get(end) : void 0;
+    return element?.type !== "image" || element.sketch === void 0;
+  };
+  const [dropFrom, dropTo] = [stray(arrow.from, arrow.fromSide), stray(arrow.to, arrow.toSide)];
+  if (!dropFrom && !dropTo) return arrow;
+  const { fromSide, toSide, ...rest } = arrow;
+  return { ...rest, ...fromSide !== void 0 && !dropFrom ? { fromSide } : {}, ...toSide !== void 0 && !dropTo ? { toSide } : {} };
+}
 function normalizeArrowHeadPair(heads) {
   const isHeadKind = (input) => typeof input === "string" && ARROW_HEAD_KINDS.includes(input);
   return Array.isArray(heads) && heads.length === 2 && isHeadKind(heads[0]) && isHeadKind(heads[1]) ? [heads[0], heads[1]] : void 0;
@@ -62188,6 +62890,19 @@ function normalizeTimerFields(timer, now2 = Date.now()) {
   const remainingMs = Math.round(clampFiniteNumber(timer.remainingMs, 0, MAX_TIMER_MS) ?? durationMs);
   const endsAt = typeof timer.endsAt === "number" && Number.isFinite(timer.endsAt) ? Math.round(timer.endsAt) : null;
   return { durationMs, endsAt: endsAt !== null && endsAt - now2 <= MAX_TIMER_MS + 6e5 ? endsAt : null, remainingMs };
+}
+function normalizeBoardInks(inks) {
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  for (const entry2 of Array.isArray(inks) ? inks : []) {
+    const { color: color3, at: at2 } = typeof entry2 === "object" && entry2 !== null ? entry2 : {};
+    if (typeof color3 !== "string" || !HEX_COLOR_PATTERN3.test(color3) || typeof at2 !== "number" || !Number.isFinite(at2)) continue;
+    const lower = color3.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    result.push({ color: lower, at: at2 });
+  }
+  return result.sort((a, b) => a.at - b.at || (a.color < b.color ? -1 : 1)).slice(-MAX_BOARD_INKS);
 }
 function normalizeClaimedAreas(claimed) {
   const byKey = /* @__PURE__ */ new Map();
@@ -62499,6 +63214,38 @@ function normalizeElement(raw, takenIds = /* @__PURE__ */ new Set()) {
     ...normalizeElementGroups(input)
   };
   return Object.keys(extras).length === 0 ? element : { ...element, ...extras };
+}
+function parseBoardContent(raw) {
+  const content = typeof raw === "object" && raw !== null ? raw : {};
+  const elements2 = [];
+  const takenIds = /* @__PURE__ */ new Set();
+  const rawElements = Array.isArray(content.elements) ? content.elements : [];
+  withScreenSketchBudget(() => {
+    for (const rawElement of rawElements) {
+      if (elements2.length >= MAX_BOARD_ELEMENTS) break;
+      const element = normalizeElement(rawElement, takenIds);
+      if (element !== void 0) {
+        takenIds.add(element.id);
+        elements2.push(element);
+      }
+    }
+  });
+  const boxIds = new Set(elements2.filter(isBoxElement).map((element) => element.id));
+  const byId = new Map(elements2.map((element) => [element.id, element]));
+  const meeting = readMeetingState(content.meeting);
+  const kept = elements2.filter((element) => element.type !== "arrow" || arrowEndIds(element).every((id) => boxIds.has(id))).map((element) => element.type === "arrow" ? withPartSidesOnSketches(element, byId) : element);
+  const pages = Array.isArray(content.pages) ? normalizePages(content.pages) : void 0;
+  return {
+    elements: kept,
+    ...meeting ? { meeting } : {},
+    ...typeof content.timer === "object" && content.timer !== null ? { timer: normalizeTimerFields(content.timer) } : {},
+    ...Array.isArray(content.inks) ? { inks: normalizeBoardInks(content.inks) } : {},
+    ...Array.isArray(content.claimed) ? { claimed: normalizeClaimedAreas(content.claimed) } : {},
+    ...isDrawingStyle(content.pinnedStyle) || content.pinnedStyle === false ? { pinnedStyle: content.pinnedStyle } : {},
+    ...typeof content.snap === "boolean" ? { snap: content.snap } : {},
+    ...pages !== void 0 ? { pages } : {},
+    ...content.paged !== void 0 ? { paged: normalizePaged(content.paged, kept, pages ?? []) } : {}
+  };
 }
 var MAX_ARROW_PART_SIDE_CHARS, size2, coordinate2, elementText, fill, ink;
 var init_normalize = __esm({
@@ -62943,7 +63690,7 @@ function refuseDocument(path22, value3, boardBytes) {
   if (boardBytes > MAX_SYNC_BOARD_BYTES) return BOARD_OUT_OF_STORAGE;
   return void 0;
 }
-var BOARD_META_PATH, BOARD_STYLE_PATH, ELEMENTS_COLLECTION, BOARD_TIMER_PATH, BOARD_INKS_PATH, BOARD_GRID_PATH, BOARD_CLAIM_PREFIX, MAX_SYNC_RECORD_BYTES, MAX_SYNC_RECORD_DEPTH, MAX_SYNC_BOARD_BYTES, INK_HEX_KEY_PATTERN, BOARD_OUT_OF_STORAGE;
+var BOARD_META_PATH, BOARD_STYLE_PATH, ELEMENTS_COLLECTION, BOARD_TIMER_PATH, BOARD_INKS_PATH, BOARD_GRID_PATH, BOARD_CLAIM_PREFIX, BOARD_COLLECTIONS, MAX_SYNC_RECORD_BYTES, MAX_SYNC_RECORD_DEPTH, MAX_SYNC_BOARD_BYTES, INK_HEX_KEY_PATTERN, BOARD_OUT_OF_STORAGE;
 var init_codec = __esm({
   "packages/whiteboard-core/src/codec.ts"() {
     "use strict";
@@ -62966,6 +63713,7 @@ var init_codec = __esm({
     BOARD_INKS_PATH = "board/inks";
     BOARD_GRID_PATH = "board/grid";
     BOARD_CLAIM_PREFIX = "board/claim-";
+    BOARD_COLLECTIONS = [ELEMENTS_COLLECTION, PAINT_COLLECTION, "board", "layout"];
     MAX_SYNC_RECORD_BYTES = 204800;
     MAX_SYNC_RECORD_DEPTH = 8;
     MAX_SYNC_BOARD_BYTES = 3670016;
@@ -66165,6 +66913,25 @@ function screenOffsetsFor(totalHeight, viewportHeight, maxScreens) {
   const maxY = Math.max(0, Math.ceil(totalHeight - step));
   return Array.from({ length: limit2 }, (_, i) => Math.round(i * maxY / (limit2 - 1)));
 }
+function screenScript(n2, max) {
+  return `(() => {
+    const room = (el) => el.scrollHeight - el.clientHeight;
+    let box = document.scrollingElement ?? document.documentElement;
+    if (room(box) < 24) {
+      let most = 0;
+      for (const el of document.querySelectorAll('body *')) {
+        const size = el.clientWidth * el.clientHeight;
+        if (size <= most || room(el) < 24 || size < innerWidth * innerHeight * 0.25) continue;
+        if (!/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
+        most = size;
+        box = el;
+      }
+    }
+    const offsets = (${String(screenOffsetsFor)})(room(box) < 24 ? box.clientHeight : box.scrollHeight, box.clientHeight, ${max});
+    if (${n2} > 1 && ${n2} <= offsets.length) box.scrollTo({ top: offsets[${n2 - 1}], behavior: 'instant' });
+    return offsets.length;
+  })()`;
+}
 function argText(arg) {
   if (arg.type === "string") return String(arg.value);
   if (arg.type === "undefined") return "undefined";
@@ -66363,6 +67130,11 @@ async function watchInnerPage(cdp, top, page2) {
     await evaluate(session, TWO_FRAMES, true);
   };
   return {
+    screen: async (n2, max) => {
+      const frame = await pageFrame();
+      const count2 = frame ? await evaluate(frame.session, screenScript(n2, max)) : null;
+      return typeof count2 === "number" ? count2 : null;
+    },
     prepare: async () => {
       const initialOffset = page2.scrollOffsets?.length ? page2.scrollOffsets[0] : void 0;
       if (page2.scroll !== void 0) {
@@ -66714,12 +67486,12 @@ async function snapshotPageAndRead(chrome, request) {
 }
 async function snapshotPreview(request, frameCapture = false) {
   const chrome = findChrome();
-  if (!chrome) throw new OpenArtifactsError("unsupported", "Preview needs Chrome, Chromium or Edge on this computer.", { status: 400 });
+  if (!chrome) throw new OpenArtifactsError("no_browser", "Preview needs Chrome, Chromium or Edge on this computer.", { status: 400 });
   const timeoutMs = Math.min(request.timeoutMs ?? 25e3, 25e3);
-  const { data: data2, read } = await capturePage(chrome, { ...request, timeoutMs }, "jpeg", frameCapture);
+  const { data: data2, read, screens } = await capturePage(chrome, { ...request, timeoutMs }, "jpeg", frameCapture);
   const image2 = `data:image/jpeg;base64,${data2}`;
   if (image2.length > 1024 * 1024) throw new OpenArtifactsError("too_large", "Preview exceeds 1 MiB.", { status: 413 });
-  return { image: image2, read };
+  return { image: image2, read, ...screens !== void 0 ? { screens } : {} };
 }
 async function withChromePage(chrome, options, work) {
   const profile = mkdtempSync(join24(tmpdir(), "open-artifacts-snapshot-"));
@@ -66853,7 +67625,7 @@ async function capturePage(chrome, request, format2, frameCapture = false) {
     if (frameCapture) {
       await page2.send("Page.addScriptToEvaluateOnNewDocument", {
         source: `if (window === window.top) document.addEventListener('readystatechange', () => {
-          document.documentElement?.setAttribute('data-frame-capture', '');
+          document.documentElement?.setAttribute('data-frame-capture', 'still');
         }, { once: true });`
       });
     }
@@ -66875,7 +67647,12 @@ async function capturePage(chrome, request, format2, frameCapture = false) {
       clip2 = areaIn(await page2.evaluate(request.area), request);
     }
     await sleep2(request.settleMs ?? 1500);
-    if (inner) await inner.prepare();
+    let screens;
+    if (request.screen) {
+      screens = (inner ? await inner.screen(request.screen, PREVIEW_SCREENS) : await page2.evaluate(screenScript(request.screen, PREVIEW_SCREENS))) ?? 1;
+      if (request.screen > screens) throw new OpenArtifactsError("no_page", `No page ${request.screen}: there are ${screens}.`, { status: 400 });
+      if (request.screen > 1) await sleep2(500);
+    } else if (inner) await inner.prepare();
     if (clip2 && request.area) clip2 = areaIn(await page2.evaluate(request.area), request) ?? clip2;
     const capture = async () => (await page2.send("Page.captureScreenshot", {
       format: format2,
@@ -66885,10 +67662,11 @@ async function capturePage(chrome, request, format2, frameCapture = false) {
     const readNow2 = async () => request.read ? Promise.race([page2.evaluate(request.read, true), sleep2(1e4).then(() => void 0)]) : void 0;
     const data2 = await capture();
     const read = await readNow2();
+    if (request.screen) return { data: data2, read, screens };
     return inner ? { data: data2, read, inner: await inner.finish(capture, request.read ? readNow2 : void 0, data2) } : { data: data2, read };
   });
 }
-var WINDOWS_BROWSERS, CANDIDATES, DEFAULT_READY, sleep2, CHROME_START_MS;
+var WINDOWS_BROWSERS, CANDIDATES, DEFAULT_READY, sleep2, CHROME_START_MS, PREVIEW_SCREENS;
 var init_snapshot = __esm({
   "packages/server-sdk/src/snapshot.ts"() {
     "use strict";
@@ -66915,6 +67693,7 @@ var init_snapshot = __esm({
     DEFAULT_READY = "document.readyState === 'complete' && !!document.body && (document.body.innerText.trim().length > 0 || document.querySelector('img,canvas,svg,iframe,video') !== null)";
     sleep2 = (ms) => new Promise((done2) => setTimeout(done2, ms));
     CHROME_START_MS = 4e4;
+    PREVIEW_SCREENS = 20;
   }
 });
 
@@ -67045,6 +67824,96 @@ var init_preview_data = __esm({
   }
 });
 
+// packages/type-server/src/preview-pages.ts
+function designPages(canvas) {
+  const pages = canvas.pages.length ? canvas.pages.map((page2) => page2.id) : [null];
+  const boards = pages.flatMap((page2) => readingOrder(canvas, boardsOnPage(canvas, page2).filter((path22) => !canvas.boards[path22].frameless)));
+  if (boards.length < 2) return [{}];
+  return [{}, ...boards.map((path22) => {
+    const board = canvas.boards[path22];
+    const scale3 = Math.min(1, 1100 / board.w, 900 / board.h);
+    return {
+      title: board.title || path22.replace(/^.*\//, "").replace(/\.dc\.html$/, ""),
+      place: `#artboard-${encodeURIComponent(path22)}`,
+      shot: { width: Math.max(320, Math.round(board.w * scale3)), height: Math.max(200, Math.round(board.h * scale3)), area: artboard(path22), settleMs: 600 }
+    };
+  })];
+}
+function whiteboardPages(documents) {
+  const pages = boardPages(parseBoardContent(composeBoard(documents).content));
+  return pages.map(({ id, name }) => ({ title: name, place: `#page-${id}`, shot: { hash: `#page-${id}`, width: 1100, height: 680 } }));
+}
+function motionPages(documents) {
+  const read = parseScenesFile(filmScenesText(documents));
+  if (!read.ok) return [{}];
+  const record5 = parseRecutRecord(documents.get(moduleDocumentPath(RECUT_MODULE))?.text);
+  const pieces2 = splitScenes(read.file.scenes, record5);
+  const gone = goneSceneIds(record5, pieces2);
+  const names = new Map(read.file.scenes.map((scene) => [scene.id, scene.name]));
+  const parts2 = pieces2.filter((piece) => !gone.has(piece.id)).map((piece, index, shown) => {
+    const whole = filmSeconds(piece.dur);
+    const name = names.get(piece.piece?.of ?? piece.id) ?? piece.id;
+    const before = shown.map((each) => ({ key: each.id, own: names.get(each.piece?.of ?? each.id) ?? each.id, filmDur: filmSeconds(each.dur), ...each.piece ? { piece: each.piece } : {} }));
+    const { trim } = partRecut(record5, before, index);
+    const span = trim ? trimSpan(trim, whole) : null;
+    return { key: piece.id, name, dur: filmSeconds(trimmedLength(trim, whole)), ...piece.piece ? { piece: piece.piece } : {}, ...span ? { whole, trimFrom: filmSeconds(span[0]) } : {} };
+  });
+  return buildClock(parts2, record5).parts.map((part) => {
+    const middle = momentFragment(part.playStart + part.playDur / 2, read.file.fps, false);
+    return { title: part.label, place: middle, shot: { hash: middle, width: 1100, height: 680, area: FILM, settleMs: 900 } };
+  });
+}
+function docPages(store) {
+  return store.tabIds().map((id) => ({ title: store.tab(id).name, place: `#${id}`, shot: { hash: `#${id}`, width: 1100, height: 680 } }));
+}
+function sheetPages(sheets2) {
+  if (!Array.isArray(sheets2)) return [{}];
+  return sheets2.filter((sheet) => sheet.isHidden !== true && typeof sheet.linkFragment === "string").map((sheet) => ({ title: String(sheet.name ?? ""), place: String(sheet.linkFragment), shot: { hash: String(sheet.linkFragment), width: 1100, height: 680 } }));
+}
+function documentsOf(db, collections) {
+  return new Map(collections.flatMap((name) => db.list(name)).map((doc) => [doc.path, doc.data]));
+}
+async function previewPlaces(artifact) {
+  const { type, store, db, doc, sheet } = artifact;
+  if (type === "design") {
+    const text = await store.read("project/canvas.json").then((file) => file.bytes.toString("utf8"), () => "");
+    return designPages(text ? parseCanvas(text).canvas : normalizeCanvas({}));
+  }
+  if (type === "whiteboard" && db) return whiteboardPages(documentsOf(db, BOARD_COLLECTIONS));
+  if (type === "motion" && db) {
+    const documents = documentsOf(db, [MODULES_COLLECTION]);
+    const script = db.get(FILM_SCRIPT_PATH);
+    if (script) documents.set(FILM_SCRIPT_PATH, script);
+    return motionPages(documents);
+  }
+  if (type === "docs" && doc) return docPages(doc.store);
+  if (type === "sheets" && sheet) return sheetPages(sheet.agentRead({ kind: "readSheets" }, sheet.revision).sheets);
+  return [{}];
+}
+function placeAt2(places, page2) {
+  const place = places[page2 - 1];
+  if (!place) throw new HttpError(400, "no_page", `No page ${page2}: there are ${places.length}.`);
+  return place;
+}
+var inScript, artboard, FILM;
+var init_preview_pages = __esm({
+  "packages/type-server/src/preview-pages.ts"() {
+    "use strict";
+    init_src12();
+    init_src3();
+    init_src15();
+    init_http();
+    inScript = (value3) => JSON.stringify(value3).replaceAll("<", "\\u003c");
+    artboard = (board) => `(() => {
+  const canvas = document.querySelector('[data-design-cover]');
+  if (canvas?.dataset.designCover === 'ready') return canvas.getBoundingClientRect().toJSON();
+  if (canvas?.dataset.designCover === 'available') canvas.dispatchEvent(new CustomEvent('showthumbnailframe', { detail: { board: ${inScript(board)} } }));
+  return null;
+})()`;
+    FILM = `document.querySelector('[data-video-stage] > iframe')?.parentElement?.getBoundingClientRect().toJSON()`;
+  }
+});
+
 // packages/type-server/src/preview-slides.ts
 import { open as open4, readdir as readdir8 } from "node:fs/promises";
 import { resolve as resolve9 } from "node:path";
@@ -67098,7 +67967,7 @@ async function previewSlide(store, page2) {
   }
   const pages = visible.length ? visible : order2;
   const id = pages[page2 - 1];
-  if (!id) throw new HttpError(400, "invalid_argument", `No page ${page2} in a deck with ${pages.length} pages.`);
+  if (!id) throw new HttpError(400, "no_page", `No page ${page2} in a deck with ${pages.length} pages.`);
   const title = slideTitle(parse6(id, await slideText(store, id, false), order2.indexOf(id)));
   return { id, count: pages.length, ...title ? { title } : {} };
 }
@@ -68037,7 +68906,7 @@ async function cmdUpgrade(positional, flags) {
     return 1;
   }
   const reports = [];
-  for (const film of films) reports.push(await upgradeFilm(film, { dryRun }));
+  for (const film2 of films) reports.push(await upgradeFilm(film2, { dryRun }));
   const batch = films.length > 1 || films[0] !== root;
   if (flags.has("json")) {
     const out = batch ? { films: reports.map((report) => ({ root: report.root, ...asJson(report) })) } : asJson(reports[0]);
@@ -70560,7 +71429,7 @@ function oneAtATime(job) {
   printing = run4.catch(() => void 0);
   return run4;
 }
-function within3(work, ms, what) {
+function within4(work, ms, what) {
   let timer;
   const late = new Promise((_, reject2) => {
     timer = setTimeout(() => reject2(new ExportRefusal("too_slow", `Chrome was still ${what} after ${Math.round(ms / 1e3)} s.`, 504)), ms);
@@ -70604,7 +71473,7 @@ async function renderPdf(source2) {
           });
           return String(result.data);
         })();
-        return await within3(printed, RENDER_TIMEOUT_MS, "printing");
+        return await within4(printed, RENDER_TIMEOUT_MS, "printing");
       } finally {
         await browser.close();
       }
@@ -70689,7 +71558,7 @@ function drawInChrome(run4) {
     try {
       const page2 = await browser.page();
       await page2.navigate(IMAGE_PAGE);
-      return await within3(run4(page2), 6e4, "drawing images");
+      return await within4(run4(page2), 6e4, "drawing images");
     } finally {
       await browser.close();
     }
@@ -71144,10 +72013,10 @@ var init_docx = __esm({
         const left = contentLeft(place);
         return left === styled ? void 0 : `<w:ind w:left="${left}"/>`;
       }
-      paragraph(block, within5, num4) {
+      paragraph(block, within6, num4) {
         const attrs2 = block.attrs ?? {};
         const indent = storedBlockStyle("paragraph", "indent", attrs2.indent);
-        const place = indent === void 0 ? within5 : { ...within5, left: within5.left + indent * 20 };
+        const place = indent === void 0 ? within6 : { ...within6, left: within6.left + indent * 20 };
         const aligned = storedBlockStyle("paragraph", "align", attrs2.align) ?? pictureOnlyAlign(block.inline ?? []) ?? place.align;
         const jc = typeof aligned === "string" ? WORD_JC[aligned] : void 0;
         const spacing = spacingOf(attrs2, place.cell);
@@ -74081,9 +74950,9 @@ function strings2(value3, what, max, longest) {
 function areaOf(value3) {
   if (value3 === void 0) return void 0;
   const box = typeof value3 === "object" && value3 !== null ? value3 : {};
-  const within5 = (n2, low) => typeof n2 === "number" && Number.isFinite(n2) && n2 >= low && n2 <= MAX_COORDINATE2;
+  const within6 = (n2, low) => typeof n2 === "number" && Number.isFinite(n2) && n2 >= low && n2 <= MAX_COORDINATE2;
   const { x, y, w, h } = box;
-  if (!within5(x, -MAX_COORDINATE2) || !within5(y, -MAX_COORDINATE2) || !within5(w, 1) || !within5(h, 1)) {
+  if (!within6(x, -MAX_COORDINATE2) || !within6(y, -MAX_COORDINATE2) || !within6(w, 1) || !within6(h, 1)) {
     throw new ShowArgsError("area: {x, y, w, h} in canvas px, with w and h at least 1.");
   }
   return { x, y, w, h };
@@ -76176,7 +77045,7 @@ data: ${JSON.stringify(payload)}
     if (typeof page2 !== "number" || !Number.isSafeInteger(page2) || page2 < 1)
       throw new HttpError(400, "invalid_argument", "Preview page must be a positive integer.");
     if (artifact.type === "slides") {
-      const { id, count: count2, title } = await previewSlide(artifact.store, page2);
+      const { id, count: count2, title: title2 } = await previewSlide(artifact.store, page2);
       const { image: image2, read } = await withSnapshotPage(artifact, ({ url }) => snapshotPreview({
         url: `${url}#slide-~${id}`,
         width: 1152,
@@ -76187,12 +77056,16 @@ data: ${JSON.stringify(payload)}
         read: "document.documentElement.dataset.thumbPlace"
       }, true));
       if (read !== JSON.stringify({ slide: id })) throw new HttpError(500, "failed", "The requested slide did not render.");
-      return { image: image2, page: page2, count: count2, title, slideId: id };
+      return { image: image2, page: page2, count: count2, title: title2, place: `#slide-~${id}`, slideId: id };
     }
+    const places = await previewPlaces(artifact);
+    const byScreen = places.length === 1 && (artifact.type === "docs" || artifact.type === "design-system");
+    const { title, place, shot: { hash = "", ...shot } = {} } = byScreen ? {} : placeAt2(places, page2);
     const charts = artifact.type === "data" && artifact.db ? await previewData(artifact.db, artifact.store) : [];
     try {
-      const { image: image2 } = await withSnapshotPage(artifact, (target) => snapshotPreview({ ...target, width: 1100, height: 680, settleMs: 450 }));
-      return charts.length ? { image: image2, charts } : { image: image2 };
+      const { image: image2, screens = 1 } = await withSnapshotPage(artifact, ({ url, ready: ready3 }) => snapshotPreview({ url: url + hash, ready: ready3, width: 1100, height: 680, settleMs: 450, ...shot, ...byScreen ? { screen: page2 } : {} }, true));
+      const count2 = byScreen ? screens : places.length;
+      return { image: image2, ...charts.length ? { charts } : {}, ...count2 > 1 ? { page: page2, count: count2, ...title ? { title } : {}, ...place ? { place } : {} } : {} };
     } catch (error) {
       if (charts.length) return { charts };
       throw error;
@@ -76525,7 +77398,7 @@ data: ${JSON.stringify(payload)}
       if (holder.id === viewer.id) return null;
       const who2 = { ...holder, role: "viewer" };
       snapshotUntil.set(who2, answer.snapshot.until);
-      return { artifact, who: who2, snapshot: true };
+      return { artifact, who: who2, snapshot: true, ...answer.snapshot.framed ? { framed: true } : {} };
     }
     if (holder.role === "owner") return { artifact, who: { ...holder, ...ownerOf(id) }, snapshot: false };
     if (holder.id === viewer.id) return null;
@@ -76693,11 +77566,12 @@ data: ${JSON.stringify(payload)}
     let artifact;
     let who2;
     let snapshot2;
+    let framed;
     if (hosting) {
       if (!isTypeName(type) || !hosted.has(type) || !token2) return notOpen(req, res, url, isTypeName(type) && pageDocument);
       const found = await resolveHosted(token2, type, req, pageDocument || rest.length === 0 ? "document" : "api");
       if (!found) return refuseHosted(req, res, pageDocument);
-      ({ artifact, who: who2, snapshot: snapshot2 } = found);
+      ({ artifact, who: who2, snapshot: snapshot2, framed } = found);
       if (snapshot2) {
         setReferrerPolicy?.("no-referrer");
         res.setHeader("x-robots-tag", "noindex, nofollow");
@@ -76712,8 +77586,8 @@ data: ${JSON.stringify(payload)}
       who2 = holder;
     }
     hold(artifact, res);
-    const pageAncestors = hosting && snapshot2 ? "'none'" : frameAncestors;
-    const fileAncestors = hosting && snapshot2 ? "'self'" : frameAncestors;
+    const pageAncestors = framed ? void 0 : hosting && snapshot2 ? "'none'" : frameAncestors;
+    const fileAncestors = framed ? void 0 : hosting && snapshot2 ? "'self'" : frameAncestors;
     if (rest.length === 0) {
       const location2 = hosting ? new URL(`${type}/${encodeURIComponent(token2)}/`, hosting.pageBase(artifact.id)).href + url.search : `${url.pathname}/${url.search}`;
       res.writeHead(308, { location: location2 });
@@ -76725,7 +77599,7 @@ data: ${JSON.stringify(payload)}
       if (to) return redirect(res, to);
     }
     if (rel.startsWith("_api/") && snapshot2 && req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
-      if (req.method === "POST" && [SHEET_API.read, SHEET_API.widget, DOC_API.session, DOC_API.read, DOC_API.history, DOC_API.version].some((route) => route === rel))
+      if (req.method === "POST" && [SHEET_API.read, SHEET_API.widget, DOC_API.session, DOC_API.read, DOC_API.call, DOC_API.history, DOC_API.version].some((route) => route === rel))
         return handleApi(artifact, rel, req, res, url, { ...who2, role: "viewer" });
       req.resume();
       return sendJson(res, 200, { ok: true });
@@ -76776,7 +77650,7 @@ data: ${JSON.stringify(payload)}
       });
       const type2 = mimeOf(rel, bytes);
       const headers = { [SHA_HEADER]: hash };
-      if (type2.startsWith("text/html") || type2.startsWith("image/svg")) headers["content-security-policy"] = `sandbox allow-scripts allow-popups${hosting ? `; frame-ancestors ${fileAncestors}` : ""}`;
+      if (type2.startsWith("text/html") || type2.startsWith("image/svg")) headers["content-security-policy"] = `sandbox allow-scripts allow-popups${hosting && fileAncestors ? `; frame-ancestors ${fileAncestors}` : ""}`;
       if (/\.(woff2?|ttf|otf)$/i.test(rel)) headers["access-control-allow-origin"] = "*";
       return sendBytes(req, res, bytes, type2, headers);
     }
@@ -76829,7 +77703,7 @@ data: ${JSON.stringify(payload)}
       }
       const page2 = withStableAssets(html, artifact.type);
       const pageHeaders = { "content-security-policy": `${pageAncestors ? `frame-ancestors ${pageAncestors}; ` : ""}object-src 'none'` };
-      if (who2.role !== "owner") return send(res, 200, withShim(page2), mimeOf(file), { ...pageHeaders, "cache-control": "private, no-store", vary: "Cookie" });
+      if (who2.role !== "owner") return send(res, 200, withShim(framed ? withCardPageReady(page2) : page2), mimeOf(file), { ...pageHeaders, "cache-control": "private, no-store", vary: "Cookie" });
       return send(res, 200, page2, mimeOf(file), pageHeaders);
     }
     return serveFile(res, inside2(dir, file), rest[0] === "assets" ? assetHeaders(file) : {});
@@ -77045,6 +77919,7 @@ var init_server = __esm({
     init_history_agent();
     init_snapshot2();
     init_preview_data();
+    init_preview_pages();
     init_preview_slides();
     init_sharing();
     init_src6();
@@ -78085,17 +78960,17 @@ function stillsDocumentsFor(documents, view3) {
     const ids = versions.records.map((record5) => record5.id);
     throw new StillsError(ids.length === 0 ? "The film has no other versions." : `No version ${version2}: the film's other versions are ${ids.join(", ")}.`);
   }
-  const film = versionFilmDocuments(stored, version2, versions);
+  const film2 = versionFilmDocuments(stored, version2, versions);
   let ratio = view3.ratio ?? null;
   if (ratio !== null) {
-    const shapes = filmExtraRatios(film);
+    const shapes = filmExtraRatios(film2);
     const asked = shapeOfRatio(ratio);
     const found = asked === null ? void 0 : shapes.find((shape) => sameShape(shape, asked));
     if (found === void 0)
       throw new StillsError(shapes.length === 0 ? "The film is laid out in its own aspect ratio only." : `The film is not laid out in ${ratio}: it lists ${shapes.map((shape) => shape.ratio).join(", ")}.`);
     ratio = found.ratio;
   }
-  const drawn = documentsInViewRatio(film, { version: version2, ratio });
+  const drawn = documentsInViewRatio(film2, { version: version2, ratio });
   return Object.fromEntries([...drawn].filter(([path22]) => isFilm(path22)).map(([path22, value3]) => [path22, JSON.stringify(value3)]));
 }
 var safeList = (dir) => {
@@ -78210,9 +79085,9 @@ function errorHead(text) {
   const colon = text.indexOf(":");
   return colon > 0 && text[colon + 1] === " " ? text.slice(0, colon) : null;
 }
-var within4 = (part, most) => part.length >= 1 && part.length <= most;
+var within5 = (part, most) => part.length >= 1 && part.length <= most;
 var isWordChars = (part) => /^\w+$/.test(part);
-var isScriptFile = (head) => head.endsWith(".js") && within4(head.slice(0, -3), 80) && /^[\w.-]+$/.test(head.slice(0, -3));
+var isScriptFile = (head) => head.endsWith(".js") && within5(head.slice(0, -3), 80) && /^[\w.-]+$/.test(head.slice(0, -3));
 function isMoveMisuse(rest) {
   const space = rest.search(/\s/);
   return space > 0 && rest.startsWith(" must ", space);
@@ -78230,7 +79105,7 @@ function lookErrorRank(text) {
   const rest = head === null ? "" : text.slice(head.length + 2);
   if (head !== null) {
     if (head === "render" || head === "kit.motifs" || isScriptFile(head)) return 0;
-    if (head.startsWith("scene ") && within4(head.slice("scene ".length), 80)) return 0;
+    if (head.startsWith("scene ") && within5(head.slice("scene ".length), 80)) return 0;
     if (head === "kit.motifs.join" && ["chapter ", "chapters ", "the join at "].some((start) => rest.startsWith(start))) return 2.2;
     if (head.startsWith("kit.motifs.") && isWordChars(head.slice("kit.motifs.".length))) return 1;
     if (head === "kit.move") return isMoveMisuse(rest) ? 1 : 4.5;
@@ -78255,9 +79130,9 @@ function levelsLine(scene) {
 }
 async function drawStills(request, toolsPage2, say = (line2) => console.log(line2)) {
   const root = resolve17(request.root);
-  const film = readStillsFilm(root, (line3) => console.warn(line3));
+  const film2 = readStillsFilm(root, (line3) => console.warn(line3));
   const view3 = { ...request.version !== void 0 ? { version: request.version } : {}, ...request.ratio !== void 0 ? { ratio: request.ratio } : {} };
-  const files = { documents: stillsDocumentsFor(film.documents, view3), blobs: film.blobs, mode: request.mode };
+  const files = { documents: stillsDocumentsFor(film2.documents, view3), blobs: film2.blobs, mode: request.mode };
   const binary = findChromium();
   const work = mkdtempSync2(join29(tmpdir3(), "film-tools-"));
   const out = request.out === null ? mkdtempSync2(join29(tmpdir3(), "film-stills-")) : resolve17(request.out);
@@ -79286,10 +80161,10 @@ function writeReport(f, tl, looks, scrolls) {
     const look = looks.get(s.n);
     if (!look) continue;
     const but = s.like ? [s.like.but[0] / k, s.like.but[1] / k, s.like.but[2] / k, s.like.but[3] / k] : null;
-    const within5 = (b) => !but || overlaps(b, but, 0);
+    const within6 = (b) => !but || overlaps(b, but, 0);
     if (s.big) out.push(`  ground ${hexOf(look.ground)}`);
-    for (const b of look.boxes) if (within5(b.box)) out.push("  " + boxLine(b));
-    for (const l of look.lines) if (within5(l.box)) out.push("  " + textLine(l));
+    for (const b of look.boxes) if (within6(b.box)) out.push("  " + boxLine(b));
+    for (const l of look.lines) if (within6(l.box)) out.push("  " + textLine(l));
     for (const sc of scrolls) {
       const run4 = tl.scrolls[sc.run];
       if (!run4 || run4.state !== s.n) continue;
@@ -79375,8 +80250,8 @@ function thumbOf(g) {
 function difference(a, b, ignore = []) {
   const map = changeMap(a, b, 2, 14, 2);
   const skip = ignore.filter((x) => x !== null);
-  const within5 = (r, x) => r[0] >= x[0] - 8 && r[1] >= x[1] - 8 && r[0] + r[2] <= x[0] + x[2] + 8 && r[1] + r[3] <= x[1] + x[3] + 8;
-  const found = regions(map, 2).filter((r) => r.pixels >= 3 && !skip.some((x) => within5([r.box[0] * THUMB, r.box[1] * THUMB, r.box[2] * THUMB, r.box[3] * THUMB], x)));
+  const within6 = (r, x) => r[0] >= x[0] - 8 && r[1] >= x[1] - 8 && r[0] + r[2] <= x[0] + x[2] + 8 && r[1] + r[3] <= x[1] + x[3] + 8;
+  const found = regions(map, 2).filter((r) => r.pixels >= 3 && !skip.some((x) => within6([r.box[0] * THUMB, r.box[1] * THUMB, r.box[2] * THUMB, r.box[3] * THUMB], x)));
   if (found.length === 0) return { share: 0, box: null };
   let box = found[0]?.box ?? [0, 0, 0, 0];
   let changed = 0;

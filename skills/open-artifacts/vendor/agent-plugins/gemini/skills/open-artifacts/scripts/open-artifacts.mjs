@@ -470,7 +470,9 @@ var LIBRARY_ROUTES = {
   /**
    * Type packages (`type-package.ts`). `types.preview`: a package's bytes (`Content-Type: application/octet-stream`,
    * `?name=`) or `{ url }`, read and checked and kept by sha256: {@link TypePackagePreview}. `types.install`:
-   * `{ sha256, as? }`, the bytes the preview kept, never fetched again. `types.uninstall`: `{ id }`, or `{ id, scope: 'user' }`
+   * `{ sha256, as?, counted? }`, the bytes the preview kept, never fetched again. `counted` is about a template of the
+   * official marketplace: true, the person was shown that this install adds one to its public count; false, it must not;
+   * left out, whatever the statistics say (`statistics.ts`). `types.uninstall`: `{ id }`, or `{ id, scope: 'user' }`
    * for a type of the person's own types folder that a marketplace or a site lists ("Published from this computer"):
    * its folder goes to `<home>/trash/types/`, never deleted. `types.update`:
    * `{ id }` previews the recorded source again; `{ id, sha256 }` installs that preview. Install, uninstall and update
@@ -572,7 +574,19 @@ var LIBRARY_ROUTES = {
    * `media.list`, `media.set`, `media.remove`, `media.test`, `media.describe`, `media.install`. The person's: every
    * route but the list is refused from another origin and inside an agent's session, and none answers a key.
    */
-  ...MEDIA_LIBRARY_ROUTES
+  ...MEDIA_LIBRARY_ROUTES,
+  /**
+   * Anonymous statistics (bodies in statistics.ts). `statistics` (`GET`): whether anything is sent and why not, what goes
+   * next, and what was sent ({@link StatisticsView}); the others answer the same. `statistics.notice` (`POST { where }`):
+   * the notice is before a person now (the home page, or a terminal), which is what lets counting begin.
+   * `statistics.set` (`POST { on }`): the person's switch; off drops what was not sent. `statistics.clear` (`POST {}`):
+   * empties the list of what was sent. The person's: the writes are refused from another origin and inside an agent's
+   * session.
+   */
+  statistics: "statistics",
+  statisticsNotice: "statistics.notice",
+  statisticsSet: "statistics.set",
+  statisticsClear: "statistics.clear"
 };
 
 // packages/protocol/src/folders.ts
@@ -692,6 +706,7 @@ var TYPES_PUBLISH_POLICIES = Object.freeze(["off", "admins", "members"]);
 var SITE_TYPE_VISIBILITIES = Object.freeze(["private", "site", "link"]);
 
 // packages/protocol/src/share.ts
+var DEFAULT_SHARE_ENDPOINT = "https://open-artifacts.ai";
 var WEB_SHARE_PREVIEW_MAX_BYTES = 1 << 20;
 var WEB_SHARE_ORIGIN_MAX_BYTES = 64 * 1024;
 
@@ -1646,7 +1661,9 @@ var TEMPLATE_LIMITS = Object.freeze({
   needs: 10,
   related: 10,
   /** A value the person fills in (a pasted text may be long). */
-  value: 2e4
+  value: 2e4,
+  /** The whole prompt of a start form (`artifacts.create`'s `start.request`): every input at its longest fits. */
+  request: 5e5
 });
 var PREVIEW_EXTENSIONS = Object.freeze([".webp", ".png", ".jpg", ".jpeg"]);
 var GALLERY_CATEGORIES = Object.freeze([
@@ -1672,6 +1689,36 @@ var START_FILE_LIMITS = Object.freeze({
   bytes: 25 * 1024 * 1024,
   name: 120
 });
+
+// packages/protocol/src/statistics.ts
+var STATISTICS_ENDPOINT = DEFAULT_SHARE_ENDPOINT;
+var STATISTICS_PAGE = `${STATISTICS_ENDPOINT}/stats/`;
+var STATISTICS_HOLD_MS = 24 * 60 * 60 * 1e3;
+var STATISTICS_PLATFORMS = Object.freeze(["darwin-arm64", "darwin-x64", "win32-x64", "win32-arm64", "linux-x64", "linux-arm64"]);
+var STATISTICS_AGENTS = Object.freeze([
+  "antigravity",
+  "chatgpt",
+  "claude-code",
+  "codex",
+  "copilot",
+  "cursor",
+  "devin",
+  "doubao",
+  "dsh",
+  "gemini",
+  "grok",
+  "grok-bot",
+  "hermes",
+  "kimi",
+  "minimax",
+  "omp",
+  "opencode",
+  "orca",
+  "pi",
+  "workbuddy",
+  "zcode"
+]);
+var DAY_MS = 24 * 60 * 60 * 1e3;
 
 // packages/harness-kit/src/legacy.ts
 import { lstatSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, symlinkSync } from "node:fs";
@@ -2125,7 +2172,7 @@ function publishFolder(home, staging, version) {
 // packages/daemon/package.json
 var package_default = {
   name: "@openartifactsai/daemon",
-  version: "0.34.100",
+  version: "0.34.200",
   private: true,
   type: "module",
   description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -2139,12 +2186,12 @@ var package_default = {
     "./light-launcher": "./src/light-launcher.ts"
   },
   dependencies: {
-    "@openartifactsai/harness-kit": "0.34.100",
-    "@openartifactsai/library-page": "0.34.100",
-    "@openartifactsai/model-gateway": "0.34.100",
-    "@openartifactsai/motion-core": "0.34.100",
-    "@openartifactsai/protocol": "0.34.100",
-    "@openartifactsai/server-sdk": "0.34.100"
+    "@openartifactsai/harness-kit": "0.34.200",
+    "@openartifactsai/library-page": "0.34.200",
+    "@openartifactsai/model-gateway": "0.34.200",
+    "@openartifactsai/motion-core": "0.34.200",
+    "@openartifactsai/protocol": "0.34.200",
+    "@openartifactsai/server-sdk": "0.34.200"
   },
   license: "Apache-2.0"
 };

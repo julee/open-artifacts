@@ -72,14 +72,15 @@
       const m = /^\/_f\/[^/]{1,128}\/(.*)$/.exec(location.pathname);
       return (m ? m[1] : location.pathname).replace(/(^|\/)index\.html$/, "$1");
     })();
-    const tab = (() => {
+    const named = (() => {
       try {
-        const value = JSON.parse(window.name)?.tab;
-        return typeof value === "string" && /^[0-9a-z]{1,32}$/.test(value) ? value : null;
+        const value = JSON.parse(window.name);
+        return isRecord(value) ? value : {};
       } catch {
-        return null;
+        return {};
       }
     })();
+    const tab = typeof named.tab === "string" && /^[0-9a-z]{1,32}$/.test(named.tab) ? named.tab : null;
     const hasFragment = () => {
       try {
         const hash2 = location.hash;
@@ -146,21 +147,47 @@
       }
     }
     const SCROLL_KEY = tab ? `open-artifacts:scroll:${tab}` : "open-artifacts:scroll";
+    const LAST_KEY = named.keep === true && boot.id ? `open-artifacts:last-scroll:${boot.id}` : null;
     const SCROLL_SAVE_MS = 150;
+    function readLast() {
+      if (!LAST_KEY) return null;
+      try {
+        const raw = window.localStorage.getItem(LAST_KEY);
+        return raw == null ? null : JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    }
+    function storeLast(value) {
+      if (!LAST_KEY) return;
+      try {
+        window.localStorage.setItem(LAST_KEY, JSON.stringify(value));
+      } catch {
+      }
+    }
+    const isRoot = (el) => el === document.body || el === document.documentElement;
+    function pinned(el) {
+      for (let at = el; at && !isRoot(at); at = at.parentElement) {
+        const { position } = getComputedStyle(at);
+        if (position === "fixed" || position === "sticky") return true;
+      }
+      return false;
+    }
     function topAnchors() {
       const out = [];
       if (!innerWidth || !innerHeight) return out;
       for (const x of [innerWidth / 2, innerWidth / 4, innerWidth * 3 / 4]) {
-        let el = document.elementFromPoint(x, 1);
-        while (el && el !== document.body && el !== document.documentElement && el.getBoundingClientRect().height > innerHeight * 2) el = null;
-        if (!el || el === document.body || el === document.documentElement) continue;
-        const path = pathTo(el);
-        if (path && !out.some(([p]) => p === path)) out.push([path, Math.round(-el.getBoundingClientRect().top)]);
+        for (const y of [1, 80, 160]) {
+          const el = document.elementsFromPoint(x, y).find((found) => !pinned(found));
+          if (!el || isRoot(el) || el.getBoundingClientRect().height > innerHeight * 2) continue;
+          const path = pathTo(el);
+          if (path && !out.some(([p]) => p === path)) out.push([path, Math.round(-el.getBoundingClientRect().top)]);
+          break;
+        }
       }
       return out;
     }
-    function keptScroll() {
-      const value = readStored(SCROLL_KEY);
+    function keptScroll(value) {
       if (!isRecord(value) || typeof value.y !== "number" || !Number.isFinite(value.y) || value.y < 0 || typeof value.p !== "string") return null;
       const anchors = Array.isArray(value.a) ? value.a.filter((a) => Array.isArray(a) && typeof a[0] === "string" && typeof a[1] === "number" && Number.isFinite(a[1])).slice(0, 3) : void 0;
       return { p: value.p, y: value.y, ...anchors?.length ? { a: anchors } : {} };
@@ -180,7 +207,9 @@
         clearTimeout(saveTimer);
         saveTimer = void 0;
         const y = Math.round(scrollY);
-        store(SCROLL_KEY, { p: pagePath, y, ...y > 0 ? { a: topAnchors() } : {} });
+        const kept = { p: pagePath, y, ...y > 0 ? { a: topAnchors() } : {} };
+        store(SCROLL_KEY, kept);
+        storeLast(kept);
       };
       addEventListener(
         "scroll",
@@ -199,20 +228,27 @@
         if (saveTimer !== void 0) save();
       });
       const restore = (kept) => {
+        if (!innerHeight) return;
         const top = keptTop(kept);
         if (Math.round(scrollY) === top) return;
         ownScroll = true;
         scrollWindowTo(top);
       };
       void parsed.then(() => {
-        const kept = keptScroll();
+        const here = keptScroll(readStored(SCROLL_KEY));
+        const kept = here ?? keptScroll(readLast());
         if (!kept || kept.p !== pagePath) {
           store(SCROLL_KEY, { p: pagePath, y: 0 });
           return;
         }
         if (hasFragment()) return;
+        if (!here) store(SCROLL_KEY, kept);
         restore(kept);
-        if (Math.round(scrollY) !== keptTop(kept)) void loaded.then(() => nextFrame(() => !personScrolled && restore(kept)));
+        const again = () => {
+          if (!personScrolled) restore(kept);
+        };
+        if (!innerHeight) addEventListener("resize", again, { once: true });
+        if (!innerHeight || Math.round(scrollY) !== keptTop(kept)) void loaded.then(() => nextFrame(again));
       });
       if (!innerHeight) {
         addEventListener(
@@ -253,11 +289,11 @@
         } catch {
         }
       }
-      const named = [el.name, el.id].some((text) => {
+      const named2 = [el.name, el.id].some((text) => {
         const words = text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/);
         return words.some((word, i) => SECRET_WORD.test(word) || SECRET_PAIR.test(`${word} ${words[i + 1] ?? ""}`));
       });
-      return named || SECRET_AUTOCOMPLETE.test(el.getAttribute("autocomplete") ?? "") || SECRET_AUTOCOMPLETE.test(el.form?.getAttribute("autocomplete") ?? "");
+      return named2 || SECRET_AUTOCOMPLETE.test(el.getAttribute("autocomplete") ?? "") || SECRET_AUTOCOMPLETE.test(el.form?.getAttribute("autocomplete") ?? "");
     }
     const ROLE_OF_TAG = {
       a: "link",
