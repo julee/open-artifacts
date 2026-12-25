@@ -406,7 +406,7 @@ var SEND_PROVIDERS = Object.freeze([
     format: "article",
     // `media/uploadimg` takes JPEG and PNG under 1 MB.
     article: { pictures: { types: ["image/png", "image/jpeg"], maxBytes: 1e6, maxWidth: 2160 }, links: "notes" },
-    titleMax: 32,
+    titleMax: 64,
     settings: [
       { name: "appId", label: "AppID", required: true, binds: true, placeholder: "wx\u2026" },
       { name: "appSecret", label: "AppSecret", required: true, secret: true },
@@ -571,6 +571,11 @@ var LIBRARY_ROUTES = {
    * `caps.sessions.start` starts a new session for an artifact no session owns (`session.start`). The person's call only.
    */
   start: "artifacts.start",
+  /**
+   * `POST { id }` ({@link OpenSessionRequest}): opens the artifact's owner session (or activates its app) on this
+   * computer using its profile's `openSession`. The person's call only, on this computer.
+   */
+  openSession: "artifacts.open_session",
   /**
    * `GET ?adapter=<id>`: the models a new session of that connected app can run on (`SessionModelsResult`, from the
    * adapter's `session.models`). `{ models: [] }` for an adapter whose caps do not declare `sessions.models`, or that
@@ -961,6 +966,13 @@ var WEB_SHARE_ORIGIN_MAX_BYTES = 64 * 1024;
 
 // packages/protocol/src/sites.ts
 var SITE_DISCOVERY_MAX_BYTES = 64 * 1024;
+
+// packages/protocol/src/claude-link.ts
+var PAGE_FOLDERS = new Map([
+  ["artifact", "artifact"],
+  ["code/artifact", "code/artifact"],
+  ...["slides", "docs", "motion", "sheets"].map((type) => [type, "artifact"])
+]);
 
 // packages/protocol/src/shell.ts
 var MAX_CLIPBOARD_BYTES = 64 * 1024 * 1024;
@@ -1601,7 +1613,10 @@ var COMMENTS_WAIT_CLI = `- when you wait for them: \`ArtifactComments {action: "
   person reviews. Otherwise tell the person to say "check the comments" after sending, and then read them.`;
 var COMMENTS_WAIT_TOOL = `- when you wait for them: \`ArtifactComments {action: "wait", timeout_ms: 600000}\`. Otherwise tell the person to say
   "check the comments" after sending, and then read them.`;
-var COMMENTS_HANDLE = `To handle them: read the threads with \`ArtifactComments {action: "read", url}\`, read the artifact's files again (the
+var COMMENTS_HANDLE = `While nothing can start your turn, the page says so under what the person sent and asks them to send you a message; what
+they sent comes with it.
+
+To handle them: read the threads with \`ArtifactComments {action: "read", url}\`, read the artifact's files again (the
 person may have edited them in the page), make the change, then answer each thread with
 \`ArtifactComments {action: "reply", url, thread_id, text, resolve: true}\` in one or two lines on what you changed, or
 why you did not. For an \`[Artifact edit request sent to agent]\` message the person typed in the Ask pane or on the page (its last lines say so), pass the ID on its \`Request:\` line as \`thread_id\` to send your reply to the Ask pane (or answer in your final response when your app's \`Stop\` hook is enabled). In the conversation, say only that you answered in the threads when you replied to comment threads. Answer only threads or requests sent to you. A Docs follow-up submitted with "Send to {{agent}}" checked comes back in the same thread.
@@ -1682,7 +1697,7 @@ var LATER_ITEMS = [
   into an editable film. Keep any \`excerpt\` timing on its video assets. The archive carries only
   shared copies of footage kept on a device. Access to a folder in the editor stays with that browser.`,
   `If publish says no session could be identified, use the returned \`root\` and tell the person where the files are.
-  Comments wait until a session takes over. The person can choose one in the Ask pane.
+  Comments wait until a session takes over. The person can choose one in the Ask pane or in a comment.
   **An artifact no session owns** (including one made on the home page or opened from a folder) belongs to the first
   session that writes it through the tools (files, rows, a type action that writes): that result's \`notes\` say it is
   yours now, and its comments come to you from then on. What was sent from its page meanwhile comes along, starting
@@ -2380,18 +2395,18 @@ var TEMPLATE_LIMITS = Object.freeze({
 });
 var PREVIEW_EXTENSIONS = Object.freeze([".webp", ".png", ".jpg", ".jpeg"]);
 var GALLERY_CATEGORIES = Object.freeze([
-  { id: "writing", en: "Writing and translation", zh: "\u5199\u4F5C\u4E0E\u7FFB\u8BD1" },
-  { id: "social", en: "Social media and content", zh: "\u793E\u4EA4\u5A92\u4F53\u4E0E\u5185\u5BB9\u521B\u4F5C" },
-  { id: "presentations", en: "Presentations and reports", zh: "\u6F14\u793A\u4E0E\u6C47\u62A5" },
-  { id: "video", en: "Video and motion", zh: "\u89C6\u9891\u4E0E\u52A8\u6548" },
-  { id: "design", en: "Design and brand", zh: "\u8BBE\u8BA1\u4E0E\u54C1\u724C" },
-  { id: "data", en: "Data and analysis", zh: "\u6570\u636E\u4E0E\u5206\u6790" },
-  { id: "learning", en: "Learning and knowledge", zh: "\u5B66\u4E60\u4E0E\u77E5\u8BC6" },
-  { id: "teams", en: "Teams and projects", zh: "\u56E2\u961F\u4E0E\u9879\u76EE" },
-  { id: "engineering", en: "Development and engineering", zh: "\u5F00\u53D1\u4E0E\u5DE5\u7A0B" },
-  { id: "professional", en: "Professional services", zh: "\u4E13\u4E1A\u670D\u52A1" },
-  { id: "personal", en: "Personal and life", zh: "\u4E2A\u4EBA\u4E0E\u751F\u6D3B" },
-  { id: "other", en: "Other", zh: "\u5176\u4ED6" }
+  { id: "writing", en: "Writing and translation", zh: "\u5199\u4F5C\u4E0E\u7FFB\u8BD1", ko: "\uAE00\uC4F0\uAE30\uC640 \uBC88\uC5ED" },
+  { id: "social", en: "Social media and content", zh: "\u793E\u4EA4\u5A92\u4F53\u4E0E\u5185\u5BB9\u521B\u4F5C", ko: "\uC18C\uC15C \uBBF8\uB514\uC5B4\uC640 \uCF58\uD150\uCE20" },
+  { id: "presentations", en: "Presentations and reports", zh: "\u6F14\u793A\u4E0E\u6C47\u62A5", ko: "\uBC1C\uD45C\uC640 \uBCF4\uACE0" },
+  { id: "video", en: "Video and motion", zh: "\u89C6\u9891\u4E0E\u52A8\u6548", ko: "\uC601\uC0C1\uACFC \uC560\uB2C8\uBA54\uC774\uC158" },
+  { id: "design", en: "Design and brand", zh: "\u8BBE\u8BA1\u4E0E\u54C1\u724C", ko: "\uB514\uC790\uC778\uACFC \uBE0C\uB79C\uB4DC" },
+  { id: "data", en: "Data and analysis", zh: "\u6570\u636E\u4E0E\u5206\u6790", ko: "\uB370\uC774\uD130\uC640 \uBD84\uC11D" },
+  { id: "learning", en: "Learning and knowledge", zh: "\u5B66\u4E60\u4E0E\u77E5\u8BC6", ko: "\uD559\uC2B5\uACFC \uC9C0\uC2DD" },
+  { id: "teams", en: "Teams and projects", zh: "\u56E2\u961F\u4E0E\u9879\u76EE", ko: "\uD300\uACFC \uD504\uB85C\uC81D\uD2B8" },
+  { id: "engineering", en: "Development and engineering", zh: "\u5F00\u53D1\u4E0E\u5DE5\u7A0B", ko: "\uAC1C\uBC1C\uACFC \uC5D4\uC9C0\uB2C8\uC5B4\uB9C1" },
+  { id: "professional", en: "Professional services", zh: "\u4E13\u4E1A\u670D\u52A1", ko: "\uC804\uBB38 \uC5C5\uBB34" },
+  { id: "personal", en: "Personal and life", zh: "\u4E2A\u4EBA\u4E0E\u751F\u6D3B", ko: "\uAC1C\uC778\uACFC \uC0DD\uD65C" },
+  { id: "other", en: "Other", zh: "\u5176\u4ED6", ko: "\uAE30\uD0C0" }
 ]);
 var GALLERY_CATEGORY_IDS = Object.freeze(GALLERY_CATEGORIES.map((c) => c.id));
 var PROGRAM_EXTENSIONS = Object.freeze([".sh", ".bash", ".zsh", ".fish", ".command", ".ps1", ".psm1", ".bat", ".cmd", ".exe", ".com", ".msi", ".dll", ".dylib", ".so", ".py", ".pyc", ".rb", ".pl", ".php", ".jar", ".app", ".scpt", ".applescript", ".vbs", ".wsf", ".node"]);
@@ -3609,7 +3624,7 @@ import { join as join5, resolve as resolve3 } from "node:path";
 // packages/harness-kit/package.json
 var package_default = {
   name: "@openartifactsai/harness-kit",
-  version: "0.36.0",
+  version: "0.37.0",
   private: true,
   type: "module",
   description: "The SDK an agent app uses to integrate Open Artifacts: find or start the local daemon, hold a Harness API connection that reconnects, register the tools, take comment wakes and page opens, and follow the artifacts its sessions make.",
@@ -3620,7 +3635,7 @@ var package_default = {
     "./legacy": "./src/legacy.ts"
   },
   dependencies: {
-    "@openartifactsai/protocol": "0.36.0"
+    "@openartifactsai/protocol": "0.37.0"
   },
   sideEffects: false,
   engines: {

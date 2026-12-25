@@ -730,7 +730,7 @@ var SEND_PROVIDERS = Object.freeze([
     format: "article",
     // `media/uploadimg` takes JPEG and PNG under 1 MB.
     article: { pictures: { types: ["image/png", "image/jpeg"], maxBytes: 1e6, maxWidth: 2160 }, links: "notes" },
-    titleMax: 32,
+    titleMax: 64,
     settings: [
       { name: "appId", label: "AppID", required: true, binds: true, placeholder: "wx\u2026" },
       { name: "appSecret", label: "AppSecret", required: true, secret: true },
@@ -895,6 +895,11 @@ var LIBRARY_ROUTES = {
    * `caps.sessions.start` starts a new session for an artifact no session owns (`session.start`). The person's call only.
    */
   start: "artifacts.start",
+  /**
+   * `POST { id }` ({@link OpenSessionRequest}): opens the artifact's owner session (or activates its app) on this
+   * computer using its profile's `openSession`. The person's call only, on this computer.
+   */
+  openSession: "artifacts.open_session",
   /**
    * `GET ?adapter=<id>`: the models a new session of that connected app can run on (`SessionModelsResult`, from the
    * adapter's `session.models`). `{ models: [] }` for an adapter whose caps do not declare `sessions.models`, or that
@@ -1241,6 +1246,17 @@ var TYPE_API_ROUTES = {
    */
   artifactInfo: "artifact.info",
   /**
+   * `POST` `TypeApiArtifactSearchRequest` → `ArtifactMatches` (artifact-search.ts): the artifacts on this computer by
+   * title, for the picker of a built-in editor. An artifact of any other type is refused.
+   */
+  artifactSearch: "artifact.search",
+  /**
+   * `POST` `TypeApiArtifactPictureRequest` → `image/png`: the artifact a link names, drawn by a browser out of sight as a
+   * card of a built-in editor shows it, what is saved only. An artifact of any other type is refused, as is a computer
+   * with no such browser (`unsupported`). Closing the request gives up a picture that has not been started.
+   */
+  artifactPicture: "artifact.picture",
+  /**
    * `POST` `TypeApiSystemSourceRequest` → `TypeApiSystemSource`: the design system an installed copy's record names (by
    * its address, or the folder an older record names), so the asking design or deck can compare its copy.
    */
@@ -1558,6 +1574,13 @@ var WEB_SHARE_ORIGIN_MAX_BYTES = 64 * 1024;
 
 // packages/protocol/src/sites.ts
 var SITE_DISCOVERY_MAX_BYTES = 64 * 1024;
+
+// packages/protocol/src/claude-link.ts
+var PAGE_FOLDERS = new Map([
+  ["artifact", "artifact"],
+  ["code/artifact", "code/artifact"],
+  ...["slides", "docs", "motion", "sheets"].map((type) => [type, "artifact"])
+]);
 
 // packages/protocol/src/file-hashes.ts
 var FILE_TIME_SETTLED_MS = 3e3;
@@ -3096,18 +3119,18 @@ var TEMPLATE_LIMITS = Object.freeze({
 });
 var PREVIEW_EXTENSIONS = Object.freeze([".webp", ".png", ".jpg", ".jpeg"]);
 var GALLERY_CATEGORIES = Object.freeze([
-  { id: "writing", en: "Writing and translation", zh: "\u5199\u4F5C\u4E0E\u7FFB\u8BD1" },
-  { id: "social", en: "Social media and content", zh: "\u793E\u4EA4\u5A92\u4F53\u4E0E\u5185\u5BB9\u521B\u4F5C" },
-  { id: "presentations", en: "Presentations and reports", zh: "\u6F14\u793A\u4E0E\u6C47\u62A5" },
-  { id: "video", en: "Video and motion", zh: "\u89C6\u9891\u4E0E\u52A8\u6548" },
-  { id: "design", en: "Design and brand", zh: "\u8BBE\u8BA1\u4E0E\u54C1\u724C" },
-  { id: "data", en: "Data and analysis", zh: "\u6570\u636E\u4E0E\u5206\u6790" },
-  { id: "learning", en: "Learning and knowledge", zh: "\u5B66\u4E60\u4E0E\u77E5\u8BC6" },
-  { id: "teams", en: "Teams and projects", zh: "\u56E2\u961F\u4E0E\u9879\u76EE" },
-  { id: "engineering", en: "Development and engineering", zh: "\u5F00\u53D1\u4E0E\u5DE5\u7A0B" },
-  { id: "professional", en: "Professional services", zh: "\u4E13\u4E1A\u670D\u52A1" },
-  { id: "personal", en: "Personal and life", zh: "\u4E2A\u4EBA\u4E0E\u751F\u6D3B" },
-  { id: "other", en: "Other", zh: "\u5176\u4ED6" }
+  { id: "writing", en: "Writing and translation", zh: "\u5199\u4F5C\u4E0E\u7FFB\u8BD1", ko: "\uAE00\uC4F0\uAE30\uC640 \uBC88\uC5ED" },
+  { id: "social", en: "Social media and content", zh: "\u793E\u4EA4\u5A92\u4F53\u4E0E\u5185\u5BB9\u521B\u4F5C", ko: "\uC18C\uC15C \uBBF8\uB514\uC5B4\uC640 \uCF58\uD150\uCE20" },
+  { id: "presentations", en: "Presentations and reports", zh: "\u6F14\u793A\u4E0E\u6C47\u62A5", ko: "\uBC1C\uD45C\uC640 \uBCF4\uACE0" },
+  { id: "video", en: "Video and motion", zh: "\u89C6\u9891\u4E0E\u52A8\u6548", ko: "\uC601\uC0C1\uACFC \uC560\uB2C8\uBA54\uC774\uC158" },
+  { id: "design", en: "Design and brand", zh: "\u8BBE\u8BA1\u4E0E\u54C1\u724C", ko: "\uB514\uC790\uC778\uACFC \uBE0C\uB79C\uB4DC" },
+  { id: "data", en: "Data and analysis", zh: "\u6570\u636E\u4E0E\u5206\u6790", ko: "\uB370\uC774\uD130\uC640 \uBD84\uC11D" },
+  { id: "learning", en: "Learning and knowledge", zh: "\u5B66\u4E60\u4E0E\u77E5\u8BC6", ko: "\uD559\uC2B5\uACFC \uC9C0\uC2DD" },
+  { id: "teams", en: "Teams and projects", zh: "\u56E2\u961F\u4E0E\u9879\u76EE", ko: "\uD300\uACFC \uD504\uB85C\uC81D\uD2B8" },
+  { id: "engineering", en: "Development and engineering", zh: "\u5F00\u53D1\u4E0E\u5DE5\u7A0B", ko: "\uAC1C\uBC1C\uACFC \uC5D4\uC9C0\uB2C8\uC5B4\uB9C1" },
+  { id: "professional", en: "Professional services", zh: "\u4E13\u4E1A\u670D\u52A1", ko: "\uC804\uBB38 \uC5C5\uBB34" },
+  { id: "personal", en: "Personal and life", zh: "\u4E2A\u4EBA\u4E0E\u751F\u6D3B", ko: "\uAC1C\uC778\uACFC \uC0DD\uD65C" },
+  { id: "other", en: "Other", zh: "\u5176\u4ED6", ko: "\uAE30\uD0C0" }
 ]);
 var GALLERY_CATEGORY_IDS = Object.freeze(GALLERY_CATEGORIES.map((c) => c.id));
 var PROGRAM_EXTENSIONS = Object.freeze([".sh", ".bash", ".zsh", ".fish", ".command", ".ps1", ".psm1", ".bat", ".cmd", ".exe", ".com", ".msi", ".dll", ".dylib", ".so", ".py", ".pyc", ".rb", ".pl", ".php", ".jar", ".app", ".scpt", ".applescript", ".vbs", ".wsf", ".node"]);
@@ -8431,6 +8454,16 @@ function findChrome() {
 }
 var DEFAULT_READY = "document.readyState === 'complete' && !!document.body && (document.body.innerText.trim().length > 0 || document.querySelector('img,canvas,svg,iframe,video') !== null)";
 var sleep2 = (ms) => new Promise((done) => setTimeout(done, ms));
+var LOOK_EVERY_MS = 400;
+function withDeadline(work, ms, fallback) {
+  let timer;
+  return Promise.race([
+    work.finally(() => clearTimeout(timer)),
+    new Promise((done) => {
+      timer = setTimeout(() => done(fallback), ms);
+    })
+  ]);
+}
 var CHROME_START_MS = 4e4;
 function areaIn(value, view2) {
   if (!value || typeof value !== "object") return null;
@@ -8457,7 +8490,8 @@ async function snapshotPreview(request, frameCapture = false) {
   if (image2.length > 1024 * 1024) throw new OpenArtifactsError("too_large", "Preview exceeds 1 MiB.", { status: 413 });
   return { image: image2, read, ...screens !== void 0 ? { screens } : {} };
 }
-async function withChromePage(chrome, options, work) {
+var sharedBrowser = null;
+async function launchChromeBrowser(chrome, opts) {
   const profile = mkdtempSync(join9(tmpdir(), "open-artifacts-snapshot-"));
   const stderr = join9(profile, "chrome-stderr.log");
   const fd = openSync2(stderr, "a");
@@ -8469,7 +8503,9 @@ async function withChromePage(chrome, options, work) {
       `--user-data-dir=${profile}`,
       // Keep this temporary profile independent of the macOS login keychain.
       ...process.platform === "darwin" ? ["--use-mock-keychain"] : [],
-      `--window-size=${options.width},${options.height}`,
+      ...opts.width && opts.height ? [`--window-size=${opts.width},${opts.height}`] : [],
+      // The emulated scale of a page does not reach a frame that has a process of its own.
+      ...opts.scale ? [`--force-device-scale-factor=${opts.scale}`] : [],
       "--hide-scrollbars",
       "--no-first-run",
       "--no-default-browser-check",
@@ -8485,9 +8521,14 @@ async function withChromePage(chrome, options, work) {
   closeSync2(fd);
   let ws = null;
   let endpoint = null;
-  let timer;
-  const cleanup = async () => {
-    clearTimeout(timer);
+  let closed2 = false;
+  const pending = /* @__PURE__ */ new Map();
+  const listeners = /* @__PURE__ */ new Set();
+  const close = async () => {
+    if (closed2) return;
+    closed2 = true;
+    for (const waiting of pending.values()) waiting.reject(new Error("Chrome closed"));
+    pending.clear();
     try {
       ws?.close();
     } catch {
@@ -8497,7 +8538,7 @@ async function withChromePage(chrome, options, work) {
     await stopChild(child, { graceMs: 0, settleMs: 3e3 });
     removeProfile(profile);
   };
-  const run = async () => {
+  try {
     const readStderr = () => {
       try {
         return readFileSync9(stderr, "utf8");
@@ -8505,7 +8546,7 @@ async function withChromePage(chrome, options, work) {
         return "";
       }
     };
-    endpoint = await waitForDevTools({ child, profile, stderr: readStderr, timeoutMs: Math.min(CHROME_START_MS, options.timeoutMs) });
+    endpoint = await waitForDevTools({ child, profile, stderr: readStderr, timeoutMs: Math.min(CHROME_START_MS, opts.timeoutMs) });
     const socket = new WebSocket(endpoint);
     ws = socket;
     await new Promise((opened, failed) => {
@@ -8513,8 +8554,6 @@ async function withChromePage(chrome, options, work) {
       socket.addEventListener("error", () => failed(new Error("could not connect to Chrome")), { once: true });
     });
     let nextId = 1;
-    const pending = /* @__PURE__ */ new Map();
-    const listeners = /* @__PURE__ */ new Set();
     socket.addEventListener("message", (event) => {
       const message = JSON.parse(String(event.data));
       if (message.id !== void 0) {
@@ -8527,39 +8566,93 @@ async function withChromePage(chrome, options, work) {
         for (const listener of listeners) listener(message);
       }
     });
-    const send = (method, params = {}, sessionId2) => new Promise((resolveSend, reject) => {
+    const send = (method, params = {}, sessionId) => new Promise((resolveSend, reject) => {
+      if (closed2 || socket.readyState !== WebSocket.OPEN) return reject(new Error(`${method}: Chrome connection is not open`));
       const id = nextId++;
       pending.set(id, { resolve: resolveSend, reject, method });
-      socket.send(JSON.stringify({ id, method, params, ...sessionId2 ? { sessionId: sessionId2 } : {} }));
+      socket.send(JSON.stringify({ id, method, params, ...sessionId ? { sessionId } : {} }));
     });
-    const { targetId } = await send("Target.createTarget", { url: "about:blank" });
-    const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
-    await send("Page.enable", {}, sessionId);
-    await send("Emulation.setDeviceMetricsOverride", { width: options.width, height: options.height, deviceScaleFactor: 1, mobile: false }, sessionId);
     await send("Browser.setDownloadBehavior", { behavior: "deny" }).catch(() => void 0);
-    const on = (listener) => {
-      const wrapped = (message) => {
-        if (message.sessionId === sessionId && message.method) listener(message.method, message.params ?? {});
-      };
-      listeners.add(wrapped);
-      return () => void listeners.delete(wrapped);
+    return { chrome, send, listeners, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+async function withChromePage(chrome, options, work) {
+  const reused = !options.scale && sharedBrowser?.chrome === chrome ? sharedBrowser : null;
+  let ownedBrowser = null;
+  let browserContextId = null;
+  let targetId = null;
+  const pageListeners = /* @__PURE__ */ new Set();
+  let timer;
+  const cleanup = async () => {
+    clearTimeout(timer);
+    const active = reused ?? ownedBrowser;
+    if (active) {
+      for (const listener of pageListeners) active.listeners.delete(listener);
+      pageListeners.clear();
+    }
+    if (reused) {
+      if (browserContextId) {
+        await reused.send("Target.disposeBrowserContext", { browserContextId }).catch(() => void 0);
+      } else if (targetId) {
+        await reused.send("Target.closeTarget", { targetId }).catch(() => void 0);
+      }
+    } else if (ownedBrowser) {
+      await ownedBrowser.close();
+    }
+  };
+  const run = async () => {
+    const browser = reused ?? (ownedBrowser = await launchChromeBrowser(chrome, { width: options.width, height: options.height, scale: options.scale, timeoutMs: options.timeoutMs }));
+    if (reused) {
+      const created = await browser.send("Target.createBrowserContext", { disposeOnDetach: false });
+      browserContextId = created.browserContextId;
+    }
+    const createdTarget = await browser.send("Target.createTarget", {
+      url: "about:blank",
+      ...browserContextId ? { browserContextId } : {}
+    });
+    targetId = createdTarget.targetId;
+    const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
+    await browser.send("Page.enable", {}, sessionId);
+    await browser.send("Emulation.setDeviceMetricsOverride", { width: options.width, height: options.height, deviceScaleFactor: options.scale ?? 1, mobile: false }, sessionId);
+    const ownedSessions = /* @__PURE__ */ new Set([sessionId]);
+    const track = (message) => {
+      if (message.method === "Target.attachedToTarget" && message.sessionId && ownedSessions.has(message.sessionId)) {
+        const childSession = message.params?.sessionId;
+        if (typeof childSession === "string") ownedSessions.add(childSession);
+      }
     };
+    const addListener = (fn) => {
+      pageListeners.add(fn);
+      browser.listeners.add(fn);
+      return () => {
+        pageListeners.delete(fn);
+        browser.listeners.delete(fn);
+      };
+    };
+    addListener(track);
+    const on = (listener) => addListener((message) => {
+      if (message.sessionId === sessionId && message.method) listener(message.method, message.params ?? {});
+    });
     const page2 = {
-      send: (method, params = {}, browser = false) => send(method, params, browser ? void 0 : sessionId),
+      send: (method, params = {}, toBrowser = false) => browser.send(method, params, toBrowser ? void 0 : sessionId),
       evaluate: async (expression, awaitPromise = false) => {
-        const out = await send("Runtime.evaluate", { expression, returnByValue: true, ...awaitPromise ? { awaitPromise: true } : {} }, sessionId).catch(() => null);
+        const out = await browser.send("Runtime.evaluate", { expression, returnByValue: true, ...awaitPromise ? { awaitPromise: true } : {} }, sessionId).catch(() => null);
         return out?.result?.value;
       },
       on,
       devtools: {
-        send,
-        listen: (listener) => {
-          const wrapped = (message) => {
-            if (message.method) listener(message.method, message.params ?? {}, message.sessionId);
-          };
-          listeners.add(wrapped);
-          return () => void listeners.delete(wrapped);
-        }
+        send: browser.send,
+        listen: (listener) => addListener((message) => {
+          if (!message.method) return;
+          if (reused && (!message.sessionId || !ownedSessions.has(message.sessionId))) return;
+          listener(message.method, message.params ?? {}, message.sessionId);
+          if (message.method === "Target.detachedFromTarget" && typeof message.params?.sessionId === "string") {
+            ownedSessions.delete(message.params.sessionId);
+          }
+        })
       },
       sessionId,
       loaded: () => new Promise((done) => {
@@ -8584,7 +8677,7 @@ async function withChromePage(chrome, options, work) {
   }
 }
 async function capturePage(chrome, request, format, frameCapture = false) {
-  const options = { width: request.width, height: request.height, timeoutMs: request.timeoutMs ?? 45e3, timeoutMessage: "the page took too long to draw" };
+  const options = { width: request.width, height: request.height, scale: request.scale, timeoutMs: request.timeoutMs ?? 45e3, timeoutMessage: "the page took too long to draw" };
   return withChromePage(chrome, options, async (page2) => {
     if (frameCapture) {
       await page2.send("Page.addScriptToEvaluateOnNewDocument", {
@@ -8598,19 +8691,32 @@ async function capturePage(chrome, request, format, frameCapture = false) {
     const loaded = page2.loaded();
     const navigated = await page2.send("Page.navigate", { url: request.url });
     if (navigated.errorText) throw new Error(`the page did not load: ${navigated.errorText}`);
-    await Promise.race([loaded, sleep2(15e3)]);
+    await withDeadline(loaded, 15e3, void 0);
     const ready = request.ready ?? DEFAULT_READY;
     const until = Date.now() + 1e4;
     while (Date.now() < until) {
       if (await page2.evaluate(`!!(${ready})`) === true) break;
-      await sleep2(150);
+      await sleep2(50);
     }
     let clip = request.area ? areaIn(await page2.evaluate(request.area), request) : null;
     while (request.area && !clip && Date.now() < until) {
-      await sleep2(250);
+      await sleep2(100);
       clip = areaIn(await page2.evaluate(request.area), request);
     }
-    await sleep2(request.settleMs ?? 1500);
+    const envSettle = process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS !== void 0 ? Number(process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS) : Number.NaN;
+    const defaultSettle = Number.isFinite(envSettle) && envSettle >= 0 ? envSettle : 1500;
+    await sleep2(request.settleMs ?? defaultSettle);
+    if (request.stillMs) {
+      const look = async () => (await page2.send("Page.captureScreenshot", { format: "jpeg", quality: 60 })).data;
+      const end = Date.now() + request.stillMs;
+      let last = await look();
+      for (let same2 = false; !same2 && Date.now() < end; ) {
+        await sleep2(LOOK_EVERY_MS);
+        const now2 = await look();
+        same2 = now2 === last;
+        last = now2;
+      }
+    }
     let screens;
     if (request.screen) {
       screens = (inner ? await inner.screen(request.screen, PREVIEW_SCREENS) : await page2.evaluate(screenScript(request.screen, PREVIEW_SCREENS))) ?? 1;
@@ -8623,7 +8729,7 @@ async function capturePage(chrome, request, format, frameCapture = false) {
       ...format === "jpeg" ? { quality: 84 } : {},
       ...clip ? { clip: { ...clip, scale: 1 } } : {}
     })).data;
-    const readNow = async () => request.read ? Promise.race([page2.evaluate(request.read, true), sleep2(1e4).then(() => void 0)]) : void 0;
+    const readNow = async () => request.read ? withDeadline(page2.evaluate(request.read, true), 1e4, void 0) : void 0;
     const data = await capture();
     const read = await readNow();
     if (request.screen) return { data, read, screens };
@@ -9885,7 +9991,13 @@ async function captureWebPage(chrome, request) {
     const loaded = page2.loaded();
     const navigated = await page2.send("Page.navigate", { url: request.source });
     if (navigated.errorText) throw new OpenArtifactsError("failed", `${request.source} did not load: ${navigated.errorText}.`, { status: 502 });
-    await Promise.race([loaded, sleep3(15e3)]);
+    let loadTimer;
+    await Promise.race([
+      loaded.finally(() => clearTimeout(loadTimer)),
+      new Promise((done) => {
+        loadTimer = setTimeout(done, 15e3);
+      })
+    ]);
     await network.quiet(5e3);
     const scrollUntil = Math.min(Date.now() + 2e4, deadline - 4e4);
     for (let step = 0; step < 120 && Date.now() < scrollUntil; step++) {
@@ -10535,6 +10647,10 @@ var TypeApi = class {
   artifactInfo(id, links) {
     return this.call(TYPE_API_ROUTES.artifactInfo, { body: { id, links } });
   }
+  /** The artifacts on this computer by title, but `id`, the built-in editor's artifact that asks. */
+  artifactSearch(id, query, cursor) {
+    return this.call(TYPE_API_ROUTES.artifactSearch, { body: { id, query, ...cursor ? { cursor } : {} } });
+  }
   /** The design system a record of design or deck `id` names (`source`: the record's `artifact`). */
   systemSource(id, source) {
     return this.call(TYPE_API_ROUTES.systemSource, { body: { id, source } });
@@ -10658,6 +10774,33 @@ var TypeApi = class {
   /** How one of an artifact's stored files was made, or null. */
   mediaProvenance(id, ref) {
     return this.call(TYPE_API_ROUTES.mediaProvenance, { query: { id, ref } });
+  }
+  /**
+   * A PNG of the artifact a link on `request.id` names, as a card of a built-in editor shows it. It starts a browser:
+   * `signal` says how long to wait, and gives up a picture the daemon has not started on.
+   */
+  async artifactPicture(request, signal) {
+    if (!this.available) throw new OpenArtifactsError("no_daemon", "This server was not started by an Open Artifacts daemon.");
+    const name = `open-artifacts.type.${TYPE_API_ROUTES.artifactPicture}`;
+    let response;
+    try {
+      response = await this.fetchApi(`${this.url}/api/${name}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
+        body: JSON.stringify(request),
+        signal
+      });
+      if (response.ok) return Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      if (signal.aborted) throw new OpenArtifactsError("timeout", "The picture was not taken in time.", { status: 504 });
+      throw new OpenArtifactsError("daemon_failed", `The Open Artifacts daemon did not answer (${error instanceof Error ? error.message : String(error)}).`);
+    }
+    const out = await response.json().catch(() => ({}));
+    throw new OpenArtifactsError(
+      typeof out.code === "string" ? out.code : "daemon_failed",
+      typeof out.message === "string" ? out.message : `${name}: HTTP ${response.status}`,
+      { status: response.status }
+    );
   }
   /** The daemon's connectors and their tools (all, or `server`), for this type's own editor. */
   mcpTools(server) {

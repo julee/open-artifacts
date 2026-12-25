@@ -4,7 +4,7 @@ description: "做要长期保留、修改、评论或导出的作品时用：PPT
 metadata:
   display_name: Open Artifacts
   display_description: "在本机做幻灯片、设计稿、白板、数据看板、文档和动画短片，在浏览器里查看、修改、评论和导出。"
-  generated-by: open-artifacts 0.36.0
+  generated-by: open-artifacts 0.37.0
 ---
 
 # Make an artifact: `/open-artifacts <type> <what to make>`
@@ -210,6 +210,9 @@ first, `[Open Artifacts] …`, that says why you have it and when it was sent. D
   tell you when it ends, start that wait in the background after you show the page, so comments reach you while the
   person reviews. Otherwise tell the person to say "check the comments" after sending, and then read them.
 
+While nothing can start your turn, the page says so under what the person sent and asks them to send you a message; what
+they sent comes with it.
+
 To handle them: read the threads with `ArtifactComments {action: "read", url}`, read the artifact's files again (the
 person may have edited them in the page), make the change, then answer each thread with
 `ArtifactComments {action: "reply", url, thread_id, text, resolve: true}` in one or two lines on what you changed, or
@@ -299,7 +302,7 @@ For local sharing or administration, check `node "<skill>/scripts/open-artifacts
   into an editable film. Keep any `excerpt` timing on its video assets. The archive carries only
   shared copies of footage kept on a device. Access to a folder in the editor stays with that browser.
 - If publish says no session could be identified, use the returned `root` and tell the person where the files are.
-  Comments wait until a session takes over. The person can choose one in the Ask pane.
+  Comments wait until a session takes over. The person can choose one in the Ask pane or in a comment.
   **An artifact no session owns** (including one made on the home page or opened from a folder) belongs to the first
   session that writes it through the tools (files, rows, a type action that writes): that result's `notes` say it is
   yours now, and its comments come to you from then on. What was sent from its page meanwhile comes along, starting

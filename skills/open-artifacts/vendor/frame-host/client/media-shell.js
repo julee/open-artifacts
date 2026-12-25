@@ -873,8 +873,16 @@
     const answers = /* @__PURE__ */ new Map();
     const calls = /* @__PURE__ */ new Map();
     const docs = /* @__PURE__ */ new Map();
+    const timers = /* @__PURE__ */ new Map();
     let seq = 0;
     const docNow = () => host.doc?.() ?? 0;
+    const clearTimer = (key) => {
+      const timer = timers.get(key);
+      if (timer) {
+        clearTimeout(timer);
+        timers.delete(key);
+      }
+    };
     const send = (method, args, onEvent) => {
       const key = `m${++seq}`;
       if (onEvent) {
@@ -1000,17 +1008,21 @@
       call.key = sent;
     }
     function ask(method, reply) {
-      let timer = null;
       const key = send(method, [], (ev) => {
-        if (timer) clearTimeout(timer);
+        clearTimer(key);
         reply(ev?.t === "error" ? { error: errorOf(ev) } : { result: ev?.value ?? null });
         return true;
       });
       if (!key) return reply({ error: NO_SHELL });
-      timer = setTimeout(() => {
-        answers.delete(key);
-        reply({ error: { code: "upstream_error", message: "Open Artifacts did not answer." } });
-      }, READ_TIMEOUT_MS);
+      timers.set(
+        key,
+        setTimeout(() => {
+          timers.delete(key);
+          answers.delete(key);
+          docs.delete(key);
+          reply({ error: { code: "upstream_error", message: "Open Artifacts did not answer." } });
+        }, READ_TIMEOUT_MS)
+      );
     }
     return {
       answer(m, a, reply) {
@@ -1047,6 +1059,7 @@
           if (call.key) send("cancel", [call.key]);
           call.end(null);
         }
+        for (const key of [...timers.keys()]) clearTimer(key);
         answers.clear();
         docs.clear();
       },
@@ -1058,6 +1071,7 @@
         }
         for (const [key, asked] of [...docs]) {
           if (asked >= doc) continue;
+          clearTimer(key);
           answers.delete(key);
           docs.delete(key);
         }

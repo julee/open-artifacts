@@ -1,0 +1,1 @@
+import{f as p,u as o,e as s,a,b as r,c as i,d as n,g as u}from"./render-Dv3em4ym.js";import"./locale-C4lCKCoz.js";function l(){const e=o.getState(),t=s({cropping:!!(e.crop||e.noteCrop),editing:!!(a.getState().brush||r.getState().session||i.getState().edit)});return t||(n()?(u(),null):!1)}export{p as flush,l as readyForPagesExport};

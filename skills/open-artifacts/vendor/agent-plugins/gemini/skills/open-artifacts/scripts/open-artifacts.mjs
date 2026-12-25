@@ -328,7 +328,7 @@ var SEND_PROVIDERS = Object.freeze([
     format: "article",
     // `media/uploadimg` takes JPEG and PNG under 1 MB.
     article: { pictures: { types: ["image/png", "image/jpeg"], maxBytes: 1e6, maxWidth: 2160 }, links: "notes" },
-    titleMax: 32,
+    titleMax: 64,
     settings: [
       { name: "appId", label: "AppID", required: true, binds: true, placeholder: "wx…" },
       { name: "appSecret", label: "AppSecret", required: true, secret: true },
@@ -493,6 +493,11 @@ var LIBRARY_ROUTES = {
    * `caps.sessions.start` starts a new session for an artifact no session owns (`session.start`). The person's call only.
    */
   start: "artifacts.start",
+  /**
+   * `POST { id }` ({@link OpenSessionRequest}): opens the artifact's owner session (or activates its app) on this
+   * computer using its profile's `openSession`. The person's call only, on this computer.
+   */
+  openSession: "artifacts.open_session",
   /**
    * `GET ?adapter=<id>`: the models a new session of that connected app can run on (`SessionModelsResult`, from the
    * adapter's `session.models`). `{ models: [] }` for an adapter whose caps do not declare `sessions.models`, or that
@@ -838,6 +843,13 @@ var WEB_SHARE_ORIGIN_MAX_BYTES = 64 * 1024;
 
 // packages/protocol/src/sites.ts
 var SITE_DISCOVERY_MAX_BYTES = 64 * 1024;
+
+// packages/protocol/src/claude-link.ts
+var PAGE_FOLDERS = new Map([
+  ["artifact", "artifact"],
+  ["code/artifact", "code/artifact"],
+  ...["slides", "docs", "motion", "sheets"].map((type) => [type, "artifact"])
+]);
 
 // packages/protocol/src/shell.ts
 var MAX_CLIPBOARD_BYTES = 64 * 1024 * 1024;
@@ -1803,18 +1815,18 @@ var TEMPLATE_LIMITS = Object.freeze({
 });
 var PREVIEW_EXTENSIONS = Object.freeze([".webp", ".png", ".jpg", ".jpeg"]);
 var GALLERY_CATEGORIES = Object.freeze([
-  { id: "writing", en: "Writing and translation", zh: "写作与翻译" },
-  { id: "social", en: "Social media and content", zh: "社交媒体与内容创作" },
-  { id: "presentations", en: "Presentations and reports", zh: "演示与汇报" },
-  { id: "video", en: "Video and motion", zh: "视频与动效" },
-  { id: "design", en: "Design and brand", zh: "设计与品牌" },
-  { id: "data", en: "Data and analysis", zh: "数据与分析" },
-  { id: "learning", en: "Learning and knowledge", zh: "学习与知识" },
-  { id: "teams", en: "Teams and projects", zh: "团队与项目" },
-  { id: "engineering", en: "Development and engineering", zh: "开发与工程" },
-  { id: "professional", en: "Professional services", zh: "专业服务" },
-  { id: "personal", en: "Personal and life", zh: "个人与生活" },
-  { id: "other", en: "Other", zh: "其他" }
+  { id: "writing", en: "Writing and translation", zh: "写作与翻译", ko: "글쓰기와 번역" },
+  { id: "social", en: "Social media and content", zh: "社交媒体与内容创作", ko: "소셜 미디어와 콘텐츠" },
+  { id: "presentations", en: "Presentations and reports", zh: "演示与汇报", ko: "발표와 보고" },
+  { id: "video", en: "Video and motion", zh: "视频与动效", ko: "영상과 애니메이션" },
+  { id: "design", en: "Design and brand", zh: "设计与品牌", ko: "디자인과 브랜드" },
+  { id: "data", en: "Data and analysis", zh: "数据与分析", ko: "데이터와 분석" },
+  { id: "learning", en: "Learning and knowledge", zh: "学习与知识", ko: "학습과 지식" },
+  { id: "teams", en: "Teams and projects", zh: "团队与项目", ko: "팀과 프로젝트" },
+  { id: "engineering", en: "Development and engineering", zh: "开发与工程", ko: "개발과 엔지니어링" },
+  { id: "professional", en: "Professional services", zh: "专业服务", ko: "전문 업무" },
+  { id: "personal", en: "Personal and life", zh: "个人与生活", ko: "개인과 생활" },
+  { id: "other", en: "Other", zh: "其他", ko: "기타" }
 ]);
 var GALLERY_CATEGORY_IDS = Object.freeze(GALLERY_CATEGORIES.map((c) => c.id));
 var PROGRAM_EXTENSIONS = Object.freeze([".sh", ".bash", ".zsh", ".fish", ".command", ".ps1", ".psm1", ".bat", ".cmd", ".exe", ".com", ".msi", ".dll", ".dylib", ".so", ".py", ".pyc", ".rb", ".pl", ".php", ".jar", ".app", ".scpt", ".applescript", ".vbs", ".wsf", ".node"]);
@@ -2309,7 +2321,7 @@ function publishFolder(home, staging, version) {
 // packages/daemon/package.json
 var package_default = {
   name: "@openartifactsai/daemon",
-  version: "0.36.0",
+  version: "0.37.0",
   private: true,
   type: "module",
   description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -2323,12 +2335,12 @@ var package_default = {
     "./light-launcher": "./src/light-launcher.ts"
   },
   dependencies: {
-    "@openartifactsai/harness-kit": "0.36.0",
-    "@openartifactsai/library-page": "0.36.0",
-    "@openartifactsai/model-gateway": "0.36.0",
-    "@openartifactsai/motion-core": "0.36.0",
-    "@openartifactsai/protocol": "0.36.0",
-    "@openartifactsai/server-sdk": "0.36.0"
+    "@openartifactsai/harness-kit": "0.37.0",
+    "@openartifactsai/library-page": "0.37.0",
+    "@openartifactsai/model-gateway": "0.37.0",
+    "@openartifactsai/motion-core": "0.37.0",
+    "@openartifactsai/protocol": "0.37.0",
+    "@openartifactsai/server-sdk": "0.37.0"
   },
   license: "Apache-2.0"
 };
