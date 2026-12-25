@@ -683,9 +683,15 @@
       }
       if (m.__frame_embed_size === true) return embedSize(m.height);
       if (m.__frame_embed_emit === true) return embedEmit(m.data);
+      if (m.__frame_embed_escape === true) return passEscape();
       if (m.__frame_embed_show === true) return showOverlay(m);
       if (m.__frame_embed_place === true) return placeOverlay(m);
       if (m.__frame_embed_drop === true) return dropOverlay(m.key);
+      if (m.__frame_embed_open === true) {
+        const held = overlays.get(m.key);
+        if (held) openFromPage({ url: new URL(`/a/${encodeURIComponent(held.id)}${held.part}`, outerOrigin).href, newTab: true });
+        return;
+      }
     }
     const embedInput = { value: null, text: "null" };
     function jsonOf(value, max) {
@@ -714,6 +720,9 @@
     function embedEmit(data) {
       const json = embedded ? jsonOf(data, MAX_EMBED_EMIT_BYTES) : null;
       if (json) toOuter({ openArtifacts: "embed_emit", data: json.value });
+    }
+    function passEscape() {
+      if (frame && document.activeElement === frame && document.hasFocus()) toOuter({ openArtifacts: "embed_escape" });
     }
     const EMBED_PART = /^#[^\s#]{1,512}$/;
     async function resolveEmbed(a) {
@@ -873,6 +882,9 @@
       } else if (m.event === "scroll") {
         if (!coordinate(m.dx, -MAX_EMBED_RECT) || !coordinate(m.dy, -MAX_EMBED_RECT)) return;
         out = { ...base, event: "scroll", dx: m.dx, dy: m.dy };
+      } else if (m.event === "part") {
+        if (typeof m.found !== "boolean") return;
+        out = { ...base, event: "part", found: m.found };
       } else return;
       toPage(out);
     }

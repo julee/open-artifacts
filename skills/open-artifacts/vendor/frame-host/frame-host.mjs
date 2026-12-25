@@ -135,6 +135,8 @@ var OpenArtifactsError = class extends Error {
   status;
   /** For a conflict: what the conflicting thing is now. */
   current;
+  /** The type's own word for why it refused the call. */
+  refusal;
   constructor(code, message, options = {}) {
     super(message);
     this.name = "OpenArtifactsError";
@@ -142,10 +144,17 @@ var OpenArtifactsError = class extends Error {
     if (options.fix !== void 0) this.fix = options.fix;
     if (options.status !== void 0) this.status = options.status;
     if (options.current !== void 0) this.current = options.current;
+    if (options.refusal !== void 0) this.refusal = options.refusal;
   }
   /** The wire form. */
   toJSON() {
-    return { code: this.code, message: this.message, ...this.fix ? { fix: this.fix } : {}, ...this.current !== void 0 ? { current: this.current } : {} };
+    return {
+      code: this.code,
+      message: this.message,
+      ...this.fix ? { fix: this.fix } : {},
+      ...this.current !== void 0 ? { current: this.current } : {},
+      ...this.refusal !== void 0 ? { refusal: this.refusal } : {}
+    };
   }
 };
 function errorBody(error) {
@@ -732,7 +741,7 @@ var SEND_PROVIDERS = Object.freeze([
       { name: "digest", label: "Summary", type: "textarea", maxLength: 120 },
       { name: "cover", label: "Cover", type: "picture", help: "The first picture of the text when none is chosen." },
       { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3 },
-      { name: "comments", label: "Open comments", type: "switch" }
+      { name: "comments", label: "Open comments", type: "switch", default: true }
     ],
     update: "replace",
     leaves: "draft",

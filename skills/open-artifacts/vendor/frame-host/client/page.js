@@ -971,10 +971,60 @@
       const k = hostKeyPressed(ev, hostKeys.filter((key) => !onlyAlt(key)));
       if (k && !ev.defaultPrevented && !document.fullscreenElement) sendHostKey(ev, k);
     }
-    fromShell.set("__frame_leave_field", () => {
-      heldFocus = null;
+    const focusedElement = () => {
       let el = document.activeElement;
       while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+      return el;
+    };
+    function closesOnEscape(roots) {
+      if (document.fullscreenElement || document.pointerLockElement) return true;
+      return ["dialog:modal", "[popover]:not([popover=manual]):popover-open"].some((selector) => {
+        try {
+          return roots.some((root) => root.querySelector(selector) !== null);
+        } catch {
+          return false;
+        }
+      });
+    }
+    function passUnusedEscape() {
+      let pressed;
+      let changes;
+      let focus = null;
+      const used = (records) => records.some(({ attributeName, target }) => attributeName === null || !attributeName.includes("focus") && target !== document.documentElement && target !== document.body);
+      const settle = (ev) => {
+        queueMicrotask(() => {
+          if (ev !== pressed) return;
+          const changed = used(changes?.takeRecords() ?? []);
+          changes?.disconnect();
+          pressed = void 0;
+          if (!changed && !ev.defaultPrevented && focus === focusedElement()) post({ __frame_embed_escape: true });
+        });
+      };
+      addEventListener(
+        "keydown",
+        (ev) => {
+          if (ev.key !== "Escape" || ev.repeat || ev.isComposing || ev.keyCode === 229 || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
+          changes?.disconnect();
+          pressed = void 0;
+          const roots = [document, ...ev.composedPath().filter((at) => at instanceof ShadowRoot)];
+          if (typingIn(ev) || closesOnEscape(roots)) return;
+          pressed = ev;
+          focus = focusedElement();
+          changes = new MutationObserver((records) => {
+            if (!used(records)) return;
+            changes?.disconnect();
+            pressed = void 0;
+          });
+          for (const root of roots) changes.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+          removeEventListener("keydown", settle);
+          addEventListener("keydown", settle);
+        },
+        true
+      );
+    }
+    fromShell.set("__frame_leave_field", () => {
+      heldFocus = null;
+      const el = focusedElement();
       if (el instanceof HTMLElement && (el.closest(TYPING_FIELD) !== null || el.isContentEditable)) el.blur();
     });
     const FOCUSABLE = "a[href],area[href],button,input:not([type=hidden]),select,textarea,iframe,object,embed,summary,audio[controls],video[controls],[contenteditable]:not([contenteditable=false]),[tabindex]";
@@ -1456,6 +1506,7 @@
     if (framed && !nested) {
       addEventListener("keydown", onHostKeyFirst, true);
       addEventListener("keydown", onHostKeyLast);
+      passUnusedEscape();
       keepTabStop();
       guardFocus(window);
       keepHeldFocus();

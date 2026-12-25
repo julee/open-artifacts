@@ -17,6 +17,8 @@ var OpenArtifactsError = class extends Error {
   status;
   /** For a conflict: what the conflicting thing is now. */
   current;
+  /** The type's own word for why it refused the call. */
+  refusal;
   constructor(code, message, options = {}) {
     super(message);
     this.name = "OpenArtifactsError";
@@ -24,10 +26,17 @@ var OpenArtifactsError = class extends Error {
     if (options.fix !== void 0) this.fix = options.fix;
     if (options.status !== void 0) this.status = options.status;
     if (options.current !== void 0) this.current = options.current;
+    if (options.refusal !== void 0) this.refusal = options.refusal;
   }
   /** The wire form. */
   toJSON() {
-    return { code: this.code, message: this.message, ...this.fix ? { fix: this.fix } : {}, ...this.current !== void 0 ? { current: this.current } : {} };
+    return {
+      code: this.code,
+      message: this.message,
+      ...this.fix ? { fix: this.fix } : {},
+      ...this.current !== void 0 ? { current: this.current } : {},
+      ...this.refusal !== void 0 ? { refusal: this.refusal } : {}
+    };
   }
 };
 
@@ -330,7 +339,7 @@ var SEND_PROVIDERS = Object.freeze([
       { name: "digest", label: "Summary", type: "textarea", maxLength: 120 },
       { name: "cover", label: "Cover", type: "picture", help: "The first picture of the text when none is chosen." },
       { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3 },
-      { name: "comments", label: "Open comments", type: "switch" }
+      { name: "comments", label: "Open comments", type: "switch", default: true }
     ],
     update: "replace",
     leaves: "draft",
@@ -2300,7 +2309,7 @@ function publishFolder(home, staging, version) {
 // packages/daemon/package.json
 var package_default = {
   name: "@openartifactsai/daemon",
-  version: "0.35.0",
+  version: "0.36.0",
   private: true,
   type: "module",
   description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -2314,12 +2323,12 @@ var package_default = {
     "./light-launcher": "./src/light-launcher.ts"
   },
   dependencies: {
-    "@openartifactsai/harness-kit": "0.35.0",
-    "@openartifactsai/library-page": "0.35.0",
-    "@openartifactsai/model-gateway": "0.35.0",
-    "@openartifactsai/motion-core": "0.35.0",
-    "@openartifactsai/protocol": "0.35.0",
-    "@openartifactsai/server-sdk": "0.35.0"
+    "@openartifactsai/harness-kit": "0.36.0",
+    "@openartifactsai/library-page": "0.36.0",
+    "@openartifactsai/model-gateway": "0.36.0",
+    "@openartifactsai/motion-core": "0.36.0",
+    "@openartifactsai/protocol": "0.36.0",
+    "@openartifactsai/server-sdk": "0.36.0"
   },
   license: "Apache-2.0"
 };

@@ -1679,6 +1679,8 @@ iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; 
 .open:hover { background: var(--hover); }
 .open:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .notice { margin: 0 0 8px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.missing { display: flex; align-items: center; gap: 8px; white-space: normal; }
+.box[data-away="true"] { position: absolute; visibility: hidden; left: -10000px; width: 640px; }
 .box[data-overlay] { border-color: transparent; background: transparent; min-width: 160px; min-height: 120px; }
 .spacer { display: block; flex: 1 1 auto; min-height: 0; width: 100%; }
 .foot-space { flex: none; height: 44px; }
@@ -1905,10 +1907,7 @@ iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; 
       frame.setAttribute("referrerpolicy", "no-referrer");
       frame.setAttribute("src", target.url);
       frame.style.height = `${frameHeight(e.height)}px`;
-      const open = embedNode("button", "open", "Open");
-      open.setAttribute("type", "button");
-      open.setAttribute("aria-label", `Open ${target.title || kind} in a new tab`);
-      open.addEventListener("click", () => post({ __frame_nav: true, url: target.open, rawHref: target.open, newTab: true }, true));
+      const open = openButton(e);
       const foot = embedNode("div", "foot");
       foot.append(embedNode("span", "kind", kind), embedNode("span", "title", target.title), open);
       box.append(frame, foot);
@@ -2039,7 +2038,10 @@ ${e.shown.inputText}`;
       if (!e) return;
       if (d.event === "hello") {
         stopHelloWait(e);
+        showPart(e, true);
         setStatus(e, "live");
+      } else if (d.event === "part") {
+        if (typeof d.found === "boolean") showPart(e, d.found);
       } else if (d.event === "size") {
         if (d.height !== null && (typeof d.height !== "number" || !Number.isFinite(d.height))) return;
         e.height = d.height;
@@ -2085,11 +2087,41 @@ ${e.shown.inputText}`;
       e.frame = null;
       e.box = null;
       e.spacer = null;
+      e.missing = null;
       embedFrames.delete(e);
       if (!embedFrames.size && embedListening) {
         embedListening = false;
         window.removeEventListener("message", onEmbedMessage);
       }
+    }
+    function showPart(e, found) {
+      if (!e.root || !e.box || found === !e.missing) return;
+      if (found) {
+        e.missing.line.remove();
+        e.missing.slot.remove();
+        e.missing = null;
+        e.box.setAttribute("data-away", "false");
+        setStatus(e, "live");
+        return;
+      }
+      const line = embedNode("div", "notice missing", "This part can’t be found.");
+      line.setAttribute("data-scheme", e.scheme);
+      line.append(openButton(e));
+      e.missing = { line, slot: document.createElement("slot") };
+      e.box.setAttribute("data-away", "true");
+      e.root.append(line, e.missing.slot);
+      setStatus(e, "blocked", "part_missing");
+    }
+    function openButton(e) {
+      const name = e.target?.title || (e.target ? kindOf(e.target.type) : "the artifact");
+      const open = embedNode("button", "open", "Open");
+      open.setAttribute("type", "button");
+      open.setAttribute("aria-label", `Open ${name} in a new tab`);
+      open.addEventListener("click", () => {
+        if (e.key) return void post({ __frame_embed_open: true, key: e.key }, true);
+        if (e.target) post({ __frame_nav: true, url: e.target.open, rawHref: e.target.open, newTab: true }, true);
+      });
+      return open;
     }
     function settle(e, status, reason) {
       dropFrame(e);
@@ -2123,7 +2155,10 @@ ${e.shown.inputText}`;
           stopHelloWait(e);
           sayHello(e);
           sendInput(e);
+          showPart(e, true);
           setStatus(e, "live");
+        } else if (kind === "embed_part") {
+          if (typeof d.found === "boolean") showPart(e, d.found);
         } else if (kind === "embed_size") {
           if (d.height !== null && (typeof d.height !== "number" || !Number.isFinite(d.height))) return;
           e.height = d.height;
@@ -2152,10 +2187,11 @@ ${e.shown.inputText}`;
         if (scheme !== e.scheme) {
           e.scheme = scheme;
           e.box?.setAttribute("data-scheme", scheme);
-          if (e.status === "live" && e.target) sayHello(e);
+          e.missing?.line.setAttribute("data-scheme", scheme);
+          if ((e.status === "live" || e.missing) && e.target) sayHello(e);
         }
         if (e.key) showOverlay(e);
-        else if (shown.inputText !== next.inputText && e.status === "live") sendInput(e);
+        else if (shown.inputText !== next.inputText && (e.status === "live" || e.missing)) sendInput(e);
         return;
       }
       await whenInit();
@@ -2250,6 +2286,7 @@ ${e.shown.inputText}`;
         sentPlace: "",
         scheme: "light",
         height: null,
+        missing: null,
         timer: null,
         watch: null,
         statusFns: /* @__PURE__ */ new Set(),
