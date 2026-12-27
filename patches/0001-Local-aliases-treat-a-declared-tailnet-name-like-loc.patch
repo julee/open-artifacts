@@ -1,28 +1,25 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: local <local@localhost>
-Date: Sun, 13 Dec 2026 01:21:45 +0800
+Date: Sun, 27 Dec 2026 21:28:33 +0800
 Subject: [PATCH] Local aliases: treat a declared tailnet name like localhost
 
 ---
- FORK-PATCH.md                                 |  19 +++
- packages/daemon/src/daemon.ts                 |   4 +-
- packages/protocol/src/local-names.ts          | 147 +++++++++++++++---
- packages/protocol/test/local-aliases.test.ts  |  56 +++++++
- packages/runtime/src/legacy-storage.ts        |  17 ++
- packages/server-sdk/src/frame/client/shell.ts |   9 +-
- packages/server-sdk/src/frame/local.ts        |   4 +-
- packages/type-server/src/http.ts              |   3 +-
- plugins/dsh/src/server/routes.ts              |  46 +++++-
- 9 files changed, 279 insertions(+), 26 deletions(-)
+ FORK-PATCH.md                                |  25 ++++
+ packages/protocol/src/local-names.ts         | 147 ++++++++++++++++---
+ packages/protocol/test/local-aliases.test.ts |  56 +++++++
+ packages/runtime/src/legacy-storage.ts       |  17 +++
+ plugins/dsh/src/server/local-aliases.ts      |  49 +++++++
+ 5 files changed, 275 insertions(+), 19 deletions(-)
  create mode 100644 FORK-PATCH.md
  create mode 100644 packages/protocol/test/local-aliases.test.ts
+ create mode 100644 plugins/dsh/src/server/local-aliases.ts
 
 diff --git a/FORK-PATCH.md b/FORK-PATCH.md
 new file mode 100644
-index 000000000..e9afd8b24
+index 000000000..832b72197
 --- /dev/null
 +++ b/FORK-PATCH.md
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,25 @@
 +# Fork patch: local aliases (tailnet access as the owner)
 +
 +Branch `tailnet-alias`. Names listed in `OPEN_ARTIFACTS_LOCAL_ALIASES` (comma separated) or in
@@ -32,38 +29,22 @@ index 000000000..e9afd8b24
 +(Tailscale userspace-networking mode delivers tailnet connections to 127.0.0.1). Anyone who can reach that address is
 +the library's owner.
 +
-+Changed: protocol `local-names.ts` (alias parsing and builders), daemon CSP, frame-host `frame-src` and the inner
-+shell's outer-origin check, type-server `isLocalHost`, a `crypto.randomUUID` polyfill for plain-http pages
-+(`runtime/legacy-storage.ts`), and the DSH plugin's open route (answers the alias address to another device).
++The change comes in two parts, so that upstream's ongoing rework of the call sites does not conflict with it:
++
++- This commit (the patch): only code upstream leaves alone. Protocol `local-names.ts` (alias parsing and builders),
++  its test, a `crypto.randomUUID` polyfill for plain-http pages (`runtime/legacy-storage.ts`), and the DSH plugin's
++  `src/server/local-aliases.ts` (the open route answers the alias address to another device).
++- `scripts/fork-codemod.mjs` in the patch repository: wires these into upstream's call sites (daemon CSP, frame-host
++  `frame-src` and the inner shell's outer-origin check, type-server `isLocalHost`, the DSH plugin's open route) by
++  anchored replacements, after the patch is applied and before the build. It is not committed here.
 +
 +Rebuild and deploy:
 +
++    node <patch repo>/scripts/fork-codemod.mjs .
 +    npm ci && npm run build
 +    (cd plugins/dsh && npm pack --pack-destination ../../dist)
 +    # ~/.dsh/profiles/web/package.json: "dsh-open-artifacts": "file:<path to that tgz>", then pnpm install there
 +    node ~/.dsh/profiles/web/node_modules/dsh-open-artifacts/vendor/open-artifacts.mjs daemon stop   # restarts on next use
-diff --git a/packages/daemon/src/daemon.ts b/packages/daemon/src/daemon.ts
-index 8361011bb..77785823c 100644
---- a/packages/daemon/src/daemon.ts
-+++ b/packages/daemon/src/daemon.ts
-@@ -190,7 +190,7 @@ import { ensureDir, expandHome, files, homeResolution, inside, openArtifactsHome
- import { ACTION_CALL_MS, TypeServers } from './servers.ts';
- import { proxyRequest, proxyUpgrade, type ProxyTarget } from './local-proxy.ts';
- import { OwnerAccess, type OwnerOptions } from './owner-access.ts';
--import { artifactHostOf, localTypeOrigin, loopbackHostPort, retargetLocalName, typeHostOf } from '@openartifactsai/protocol/local-names';
-+import { artifactHostOf, localFrameSource, localTypeOrigin, loopbackHostPort, retargetLocalName, typeHostOf } from '@openartifactsai/protocol/local-names';
- import { badModeVariable, nodeChildren } from './node-children.ts';
- import { readPreset, type CloudPreset } from './preset.ts';
- import { ReleaseGuard, releaseView, writeMarkerRelease } from './release-guard.ts';
-@@ -2279,7 +2279,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
-     // Shell's frame, the page's own too (CSP host sources cannot spell an id with '_': any page origin on this port).
-     const port = this.portOf(req);
-     const policy = restrictedStatic(this.typeOf(record))
--      ? this.ownerRequests.has(req) ? `frame-src ${new URL(await this.ownerAccess.address(this.frameOrigin(id))).origin}` : `frame-src http://*.frame.localhost${port ? `:${port}` : ''}`
-+      ? this.ownerRequests.has(req) ? `frame-src ${new URL(await this.ownerAccess.address(this.frameOrigin(id))).origin}` : `frame-src ${localFrameSource(port)}`
-       : null;
-     sendHtml(res, (template ?? FALLBACK_SHELL).replace(BOOT_PLACEHOLDER, () => scriptJson(boot)), policy);
-   }
 diff --git a/packages/protocol/src/local-names.ts b/packages/protocol/src/local-names.ts
 index b82fb1bff..e6589ee65 100644
 --- a/packages/protocol/src/local-names.ts
@@ -349,95 +330,18 @@ index 142106ee4..75dc7af12 100644
 +    // A frozen crypto: the page goes without.
 +  }
 +}
-diff --git a/packages/server-sdk/src/frame/client/shell.ts b/packages/server-sdk/src/frame/client/shell.ts
-index a863d4778..aa11a1fd0 100644
---- a/packages/server-sdk/src/frame/client/shell.ts
-+++ b/packages/server-sdk/src/frame/client/shell.ts
-@@ -55,7 +55,14 @@ type Any = any;
-   const askedOuter = params.get('open_artifacts_shell') || params.get(LEGACY_SHELL_PARAM) || '';
-   // A loopback Shell is taken at once; any other only when the session names it (a site's app origin), so a page
-   // that frames this one under a made-up parameter speaks to no one. Its messages until then wait in `outerEarly`.
--  let outerOrigin: string | null = LOCAL_ORIGIN.test(askedOuter) ? askedOuter : null;
-+  // Fork patch: a Shell on the local alias this page is served under (`<label>.type.<alias>` framed by `<alias>`):
-+  // the server answers that name only when its owner declared the alias, so it is this computer too.
-+  const ALIAS_ORIGIN = /^http:\/\/([a-z0-9.-]+)(:\d{1,5})?$/.exec(askedOuter);
-+  const onAlias =
-+    !!ALIAS_ORIGIN &&
-+    (location.hostname.endsWith(`.type.${ALIAS_ORIGIN[1]}`) || location.hostname.endsWith(`.frame.${ALIAS_ORIGIN[1]}`)) &&
-+    (ALIAS_ORIGIN[2] ?? '') === (location.port ? `:${location.port}` : '');
-+  let outerOrigin: string | null = LOCAL_ORIGIN.test(askedOuter) || onAlias ? askedOuter : null;
-   let outer: Window | null = outerOrigin && window.parent !== window ? window.parent : null;
-   const outerPending = !outer && !!askedOuter && window.parent !== window;
-   const outerEarly: unknown[] = [];
-diff --git a/packages/server-sdk/src/frame/local.ts b/packages/server-sdk/src/frame/local.ts
-index 757a2e7f6..364161f0b 100644
---- a/packages/server-sdk/src/frame/local.ts
-+++ b/packages/server-sdk/src/frame/local.ts
-@@ -369,13 +369,13 @@ export function localFrameEnv(root: string, ctx: SiteContext, options: LocalFram
-           connectSrc: [named.shell.replace(/^https:/, 'wss:')], frameSrc: named.content,
-         };
-       }
--      const port = new URL(named.shell).port;
-       return {
-         shell: named.shell,
-         shellOrigins: [named.shell],
-         content: named.content,
-         connectSrc: [named.shell.replace(/^http:/, 'ws:')],
--        frameSrc: `http://*.frame.localhost${port ? `:${port}` : ''}`,
-+        // The page origins at the same place as this one (`<id>.frame.<localhost or a local alias>:<port>`).
-+        frameSrc: named.content.replace(/^http:\/\/[^.]+\./, 'http://*.'),
-       };
-     },
-     withholdIdentity: false,
-diff --git a/packages/type-server/src/http.ts b/packages/type-server/src/http.ts
-index aee0400f9..bb2950f49 100644
---- a/packages/type-server/src/http.ts
-+++ b/packages/type-server/src/http.ts
-@@ -7,6 +7,7 @@ import { open } from 'node:fs/promises';
- import type { IncomingMessage, ServerResponse } from 'node:http';
- import { pipeline } from 'node:stream/promises';
- import { MEDIA_TYPES, mediaTypeOf, withLegacyEnvelope, type FrameDeniedReason } from '@openartifactsai/protocol';
-+import { isLocalAliasName } from '@openartifactsai/protocol/local-names';
- 
- /** Media types by extension (the protocol's table, which the daemon shares uploads by too). */
- export const MIME: Readonly<Record<string, string>> = MEDIA_TYPES;
-@@ -211,5 +212,5 @@ export function sendError(res: ServerResponse, error: unknown): void {
- export function isLocalHost(host: string | undefined): boolean {
-   if (!host) return false;
-   const name = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
--  return name === 'localhost' || name === '127.0.0.1' || name === '::1' || name.endsWith('.localhost');
-+  return name === 'localhost' || name === '127.0.0.1' || name === '::1' || name.endsWith('.localhost') || isLocalAliasName(name);
- }
-diff --git a/plugins/dsh/src/server/routes.ts b/plugins/dsh/src/server/routes.ts
-index 5b82b3af4..92634d1d5 100644
---- a/plugins/dsh/src/server/routes.ts
-+++ b/plugins/dsh/src/server/routes.ts
-@@ -8,6 +8,7 @@ import { ensureDaemon, type EnsureDaemonOptions } from '@openartifactsai/harness
- import { LIBRARY_ROUTES, hostToShellOf, type ArtifactView, type DaemonState, type FolderView, type HostToShell, type TypeView } from '@openartifactsai/protocol';
- import { artifactList, deleteAnswer, FOLDER_ROUTES, folderList, folderRouteOf, importedView, openAnswer, pageView as shapeView, SETTINGS_ROUTES, settingsRouteOf, thumbnailStamp, type ChangelogAnswer, type PageArtifact } from '@openartifactsai/library-page/library';
- import { PATHS, SHELL_EVENT, type StartedArtifact, type UpdateCheck } from '../shared/routes.ts';
+diff --git a/plugins/dsh/src/server/local-aliases.ts b/plugins/dsh/src/server/local-aliases.ts
+new file mode 100644
+index 000000000..8170cad4e
+--- /dev/null
++++ b/plugins/dsh/src/server/local-aliases.ts
+@@ -0,0 +1,49 @@
++/**
++ * Local aliases for the DSH plugin (fork patch): dsh web reached from another device (over a tailnet) gets the
++ * library's addresses on the owner's first local alias instead of this computer's loopback, which is out of reach
++ * there. The open route calls {@link forDevice} (wired by the fork's codemod, `scripts/fork-codemod.mjs`).
++ */
 +import { localAliases } from '@openartifactsai/protocol/local-names';
- import type { DshRoute } from './dsh.ts';
- import type { HostOpens } from './host-open.ts';
- 
-@@ -177,7 +178,10 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
-     // The page shows it in its session's Browser itself: the daemon's own host.open would open it a second time.
-     const opened = await api<{ view_url?: string }>(LIBRARY_ROUTES.open, { body: { id, host: false } });
-     const view = pageView(await api<ArtifactView>(LIBRARY_ROUTES.artifact, { query: { id } }));
--    return json(openAnswer(opened, view));
-+    const answer = openAnswer(opened, view);
-+    // Fork patch: asked from another device (DSH reached over a tailnet), the daemon's loopback address is out of
-+    // reach there: the same page on the owner's first local alias, when they declared one.
-+    return json(fromAnotherDevice(request) ? { ...answer, url: onLocalAlias(answer.url) } : answer);
-   });
- 
-   route(PATHS.preview, ['POST'], async (request) => {
-@@ -370,3 +374,43 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
-     return json({ ok: true });
-   });
- }
-+
-+// ---- local aliases (fork patch) ------------------------------------------------------------------------------------
 +
 +/** A host name (no port) that means the computer DSH runs on to whoever uses it. */
 +const isLoopbackName = (name: string): boolean => {
@@ -476,5 +380,10 @@ index 5b82b3af4..92634d1d5 100644
 +    return address;
 +  }
 +}
++
++/** An answer whose `url` is the library's address, as the device that asked can open it. */
++export function forDevice<T extends { url: string }>(request: Request, answer: T): T {
++  return fromAnotherDevice(request) ? { ...answer, url: onLocalAlias(answer.url) } : answer;
++}
 
-base-commit: 8de12c4355d11c87ac62f2769a7cca234e01215e
+base-commit: caaaee8bf9817c9b422ea48dae4b648bf81d6e25

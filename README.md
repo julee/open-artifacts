@@ -54,6 +54,7 @@ echo '100-64-0-2.sslip.io' > ~/.agents/open-artifacts/local-aliases
 | 路径 | 作用 |
 |---|---|
 | `patches/*.patch` | 对上游的补丁，`git am` 格式 |
+| `scripts/fork-codemod.mjs` | 把补丁接进上游常改的调用点（按锚点替换，避免合并冲突） |
 | `scripts/fork-prepare.mjs` | 构建前改版本号、给 DSH 插件改名 |
 | `scripts/install-local.sh` | 不用 npm 时，从 Release 安装到 DSH |
 | `.github/workflows/build.yml` | 自动构建和发布 |

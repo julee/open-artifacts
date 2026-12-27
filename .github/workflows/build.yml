@@ -1,4 +1,4 @@
-# 上游 openartifactsai/open-artifacts 发布新版本（vX.Y.Z）后，打上 patches/ 的补丁并构建：
+# 上游 openartifactsai/open-artifacts 发布新版本（vX.Y.Z）后，打上 patches/ 的补丁、跑 scripts/fork-codemod.mjs 并构建：
 # - DSH 插件：发布到本仓库 Release；仓库变量 NPM_PACKAGE 和 secret NPM_TOKEN 都设置了时，也发布到 npm；
 # - Grok Build 插件：提交到本仓库的 grok-plugin 分支（grok plugin install <owner>/<repo>@grok-plugin）。
 # 版本号：上游 X.Y.Z 的第 k 次构建是 X.Y.(Z*100+k)，补丁或上游提交变了才 +1。
@@ -10,7 +10,7 @@ on:
     - cron: '23 */6 * * *' # 每 6 小时检查一次上游的最新标签
   push:
     branches: [tailnet]
-    paths: ['patches/**', 'scripts/fork-prepare.mjs']
+    paths: ['patches/**', 'scripts/fork-prepare.mjs', 'scripts/fork-codemod.mjs']
   workflow_dispatch:
     inputs:
       ref:
@@ -60,8 +60,8 @@ jobs:
           fi
           if sha=$(git ls-remote --exit-code --tags "$url" "refs/tags/$ref^{}" | cut -f1) || sha=$(git ls-remote --exit-code --tags --refs "$url" "$ref" | cut -f1); then :
           else sha=$(git ls-remote --exit-code --heads "$url" "$ref" | cut -f1); fi
-          # 只对补丁的增删行和 fork-prepare.mjs 取哈希：重新生成补丁只换了上下文或 base-commit 时，不算新补丁
-          patch_hash=$( { grep -hE '^[+-]' fork/patches/*.patch | grep -vE '^(\+\+\+|---)( |$)'; cat fork/scripts/fork-prepare.mjs; } | sha256sum | cut -c1-12)
+          # 只对补丁的增删行和两个脚本取哈希：重新生成补丁只换了上下文或 base-commit 时，不算新补丁
+          patch_hash=$( { grep -hE '^[+-]' fork/patches/*.patch | grep -vE '^(\+\+\+|---)( |$)'; cat fork/scripts/fork-prepare.mjs fork/scripts/fork-codemod.mjs; } | sha256sum | cut -c1-12)
           key="build-key: ${sha}-${patch_hash}"
           issue_title="补丁无法用于上游 $ref"
           skip=false
@@ -115,6 +115,8 @@ jobs:
               git checkout -q --detach "$target"
               git cherry-pick "$base..$patched" || { git status --short | grep -E '^(UU|AA|DU|UD) ' || true; exit 1; }
             fi
+            # 上游常改的调用点不放在补丁里，按锚点替换（锚点没了就失败，见 scripts/fork-codemod.mjs）
+            node ../fork/scripts/fork-codemod.mjs .
             git log --oneline -3
           } 2>&1 | tee ../apply.log
 
