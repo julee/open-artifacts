@@ -16,9 +16,10 @@
     const params = new URLSearchParams(location.search);
     const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d{1,5}$/;
     const askedOuter = params.get("open_artifacts_shell") || params.get(LEGACY_SHELL_PARAM) || "";
-    const ALIAS_ORIGIN = /^http:\/\/([a-z0-9.-]+)(:\d{1,5})?$/.exec(askedOuter);
-    const onAlias = !!ALIAS_ORIGIN && (location.hostname.endsWith(`.type.${ALIAS_ORIGIN[1]}`) || location.hostname.endsWith(`.frame.${ALIAS_ORIGIN[1]}`)) && (ALIAS_ORIGIN[2] ?? "") === (location.port ? `:${location.port}` : "");
-    let outerOrigin = LOCAL_ORIGIN.test(askedOuter) || onAlias ? askedOuter : null;
+    let outerOrigin = LOCAL_ORIGIN.test(askedOuter) || (function forkOnLocalAlias(o) {
+      const m = /^http:\/\/([a-z0-9.-]+)(:\d{1,5})?$/.exec(o);
+      return !!m && (location.hostname.endsWith(`.type.${m[1]}`) || location.hostname.endsWith(`.frame.${m[1]}`)) && (m[2] ?? "") === (location.port ? `:${location.port}` : "");
+    })(askedOuter) ? askedOuter : null;
     let outer = outerOrigin && window.parent !== window ? window.parent : null;
     const outerPending = !outer && !!askedOuter && window.parent !== window;
     const outerEarly = [];
@@ -120,10 +121,12 @@
         backoff = 500;
       };
       ws.onclose = () => {
+        const had = connected;
         if (connected) {
           connected = false;
           toPage({ __frame_room_ev: true, kind: "connection", connected: false });
         }
+        if (had && session?.snapshot) return;
         setTimeout(openStream, backoff);
         backoff = Math.min(backoff * 2, 1e4);
       };

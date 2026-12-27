@@ -447,12 +447,16 @@
       }
       return all;
     }
+    function focusAgain(el) {
+      if (!document.hasFocus()) heldFocus = el;
+      else if (document.activeElement !== el) el.focus({ preventScroll: true });
+    }
     function restoreFocus(state) {
       const active = document.activeElement;
       const el = focusTargetOf(state);
       if (!el || !state.focus || active && active !== document.body && active !== el) return;
       const { value, draftBase: base, sel, inactive } = state.focus;
-      if (!inactive && document.hasFocus() && active !== el) el.focus({ preventScroll: true });
+      if (!inactive && !heldFocus) focusAgain(el);
       if (!isTextField(el) || isSecret(el)) return;
       if (typeof value === "string" && base !== void 0 && !el.readOnly && !el.disabled && asMarkupHasIt(el) && draftBase(el) === base) {
         el.value = value;
@@ -515,7 +519,7 @@
         return;
       }
       if (event.defaultPrevented || stopped.has(target) || !(typed || input.key === "Backspace" || input.key === "Delete")) return;
-      if (document.hasFocus() && document.activeElement !== target) target.focus({ preventScroll: true });
+      focusAgain(target);
       let from = target.selectionStart ?? target.value.length;
       let to = target.selectionEnd ?? target.value.length;
       if (!typed && from === to) {
@@ -1329,7 +1333,9 @@
     }
     function keepHeldFocus() {
       document.addEventListener("focusin", () => heldFocus = null, true);
-      document.addEventListener("pointerdown", () => heldFocus = null, true);
+      document.addEventListener("pointerdown", (ev) => {
+        if (!replayed.has(ev)) heldFocus = null;
+      }, true);
       addEventListener("focus", () => {
         const el = heldFocus;
         heldFocus = null;
