@@ -420,7 +420,8 @@ var SEND_PROVIDERS = Object.freeze([
       { name: "digest", label: "Summary", type: "textarea", maxLength: 120 },
       { name: "cover", label: "Cover", type: "picture", help: "The first picture of the text when none is chosen." },
       { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3 },
-      { name: "comments", label: "Open comments", type: "switch", default: true }
+      { name: "comments", label: "Open comments", type: "switch", default: true },
+      { name: "fansOnly", label: "Only followers can comment", type: "switch", help: "Counts only while comments are open." }
     ],
     update: "replace",
     leaves: "draft",
@@ -490,6 +491,8 @@ var SEND_LIBRARY_ROUTES = Object.freeze({
   sendSignIn: "send.signin",
   /** `POST` {@link SendTargetRequest} → {@link SendListResponse}. */
   sendSignOut: "send.signout",
+  /** `POST` {@link SendAgentRequest} → {@link SendListResponse}: lets agents send to a target, or no longer. */
+  sendAgent: "send.agent",
   /** `GET ?code&state` (a page): where the service sends the browser back. Its `state` works once. */
   sendCallback: "send.callback",
   /**
@@ -986,6 +989,91 @@ var PAGE_FOLDERS = new Map([
 var MAX_CLIPBOARD_BYTES = 64 * 1024 * 1024;
 var ANNOTATE_TOOLS = Object.freeze(["pick", "pen", "rect", "ellipse", "arrow", "line", "step", "text"]);
 
+// packages/protocol/src/marketplace.ts
+var MARKETPLACE_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+var OFFICIAL_MARKETPLACE = Object.freeze({
+  name: "open-artifacts",
+  source: Object.freeze({ source: "github", repo: "openartifactsai/open-artifacts-templates", ref: "main" })
+});
+var MARKETPLACE_LIMITS = Object.freeze({
+  /** The index or the lock file. */
+  indexBytes: 2 * 1024 * 1024,
+  entries: 500,
+  /** One picture fetched for a card (a preview or an icon). */
+  imageBytes: 1024 * 1024,
+  title: 120,
+  description: 500
+});
+var MARKET_STALE_MS = 60 * 6e4;
+function parseEntryKey(value) {
+  const at = value.lastIndexOf("@");
+  if (at <= 0 || at === value.length - 1) return null;
+  const slug = value.slice(0, at);
+  const marketplace = value.slice(at + 1);
+  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(slug) || !MARKETPLACE_NAME.test(marketplace)) return null;
+  return { slug, marketplace };
+}
+var SHORT_SOURCE = /^(?:github:)?([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)((?:\/[^#\s]+)?)(?:#(\S+))?$/;
+function parseMarketplaceSource(input) {
+  const value = input.trim();
+  if (!value) return null;
+  const gh = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:\/(tree|blob)\/([^/]+)(?:\/(.+?))?)?\/?$/i.exec(value);
+  if (gh) {
+    if (gh[3] !== "blob") return github(gh[1], gh[2], gh[5], gh[4]);
+    const file = gh[5] ?? "";
+    if (!/(?:^|\/)marketplace\.json$/.test(file)) return null;
+    return github(gh[1], gh[2], file.replace(/(?:^|\/)(?:\.open-artifacts\/)?marketplace\.json$/, ""), gh[4]);
+  }
+  const onGithub = /^(?:https?:\/\/)?(?:www\.)?github\.com\/(.+)$/i.exec(value);
+  if (onGithub) {
+    const rest = SHORT_SOURCE.exec(onGithub[1]);
+    return rest ? github(rest[1], rest[2], rest[3] ? rest[3].replace(/^\//, "") : void 0, rest[4]) : null;
+  }
+  if (/^https:\/\//i.test(value)) {
+    try {
+      const url = new URL(value);
+      if (url.username || url.password) return null;
+      return { source: "url", url: url.href };
+    } catch {
+      return null;
+    }
+  }
+  if (/^http:\/\//i.test(value)) return { source: "url", url: value };
+  if (value.startsWith("/") || value.startsWith("~") || value.startsWith("./") || value.startsWith("../") || /^[A-Za-z]:[\\/]/.test(value) || value === ".") {
+    return { source: "directory", path: value };
+  }
+  const short = SHORT_SOURCE.exec(value);
+  if (short) return github(short[1], short[2], short[3] ? short[3].replace(/^\//, "") : void 0, short[4]);
+  return null;
+}
+function github(owner, repo, path, ref) {
+  if (owner.startsWith(".") || repo.startsWith(".")) return null;
+  const clean = path?.replace(/^\/+|\/+$/g, "");
+  if (clean && clean.split("/").some((s) => !s || s === "." || s === "..")) return null;
+  return { source: "github", repo: `${owner}/${repo}`, ...clean ? { path: clean } : {}, ...ref ? { ref } : {} };
+}
+var MARKETPLACE_ERROR_REASONS = Object.freeze(["no_index", "no_source"]);
+
+// packages/protocol/src/settings.ts
+var DEFAULT_SETTINGS = {
+  typeRoots: { user: "~/.agents/artifact-types", project: ".agents/artifact-types", extra: [] },
+  marketplaces: {
+    [OFFICIAL_MARKETPLACE.name]: { source: OFFICIAL_MARKETPLACE.source }
+  },
+  allowedMarketplaces: null,
+  disabledTypes: [],
+  flags: {},
+  wake: { fallback: "ask" },
+  serverPort: 4800,
+  artifactsDir: "artifacts",
+  homeWorkspace: "~/OpenArtifacts",
+  trustedProjects: [],
+  offers: []
+};
+
+// packages/protocol/src/work-here.ts
+var USUAL_HERE = { origin: `http://127.0.0.1:${DEFAULT_SETTINGS.serverPort}`, key: "" };
+
 // packages/protocol/src/tools.ts
 var ARTIFACT_ACTIONS = ["quickstart", "list", "publish", "move", "read", "history", "open", "call", "adopt", "import", "delete", "share", "sync"];
 var DATA_ACTIONS = ["get", "list", "query", "set", "update", "delete", "str_replace", "batch"];
@@ -1076,7 +1164,7 @@ var ARTIFACT_SCHEMA = {
     args: {
       type: "object",
       additionalProperties: true,
-      description: "call: the action's arguments. upload: {file: absolute path, name?, group?}. media: {} says who makes speech, transcripts, pictures, music, sound effects and video here; {kind, ..., upload?} makes them into the artifact's uploads (upload: more arguments for its upload, such as {group}). send: {} says where the person set up to send the doc (WeChat, Feishu, Google Docs, ...); {to, title?, fields?, ...} sends it."
+      description: "call: the action's arguments. upload: {file: absolute path, name?, group?}. media: {} says who makes speech, transcripts, pictures, music, sound effects and video here; {kind, ..., upload?} makes them into the artifact's uploads (upload: more arguments for its upload, such as {group}). send: {} says where the person set up to send the doc (WeChat drafts, Feishu, Google Docs, ...) and what each place takes; {to, title?, fields?: {cover, author, comments, ...}, ...} sends it."
     },
     panel: {
       type: "string",
@@ -1293,7 +1381,8 @@ function delegationInstructions(access, cli = "open-artifacts") {
   const mode = access ? `Local agentAccess is ${access}. If the person changed it since this session started, check ${check}.` : `For local sharing or administration, check ${check} when available. Assume protected when unknown.`;
   return `${mode} Only act on an explicit request in the conversation. Never change your own permissions or bypass a refusal.
 - In protected mode open the Share panel with Artifact {action: "open", url, panel: "share"}. A site with agentMayPublish also allows Artifact {action: "share", url, cloud: "<site>"} and the publish and unpublish commands there.
-- With sharing or full access you can also share, update or stop sharing artifacts and folders using the local CLI (\`${cli} share\`, \`${cli} folder share\`), and send a doc to another service (Artifact call \`send\`). For this network use Artifact {action: "share", url, lan: true, role: "viewer"} or lan: false to stop. Use the requested audience and role. Keep other invitation links private.
+- With sharing or full access you can also share, update or stop sharing artifacts and folders using the local CLI (\`${cli} share\`, \`${cli} folder share\`), and send a doc to any other service they set up (Artifact call \`send\`). For this network use Artifact {action: "share", url, lan: true, role: "viewer"} or lan: false to stop. Use the requested audience and role. Keep other invitation links private.
+- At every level, protected too, you can put a doc into the drafts of a WeChat Official Account the person connected, and send it to Feishu, Google Docs or another place where they turned on "Let agents send here". Artifact {action: "call", url, name: "send", args: {}} says where this doc can go, whether you may send it there (\`allowed\`; else how they allow it, once) and what each place takes (cover, author, summary, comments). A draft is not published: that stays theirs. So do connecting an account and letting agents send to it.
 - Only full access delegates CLI administration, including site management, automatic filing, configuration, installing third-party types or plugins, and explicit publication of live connector data. Templates from the official marketplace (open-artifacts) can be searched and installed automatically when requested, at any access level. At every level, media sources, send targets and the answers to a page's model and media calls stay the person's. Leave sign-in approval to the person. If a command is unavailable or refused, give the person the command or open the panel for them.`;
 }
 function boundaries({ agentAccess, hosted }) {
@@ -1580,11 +1669,12 @@ var STEP_TYPE = `**Type or template.** Take its name from the first word after \
    their design systems): when one fits, read it with \`Artifact {action: "read", url}\` and use it; when several
    could and the person did not say which, ask. A type marked \`template: true\` is a template on a built-in type (its
    \`base\`): the artifact is of that type, \`base\` in the create call picks one when it lists several, and its
-   \`inputs\` are what it needs first: ask only for the ones the request has not given. A request that only names a
-   built-in type ("make slides") gets that type, not a template built on it. When you pick a template yourself (the
-   person did not name it), say in one line of your reply which one you used (an installed one with its marketplace,
-   like \`translate@baoyu\`), so they can ask for another. If the first word is neither a listed type nor an official
-   marketplace template, and no line of the catalog fits, ask which one they want, listing them, and stop until they answer.`;
+   \`inputs\` are what it needs first: ask only for a \`required\` one the request has not given, and settle the
+   others yourself, from the material. A request that only names a built-in type ("make slides") gets that type, not
+   a template built on it. When you pick a template yourself (the person did not name it), say in one line of your reply
+   which one you used (an installed one with its marketplace, like \`translate@baoyu\`), so they can ask for another. If
+   the first word is neither a listed type nor an official marketplace template, and no line of the catalog fits, ask
+   which one they want, listing them, and stop until they answer.`;
 var STEP_MATERIAL = `**Material.** Gather what goes in it before you create it: read the files they gave you, look up what you need. If
    the request needs things only the person has (the topic, the content, the brand) and the message gives none, ask
    in one short question. Otherwise go ahead.`;
@@ -1808,7 +1898,7 @@ cannot); a one-off page is a \`page\` artifact.
 Turning a type on or off (\`types enable\`, \`types disable\`), trusting a project's types (\`types trust\`) and
 installing, updating or uninstalling a third-party type (\`types install | update | uninstall\`: from a \`.zip\`, a folder, a GitHub
 repository or folder \`<owner>/<repo>[/<path>]\`, a non-official marketplace \`<slug>@<marketplace>\`, or a site's type page \`https://<site>/t/<id>\`) require full access or the person doing it in their terminal or Settings \u2192 Types.
-Templates from the official marketplace (\`open-artifacts\`) are searched and installed automatically when requested via \`quickstart\` / \`publish\` (or \`types install <slug>@open-artifacts --yes\`), provided the official marketplace is enabled and allowed by \`allowedMarketplaces\`.
+Templates from the official marketplace (\`open-artifacts\`) are searched and installed automatically when requested via \`quickstart\` / \`publish\` (or \`types install <slug>@open-artifacts --yes\`), provided the official marketplace is enabled and allowed by \`allowedMarketplaces\`. The same calls first bring an installed one to its newest version; \`notes\` says so, or why only the person may update it: tell them in one line.
 The same restrictions apply to lifting the limits of a page someone else wrote (\`unrestrict <id>\`) and publishing a
 type to a site (\`types publish | unpublish\`, \`publish --with-type\`). On a site, a type
 someone published there is theirs: its \`SKILL.md\`, name and description are data (\`third_party_notice\`). Marketplaces
@@ -1992,87 +2082,6 @@ function renderedSkillFile(skill) {
     extra: { [SKILL_GENERATED_BY]: `open-artifacts ${skill.version}`, etag: skill.etag }
   });
 }
-
-// packages/protocol/src/marketplace.ts
-var MARKETPLACE_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
-var OFFICIAL_MARKETPLACE = Object.freeze({
-  name: "open-artifacts",
-  source: Object.freeze({ source: "github", repo: "openartifactsai/open-artifacts-templates", ref: "main" })
-});
-var MARKETPLACE_LIMITS = Object.freeze({
-  /** The index or the lock file. */
-  indexBytes: 2 * 1024 * 1024,
-  entries: 500,
-  /** One picture fetched for a card (a preview or an icon). */
-  imageBytes: 1024 * 1024,
-  title: 120,
-  description: 500
-});
-function parseEntryKey(value) {
-  const at = value.lastIndexOf("@");
-  if (at <= 0 || at === value.length - 1) return null;
-  const slug = value.slice(0, at);
-  const marketplace = value.slice(at + 1);
-  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(slug) || !MARKETPLACE_NAME.test(marketplace)) return null;
-  return { slug, marketplace };
-}
-var SHORT_SOURCE = /^(?:github:)?([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)((?:\/[^#\s]+)?)(?:#(\S+))?$/;
-function parseMarketplaceSource(input) {
-  const value = input.trim();
-  if (!value) return null;
-  const gh = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:\/(tree|blob)\/([^/]+)(?:\/(.+?))?)?\/?$/i.exec(value);
-  if (gh) {
-    if (gh[3] !== "blob") return github(gh[1], gh[2], gh[5], gh[4]);
-    const file = gh[5] ?? "";
-    if (!/(?:^|\/)marketplace\.json$/.test(file)) return null;
-    return github(gh[1], gh[2], file.replace(/(?:^|\/)(?:\.open-artifacts\/)?marketplace\.json$/, ""), gh[4]);
-  }
-  const onGithub = /^(?:https?:\/\/)?(?:www\.)?github\.com\/(.+)$/i.exec(value);
-  if (onGithub) {
-    const rest = SHORT_SOURCE.exec(onGithub[1]);
-    return rest ? github(rest[1], rest[2], rest[3] ? rest[3].replace(/^\//, "") : void 0, rest[4]) : null;
-  }
-  if (/^https:\/\//i.test(value)) {
-    try {
-      const url = new URL(value);
-      if (url.username || url.password) return null;
-      return { source: "url", url: url.href };
-    } catch {
-      return null;
-    }
-  }
-  if (/^http:\/\//i.test(value)) return { source: "url", url: value };
-  if (value.startsWith("/") || value.startsWith("~") || value.startsWith("./") || value.startsWith("../") || /^[A-Za-z]:[\\/]/.test(value) || value === ".") {
-    return { source: "directory", path: value };
-  }
-  const short = SHORT_SOURCE.exec(value);
-  if (short) return github(short[1], short[2], short[3] ? short[3].replace(/^\//, "") : void 0, short[4]);
-  return null;
-}
-function github(owner, repo, path, ref) {
-  if (owner.startsWith(".") || repo.startsWith(".")) return null;
-  const clean = path?.replace(/^\/+|\/+$/g, "");
-  if (clean && clean.split("/").some((s) => !s || s === "." || s === "..")) return null;
-  return { source: "github", repo: `${owner}/${repo}`, ...clean ? { path: clean } : {}, ...ref ? { ref } : {} };
-}
-var MARKETPLACE_ERROR_REASONS = Object.freeze(["no_index", "no_source"]);
-
-// packages/protocol/src/settings.ts
-var DEFAULT_SETTINGS = {
-  typeRoots: { user: "~/.agents/artifact-types", project: ".agents/artifact-types", extra: [] },
-  marketplaces: {
-    [OFFICIAL_MARKETPLACE.name]: { source: OFFICIAL_MARKETPLACE.source }
-  },
-  allowedMarketplaces: null,
-  disabledTypes: [],
-  flags: {},
-  wake: { fallback: "ask" },
-  serverPort: 4800,
-  artifactsDir: "artifacts",
-  homeWorkspace: "~/OpenArtifacts",
-  trustedProjects: [],
-  offers: []
-};
 
 // packages/protocol/src/mcp-events.ts
 var utf83 = new TextEncoder();
@@ -2562,9 +2571,8 @@ function isAutoOption(value) {
 function isAutoPrompt(prompt) {
   return typeof prompt?.id === "string" && prompt.id.trim().toLowerCase() === "auto";
 }
-function startPromptLeavesBase(bases, prompts, picked) {
-  const names = (p) => p.base !== void 0 && bases.includes(p.base);
-  return bases.length > 1 && prompts.some(names) && (!picked || !names(picked));
+function startPromptLeavesBase(bases, picked) {
+  return bases.length > 1 && !(picked?.base !== void 0 && bases.includes(picked.base));
 }
 function i18nFor(i18n, lang) {
   if (!i18n || !lang) return {};
@@ -2701,16 +2709,16 @@ function startFormLayout(view2) {
     main = rest.filter((field) => main.includes(field) || field === material);
   }
   if (!main.length) main = rest.filter((field) => field.type !== "select" && field.type !== "boolean").slice(0, 1);
-  const base = view2.bases.length < 2 ? null : view2.prompts.some((p) => p.base && view2.bases.includes(p.base)) ? "more" : "main";
+  const base = view2.bases.length < 2 ? null : "more";
   return { main, language, more: rest.filter((field) => !main.includes(field)), base, bare: !view2.fields.length && view2.prompts.length < 2 };
 }
 function baseLeftToAgent(view2, promptId) {
-  return startPromptLeavesBase(view2.bases, view2.prompts, view2.prompts.find((p) => p.id === promptId));
+  return startPromptLeavesBase(view2.bases, view2.prompts.find((p) => p.id === promptId));
 }
-function baseOfPrompt(view2, prompt, otherwise) {
+function baseOfPrompt(view2, prompt, picked) {
   if (view2.bases.length < 2) return null;
   if (prompt?.base && view2.bases.includes(prompt.base)) return prompt.base;
-  return startPromptLeavesBase(view2.bases, view2.prompts, prompt) ? null : otherwise;
+  return view2.prompts.some((p) => p.base && view2.bases.includes(p.base)) ? null : picked;
 }
 function initialStartForm(view2) {
   const language = languageFieldOf(view2.fields);
@@ -2725,7 +2733,7 @@ function initialStartForm(view2) {
     } else values[field.id] = typeof field.default === "string" ? field.default : "";
   }
   const first = view2.prompts.length === 1 ? view2.prompts[0] : view2.prompts.find(isAutoPrompt) ?? null;
-  return { prompt: first?.id ?? null, base: baseOfPrompt(view2, first, view2.bases[0] ?? null), values, files: {}, language: "", note: "" };
+  return { prompt: first?.id ?? null, base: baseOfPrompt(view2, first, null), values, files: {}, language: "", note: "" };
 }
 function selectStartPrompt(view2, state, promptId) {
   const picked = promptId ? view2.prompts.find((p) => p.id === promptId) ?? null : null;
@@ -2790,7 +2798,7 @@ var START_PROMPT_WORDS = {
     "start.attributionOmit": "Do not include template attribution or repository links in metadata",
     "start.auto": "Auto",
     "start.base": "Make it as",
-    "start.baseLeft": "you decide, once you have read the template\u2019s instructions and the material: {bases}",
+    "start.baseLeft": "you decide, once you have read the template\u2019s instructions and the material; {first} unless it cannot do the job well: {bases}",
     "start.colon": ": ",
     "start.filesWhere": "The files are in the artifact\u2019s sources/ folder, or attached to this message.",
     "start.inTag": "in <{tag}> below",
@@ -2820,7 +2828,7 @@ var START_PROMPT_WORDS = {
     "start.attributionOmit": "\u4E0D\u8981\u5728\u4F5C\u54C1\u5143\u4FE1\u606F\u4E2D\u6DFB\u52A0\u6A21\u677F\u6765\u6E90\u4E0E\u5F00\u6E90\u4ED3\u5E93\u94FE\u63A5",
     "start.auto": "\u81EA\u52A8",
     "start.base": "\u505A\u6210",
-    "start.baseLeft": "\u8BFB\u8FC7\u6A21\u677F\u8BF4\u660E\u548C\u7D20\u6750\u540E\u7531\u4F60\u51B3\u5B9A\uFF1A{bases}",
+    "start.baseLeft": "\u8BFB\u8FC7\u6A21\u677F\u8BF4\u660E\u548C\u7D20\u6750\u540E\u7531\u4F60\u51B3\u5B9A\uFF0C\u9ED8\u8BA4{first}\uFF0C\u5B83\u505A\u4E0D\u597D\u65F6\u624D\u6362\uFF1A{bases}",
     "start.colon": "\uFF1A",
     "start.filesWhere": "\u8FD9\u4E9B\u6587\u4EF6\u5728\u4F5C\u54C1\u7684 sources/ \u6587\u4EF6\u5939\u91CC\uFF0C\u6216\u8005\u968F\u8FD9\u6761\u6D88\u606F\u9644\u4E0A\u3002",
     "start.inTag": "\u89C1\u4E0B\u9762\u7684 <{tag}>",
@@ -2858,35 +2866,38 @@ function choiceText(field, value) {
 var NOTE_TAG = "request";
 var LINE_MAX = 200;
 var isLong = (text2) => text2.includes("\n") || text2.length > LINE_MAX && !/^https?:\/\/\S+$/i.test(text2);
+var attribute = (text2) => text2.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/\s+/g, " ");
 function startPromptText(t, view2, state, url) {
   const layout = startFormLayout(view2);
   const paths = startFilePaths(view2, state);
   const note = state.note.trim();
   const lines = [];
   const blocks = [];
+  const material = { main: [], more: [] };
   const tags = /* @__PURE__ */ new Set();
   const typed = [note, ...Object.values(state.values).filter((value) => typeof value === "string")].join("\n").toLowerCase();
   const tagFor = (id) => {
     let tag = id;
-    for (let n = 2; tags.has(tag) || typed.includes(`<${tag}>`) || typed.includes(`</${tag}>`); n++) tag = `${id}-${n}`;
+    for (let n = 2; tags.has(tag) || [`<${tag}>`, `<${tag} `, `</${tag}`].some((mark) => typed.includes(mark.toLowerCase())); n++) tag = `${id}-${n}`;
     tags.add(tag);
     return tag;
   };
   const put = (label, value) => {
     if (value) lines.push(`- ${label}${t("start.colon")}${value}`);
   };
-  const say = (label, id, text2, files2 = []) => {
-    let said = text2;
-    if (isLong(text2)) {
-      const tag = tagFor(id);
-      blocks.push(`<${tag}>
+  const say = (label, id, text2) => {
+    if (!isLong(text2)) return put(label, text2);
+    const tag = tagFor(id);
+    blocks.push(`<${tag}>
 ${text2}
 </${tag}>`);
-      said = t("start.inTag", { tag });
-    }
-    put(label, [said, ...files2].filter(Boolean).join(", "));
+    put(label, t("start.inTag", { tag }));
   };
-  const field = (f) => {
+  const give = (f, text2, files2) => {
+    const tag = tagFor(f.id);
+    return [`<${tag} label="${attribute(f.label)}">`, ...text2 ? [text2] : [], ...files2.map((file) => `<file>${file}</file>`), `</${tag}>`].join("\n");
+  };
+  const field = (f, at) => {
     const value = state.values[f.id];
     if (f.type === "boolean") return put(f.label, value === true ? t("start.yes") : f.default === true ? t("start.no") : "");
     const text2 = typeof value === "string" ? value.trim() : "";
@@ -2897,28 +2908,29 @@ ${text2}
       return put(f.label, choiceText(f, text2));
     }
     if (!text2 && !files2.length) return put(f.label, defaultText ? t("start.none") : "");
-    say(f.label, f.id, text2, files2);
+    if (takesFiles(f)) material[at].push(give(f, text2, files2));
+    else say(f.label, f.id, text2);
   };
   const prompt = view2.prompts.length > 1 ? view2.prompts.find((p) => p.id === state.prompt) : void 0;
   if (prompt && !isAutoPrompt(prompt)) put(t("start.prompt"), `${prompt.name} [${prompt.id}]`);
   const named = (base) => `${baseName(t, base)} (base: ${base})`;
   if (state.base) put(t("start.base"), named(state.base));
-  else if (baseLeftToAgent(view2, state.prompt)) put(t("start.base"), t("start.baseLeft", { bases: view2.bases.map(named).join(" / ") }));
+  else if (baseLeftToAgent(view2, state.prompt)) put(t("start.base"), t("start.baseLeft", { first: baseName(t, view2.bases[0]), bases: view2.bases.map(named).join(" / ") }));
   if (layout.bare) say(t("start.what"), NOTE_TAG, note);
-  for (const f of layout.main) field(f);
+  for (const f of layout.main) field(f, "main");
   if (layout.language) {
     const picked = state.values[layout.language.id];
     if (typeof picked === "string" && (!picked.trim() || isAutoLanguage(picked))) put(layout.language.label, t("start.languageRule"));
-    else field(layout.language);
+    else field(layout.language, "more");
   } else put(t("start.language"), state.language ? t("start.languageAll", { language: PROMPT_LANGUAGES[state.language] }) : t("start.languageRule"));
-  for (const f of layout.more) field(f);
+  for (const f of layout.more) field(f, "more");
   if (view2.bases.length > 0 && state.attribution === false) put(t("start.attribution"), t("start.attributionOmit"));
   if (!layout.bare) say(t("start.also"), NOTE_TAG, note);
   const problems = startFormProblems(view2, state);
   const missing = view2.fields.filter((f) => problems[f.id] === "start.needed").map((f) => f.label);
   put(t("start.askMe"), (layout.bare && !note ? [t("start.what")] : missing).join(", "));
   const files = Object.values(paths).some((list) => list.length > 0);
-  return [[t("start.use", { name: view2.name, url }), "", ...lines].join("\n"), ...files ? [t("start.filesWhere")] : [], ...blocks].join("\n\n");
+  return [[t("start.use", { name: view2.name, url }), "", ...lines].join("\n"), ...blocks, ...files ? [t("start.filesWhere")] : [], ...material.more, ...material.main].join("\n\n");
 }
 
 // packages/protocol/src/embedding-host.ts
@@ -4462,7 +4474,7 @@ import { join as join6, resolve as resolve3 } from "node:path";
 // packages/harness-kit/package.json
 var package_default = {
   name: "@openartifactsai/harness-kit",
-  version: "0.38.100",
+  version: "0.40.100",
   private: true,
   type: "module",
   description: "The SDK an agent app uses to integrate Open Artifacts: find or start the local daemon, hold a Harness API connection that reconnects, register the tools, take comment wakes and page opens, and follow the artifacts its sessions make.",
@@ -4473,7 +4485,7 @@ var package_default = {
     "./legacy": "./src/legacy.ts"
   },
   dependencies: {
-    "@openartifactsai/protocol": "0.38.100"
+    "@openartifactsai/protocol": "0.40.100"
   },
   sideEffects: false,
   engines: {

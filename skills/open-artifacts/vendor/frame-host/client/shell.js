@@ -98,6 +98,21 @@
       return out.result;
     }
     let backoff = 500;
+    let refusals = 0;
+    const REFUSED_FOR_GOOD = 5;
+    async function streamEnded() {
+      let answer;
+      try {
+        answer = await fetch(api("session"), { credentials: "same-origin", cache: "no-store" });
+      } catch {
+        return false;
+      }
+      refusals = answer.status === 401 || answer.status === 403 ? refusals + 1 : 0;
+      const now = answer.ok ? await answer.json().catch(() => null) : null;
+      if (!now?.ended && refusals < REFUSED_FOR_GOOD) return false;
+      toOuter({ openArtifacts: "page_ended" });
+      return true;
+    }
     function openStream() {
       const u = new URL(api(`events?c=${client}`));
       u.protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -119,6 +134,7 @@
       };
       ws.onopen = () => {
         backoff = 500;
+        refusals = 0;
       };
       ws.onclose = () => {
         const had = connected;
@@ -127,8 +143,14 @@
           toPage({ __frame_room_ev: true, kind: "connection", connected: false });
         }
         if (had && session?.snapshot) return;
-        setTimeout(openStream, backoff);
-        backoff = Math.min(backoff * 2, 1e4);
+        const again = () => {
+          setTimeout(openStream, backoff);
+          backoff = Math.min(backoff * 2, 1e4);
+        };
+        if (session?.snapshot) return again();
+        void streamEnded().then((ended) => {
+          if (!ended) again();
+        });
       };
     }
     let permissionRead;
