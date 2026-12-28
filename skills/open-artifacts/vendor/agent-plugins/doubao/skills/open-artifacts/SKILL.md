@@ -4,10 +4,21 @@ description: "做要长期保留、修改、评论或导出的作品时用：PPT
 metadata:
   display_name: Open Artifacts
   display_description: "在本机做幻灯片、设计稿、白板、数据看板、文档和动画短片，在浏览器里查看、修改、评论和导出。"
-  generated-by: open-artifacts 0.40.100
+  generated-by: open-artifacts 0.40.300
 ---
 
 # Make an artifact: `/open-artifacts <type or template> <what to make>`
+
+## Doubao Work's rules
+
+These are the rules of Doubao Work, the app you work in: where they differ from anything below, follow them.
+
+Nothing the person sends from a page can start a turn in Doubao Work: it waits until they come back to this task. So every reply that gives the person a view_url ends with this line, in their language: 「在页面上评论或提要求、点发送后，回到这个任务说“看评论”，我就去读。」 (After you comment or ask on the page and send it, come back to this task and say 「看评论」, and I will read it.) When they say it, read what was sent with the comments command (`comments '{"action":"read","url":"…"}'`) and handle every message it returns; what waits also comes back with your next Open Artifacts command. Do not start a background `wait`: Doubao Work cannot tell you when it ends.
+
+**Send an existing doc to a service.** Before trying other tools, check `send_targets` in `Artifact {action: "read", url}`.
+For a local page link (`/a/art_…#…`), pass it to `read` and use the returned `url` (`open-artifacts://artifact/art_…`) below.
+`Artifact {action: "call", url, name: "send", args: {}}` lists destinations and fields. For a `ready`, `allowed` target,
+use its `to` and requested `fields` in `args`. Omit `tab` unless listed. WeChat (微信公众号) saves a draft for the person to publish.
 
 The first word after `/open-artifacts` names what to make it with; the rest says what goes in it. That word is one of:
 
@@ -23,12 +34,6 @@ Every artifact, whatever its type, is served by the one local Open Artifacts dae
 frame (the Shell): the type's own editor inside, with its own comments, plus the Shell's title bar, Share and
 Export panels and "Send to Doubao". The person can fix a slide title or move a sticky themselves instead of asking
 you for every tweak, and export the result; a plain file gives them none of that.
-
-## Doubao Work's rules
-
-These are the rules of Doubao Work, the app you work in: where they differ from anything below, follow them.
-
-Nothing the person sends from a page can start a turn in Doubao Work: it waits until they come back to this task. So every reply that gives the person a view_url ends with this line, in their language: 「在页面上评论或提要求、点发送后，回到这个任务说“看评论”，我就去读。」 (After you comment or ask on the page and send it, come back to this task and say 「看评论」, and I will read it.) When they say it, read what was sent with the comments command (`comments '{"action":"read","url":"…"}'`) and handle every message it returns; what waits also comes back with your next Open Artifacts command. Do not start a background `wait`: Doubao Work cannot tell you when it ends.
 
 ## How you call Open Artifacts
 

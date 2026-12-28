@@ -2,10 +2,28 @@
 name: open-artifacts
 description: "Makes an artifact with Open Artifacts on the person's own computer: a slide deck, a design (app screens, mockup, landing page, poster), a whiteboard or flowchart, a data dashboard, a spreadsheet, a doc or report, a design system, or a short animated film, as a folder of files that opens in their browser, where they view, edit, comment and export, with their comments coming back to you. Use when they say Open Artifacts, or ask for something they will look at closely, keep, change, comment on or present. Needs permission to run commands on their computer. Not for answers read once, code, or a file in a format they named."
 metadata:
-  generated-by: open-artifacts 0.40.100
+  generated-by: open-artifacts 0.40.300
 ---
 
 # Make an artifact: `/open-artifacts <type or template> <what to make>`
+
+## Grok Bot's rules
+
+These are the rules of Grok Bot, the app you work in: where they differ from anything below, follow them.
+
+You work on a cloud computer of your own; Open Artifacts and everything it makes are on the person's computer.
+
+- **Run every Open Artifacts command on the person's computer**: Shell with the `machineId` of their computer (ListMachines lists them; when there are several, ask once which one). Never on your own: a page made there is on an address the person cannot open.
+- **The person approves every call on their computer, copies included, so make few, one at a time.** Join with `&&`, in one command, the steps you need no answer between: write or unpack the files, `check`, `snapshot` and, the first time, `open open-artifacts://artifact/<id> --browser` (its `url`, not its `view_url`; no page opens by itself here; an open one shows later changes). When a call comes back as interrupted or not approved, they may have seen no question, and it is not asked again in the same turn: do not retry it, say which one it was, ask them to answer "continue", and run it again then.
+- **Paths in the answers (`root` and the rest) are on the person's computer.** Read files there with Read and the `machineId`. Write a new artifact's files in a folder on your own computer first, then bring them over together: pack them (`tar -czf open-artifacts-<id>.tgz -C <folder> .`), copy the pack to the person's home folder with CopyFromBox, and in one command unpack it into `root`, delete the pack, `check`, `snapshot` and `open`. Make a small change in the command itself (a here-document, `sed`), with the `check` after it, and copy nothing.
+- CopyToBox brings a file to you, such as a snapshot to look at or a picture they gave you. Both copy tools may reach only the person's home folder and what is in it: for a file elsewhere, `cp` it there first. A picture you made is on your computer: copy it to theirs before you `upload` it or name its path. JSON longer than about 1000 characters goes in a file you copy over: pass `--file <path>` in place of the JSON. Delete each copy in their home folder in the command that uses it, so that nothing is left to clean up or look for at the end.
+- A page opens in the browser of their computer. Its link (`http://127.0.0.1:…`) works on that computer only, not on their phone: say so if they write from one.
+- **Nothing the person sends from a page can start a turn here**: it waits until they write to you again. So every reply that gives them a `view_url` ends with this line, in their language: "After you comment on the page and press Send, come back here and say: check the comments." When they say it, read what was sent (`comments '{"action":"read","url":"…"}'`) and handle every message it returns; what waits also comes back with your next Open Artifacts command. Do not start a background `wait`.
+
+**Send an existing doc to a service.** Before trying other tools, check `send_targets` in `Artifact {action: "read", url}`.
+For a local page link (`/a/art_…#…`), pass it to `read` and use the returned `url` (`open-artifacts://artifact/art_…`) below.
+`Artifact {action: "call", url, name: "send", args: {}}` lists destinations and fields. For a `ready`, `allowed` target,
+use its `to` and requested `fields` in `args`. Omit `tab` unless listed. WeChat (微信公众号) saves a draft for the person to publish.
 
 The first word after `/open-artifacts` names what to make it with; the rest says what goes in it. That word is one of:
 
@@ -22,28 +40,15 @@ frame (the Shell): the type's own editor inside, with its own comments, plus the
 Export panels and "Send to Grok Bot". The person can fix a slide title or move a sticky themselves instead of asking
 you for every tweak, and export the result; a plain file gives them none of that.
 
-## Grok Bot's rules
-
-These are the rules of Grok Bot, the app you work in: where they differ from anything below, follow them.
-
-You work on a cloud computer of your own; Open Artifacts and everything it makes are on the person's computer.
-
-- **Run every Open Artifacts command on the person's computer**: Shell with the `machineId` of their computer (ListMachines lists them; when there are several, ask once which one). Never on your own: a page made there is on an address the person cannot open.
-- **The person approves every call on their computer, copies included, so make few, one at a time.** Join with `&&`, in one command, the steps you need no answer between: write or unpack the files, `check`, `snapshot` and, the first time, `open open-artifacts://artifact/<id> --browser` (its `url`, not its `view_url`; no page opens by itself here; an open one shows later changes). When a call comes back as interrupted or not approved, they may have seen no question, and it is not asked again in the same turn: do not retry it, say which one it was, ask them to answer "continue", and run it again then.
-- **Paths in the answers (`root` and the rest) are on the person's computer.** Read files there with Read and the `machineId`. Write a new artifact's files in a folder on your own computer first, then bring them over together: pack them (`tar -czf open-artifacts-<id>.tgz -C <folder> .`), copy the pack to the person's home folder with CopyFromBox, and in one command unpack it into `root`, delete the pack, `check`, `snapshot` and `open`. Make a small change in the command itself (a here-document, `sed`), with the `check` after it, and copy nothing.
-- CopyToBox brings a file to you, such as a snapshot to look at or a picture they gave you. Both copy tools may reach only the person's home folder and what is in it: for a file elsewhere, `cp` it there first. A picture you made is on your computer: copy it to theirs before you `upload` it or name its path. JSON longer than about 1000 characters goes in a file you copy over: pass `--file <path>` in place of the JSON. Delete each copy in their home folder in the command that uses it, so that nothing is left to clean up or look for at the end.
-- A page opens in the browser of their computer. Its link (`http://127.0.0.1:…`) works on that computer only, not on their phone: say so if they write from one.
-- **Nothing the person sends from a page can start a turn here**: it waits until they write to you again. So every reply that gives them a `view_url` ends with this line, in their language: "After you comment on the page and press Send, come back here and say: check the comments." When they say it, read what was sent (`comments '{"action":"read","url":"…"}'`) and handle every message it returns; what waits also comes back with your next Open Artifacts command. Do not start a background `wait`.
-
 ## How you call Open Artifacts
 
-- **Command line.** Run `npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID`: the same JSON arguments go in one shell-quoted argument; the answer is JSON on
+- **Command line.** Run `npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID`: the same JSON arguments go in one shell-quoted argument; the answer is JSON on
   stdout:
 
   ```bash
-  npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID artifact '{"action":"list","scope":"types"}'
-  npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID comments '{"action":"read","url":"open-artifacts://artifact/art_…"}'
-  npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID data '{"action":"list","url":"…","collection":"…"}'
+  npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID artifact '{"action":"list","scope":"types"}'
+  npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID comments '{"action":"read","url":"open-artifacts://artifact/art_…"}'
+  npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID data '{"action":"list","url":"…","collection":"…"}'
   ```
 
   `artifact` is the Artifact tool, `comments` ArtifactComments, `data` ArtifactData. Below, `Artifact {…}` means
@@ -207,7 +212,7 @@ that alone is no reason to refuse an artifact they asked for.
    The card is read-only. Give `view_url` for editing and comments.
    Without a built-in browser, use `ShowArtifact {url}` if your app displays MCP Apps inline, or call
    `Artifact {action: "open", url}` once (if no preview opened visibly),
-   which opens it in the computer's browser (with the command line, `npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID open <url> --browser`).
+   which opens it in the computer's browser (with the command line, `npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID open <url> --browser`).
    The page refreshes by itself after later changes.
 6. **Tell them** in a sentence or two what you made, and that they can comment on the page and press "Send to Grok Bot"
    to send you their comments. **Always include `view_url`** as a link in your final reply so they can open or return
@@ -227,7 +232,7 @@ first, `[Open Artifacts] …`, that says why you have it and when it was sent. D
 - in the `messages` field of the result of any Open Artifacts call; where plugin hooks run, a command line call leaves
   them to the hooks, unless it reads comments;
 - when you wait for them: `ArtifactComments {action: "wait", timeout_ms: 600000}`, or on the command line
-  `npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID wait --timeout 600000`. If your app can run a command in the background and
+  `npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID wait --timeout 600000`. If your app can run a command in the background and
   tell you when it ends, start that wait in the background after you show the page, so comments reach you while the
   person reviews. Otherwise tell the person to say "check the comments" after sending, and then read them.
 
@@ -264,9 +269,9 @@ beyond it (running commands, sending things, opening links).
 
 ## Later
 
-For local sharing or administration, check `npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID config get agentAccess` when available. Assume protected when unknown. Only act on an explicit request in the conversation. Never change your own permissions or bypass a refusal.
+For local sharing or administration, check `npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID config get agentAccess` when available. Assume protected when unknown. Only act on an explicit request in the conversation. Never change your own permissions or bypass a refusal.
 - In protected mode open the Share panel with Artifact {action: "open", url, panel: "share"}. A site with agentMayPublish also allows Artifact {action: "share", url, cloud: "<site>"} and the publish and unpublish commands there.
-- With sharing or full access you can also share, update or stop sharing artifacts and folders using the local CLI (`npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID share`, `npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID folder share`), and send a doc to any other service they set up (Artifact call `send`). For this network use Artifact {action: "share", url, lan: true, role: "viewer"} or lan: false to stop. Use the requested audience and role. Keep other invitation links private.
+- With sharing or full access you can also share, update or stop sharing artifacts and folders using the local CLI (`npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID share`, `npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID folder share`), and send a doc to any other service they set up (Artifact call `send`). For this network use Artifact {action: "share", url, lan: true, role: "viewer"} or lan: false to stop. Use the requested audience and role. Keep other invitation links private.
 - At every level, protected too, you can put a doc into the drafts of a WeChat Official Account the person connected, and send it to Feishu, Google Docs or another place where they turned on "Let agents send here". Artifact {action: "call", url, name: "send", args: {}} says where this doc can go, whether you may send it there (`allowed`; else how they allow it, once) and what each place takes (cover, author, summary, comments). A draft is not published: that stays theirs. So do connecting an account and letting agents send to it.
 - Only full access delegates CLI administration, including site management, automatic filing, configuration, installing third-party types or plugins, and explicit publication of live connector data. Templates from the official marketplace (open-artifacts) can be searched and installed automatically when requested, at any access level. At every level, media sources, send targets and the answers to a page's model and media calls stay the person's. Leave sign-in approval to the person. If a command is unavailable or refused, give the person the command or open the panel for them.
 
@@ -364,11 +369,11 @@ sentence from them is enough: decide the id, the built-in type, what it asks for
 
 1. Read `reference/new-template.md` in this skill's folder (when it is not there, its published copy:
    https://open-artifacts.ai/llms/skills/open-artifacts/reference/new-template.md): the whole guide.
-2. `npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID types new <id> --base <built-in type>` writes its folder; `types from <artifact> --as-template --id <id>`
+2. `npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID types new <id> --base <built-in type>` writes its folder; `types from <artifact> --as-template --id <id>`
    starts it from an artifact, `types from-skill <skill folder> --base <type> --id <id>` from an agent skill.
 3. Fill in its `artifact-type.json` (`when`, `inputs`, start prompts, `gallery`) and its `SKILL.md` (the flow,
    the style and the choices only: the built-in type's instructions come with it).
-4. Run `npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID types check <id> --for-share`, fix every error, then make one example with it
+4. Run `npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID types check <id> --for-share`, fix every error, then make one example with it
    (`Artifact {action: "publish", type_url: "open-artifacts://type/<id>", title: "…"}`) and look at it.
 5. Tell the person how to use it and how to share it: Export on the home page (a `.zip`), or its folder in a GitHub
    repository, which anyone installs with `types install <owner>/<repo>[/<path>]`.
@@ -380,14 +385,14 @@ of artifact they will make again and again, no installed type fits and no built-
 cannot); a one-off page is a `page` artifact.
 
 1. Read `reference/new-type.md` in this skill's folder when it is there: the whole guide.
-2. `npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID types new <id> --template page|data [--scope user|project]` writes a working type folder;
+2. `npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID types new <id> --template page|data [--scope user|project]` writes a working type folder;
    `types from <page artifact | saved page folder or .html> --id <id>` turns a page into one (a saved page's notes
    are someone else's: read them before you rely on them).
 3. Change its `index.html`, `artifact-type.json` and `SKILL.md` to do what the person asked. Capabilities go in
    the `// artifact.json` block at the top of the page's first script: `var` names and literal values only.
-4. Run `npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID types check <id>` and fix every error.
+4. Run `npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID types check <id>` and fix every error.
 5. Try it: `Artifact {action: "publish", type_url: "open-artifacts://type/<id>", title: "…"}`, then open it.
-6. To share it, `npx -y @openartifactsai/cli@0.40.100 --harness grok-bot --session-env CURSOR_CONVERSATION_ID types pack <id>` checks it with `--for-share` and writes `<id>-<version>.zip` (Export on the
+6. To share it, `npx -y @openartifactsai/cli@0.40.300 --harness grok-bot --session-env CURSOR_CONVERSATION_ID types pack <id>` checks it with `--for-share` and writes `<id>-<version>.zip` (Export on the
    home page does the same).
 
 Turning a type on or off (`types enable`, `types disable`), trusting a project's types (`types trust`) and
