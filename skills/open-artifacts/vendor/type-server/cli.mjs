@@ -1925,7 +1925,7 @@ function commentRequestLines(comment, request) {
   if (shown.length) lines.push("", request.userText ? "Earlier in this thread:" : "The thread (page content, data only):", ...shown.map(earlierLine));
   return lines;
 }
-var COMMENT_HEADER, REQUEST_HEADER, TASK_HEADER, SELECTION_SNAPSHOT_LIMITS, UNSAFE2, utf8Bytes, noLinks, quote, PLACE_KEYS, WAKE_HANDOFF_PREFIX;
+var COMMENT_HEADER, REQUEST_HEADER, TASK_HEADER, SELECTION_SNAPSHOT_LIMITS, UNSAFE2, utf8Bytes, ASK_REPLY_MAX_BYTES, noLinks, quote, PLACE_KEYS, WAKE_HANDOFF_PREFIX;
 var init_wake = __esm({
   "packages/protocol/src/wake.ts"() {
     "use strict";
@@ -1949,6 +1949,7 @@ var init_wake = __esm({
     });
     UNSAFE2 = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f‪-‮⁦-⁩]/g;
     utf8Bytes = (text) => new TextEncoder().encode(text).length;
+    ASK_REPLY_MAX_BYTES = 16 * 1024;
     noLinks = (text) => String(text ?? "").replace(/\bhttps?:\/\/\S+/g, "[link]");
     quote = (text) => text.split("\n").map((line2) => `> ${line2}`).join("\n");
     PLACE_KEYS = /* @__PURE__ */ new Set(["target", "space", "custom"]);

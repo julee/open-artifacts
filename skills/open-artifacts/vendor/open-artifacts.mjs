@@ -740,22 +740,22 @@ function parseSampleJson(text8) {
       return null;
     }
   };
-  const whole2 = text8.trim();
-  if (!whole2) return { ok: false };
-  const direct = attempt(whole2);
+  const whole3 = text8.trim();
+  if (!whole3) return { ok: false };
+  const direct = attempt(whole3);
   if (direct) return direct;
-  const fences = [...whole2.matchAll(/```[^\n`]*\n([\s\S]*?)```/g)];
+  const fences = [...whole3.matchAll(/```[^\n`]*\n([\s\S]*?)```/g)];
   if (fences.length === 1) {
     const fenced = attempt(fences[0][1].trim());
     if (fenced) return fenced;
   }
   if (fences.length > 1) return { ok: false };
-  const starts = [whole2.indexOf("{"), whole2.indexOf("[")].filter((i) => i >= 0);
-  const end = Math.max(whole2.lastIndexOf("}"), whole2.lastIndexOf("]"));
+  const starts = [whole3.indexOf("{"), whole3.indexOf("[")].filter((i) => i >= 0);
+  const end = Math.max(whole3.lastIndexOf("}"), whole3.lastIndexOf("]"));
   if (!starts.length || end < 0) return { ok: false };
   const start = Math.min(...starts);
   if (end <= start) return { ok: false };
-  return attempt(whole2.slice(start, end + 1)) ?? { ok: false };
+  return attempt(whole3.slice(start, end + 1)) ?? { ok: false };
 }
 var SAMPLE_MAX_PROMPT_BYTES, SAMPLE_MAX_TURNS, SAMPLE_MAX_IMAGES, SAMPLE_MAX_IMAGE_INPUT_BYTES, SAMPLE_IMAGE_MAX_BYTES, SAMPLE_IMAGES_MAX_TOTAL_BYTES, SAMPLE_IMAGE_MEDIA_TYPES, SAMPLE_MAX_TOOLS, SAMPLE_TOOL_NAME_PATTERN, SAMPLE_MAX_TOOL_DESCRIPTION_BYTES, SAMPLE_MAX_TOOL_SCHEMA_BYTES, SAMPLE_MAX_TOOL_SCHEMA_DEPTH, SAMPLE_MAX_TOOL_DEFINITIONS_BYTES, SAMPLE_MAX_TOOL_RESULT_BYTES, SAMPLE_MAX_TOOL_ROUNDS, SAMPLE_TOOL_RESULTS_WAIT_MS, SAMPLE_ROUND_TIMEOUT_MS, SAMPLE_STREAM_IDLE_MS, SAMPLE_MAX_RUNNING, SAMPLE_MAX_RUNNING_WITH_IMAGES, SAMPLE_MAX_WAITING, SAMPLE_MAX_QUEUED_BEFORE_START, SAMPLE_CACHE_DEFAULT_MS, SAMPLE_CACHE_MAX_MS, SAMPLE_DEFAULT_PER_ARTIFACT_PER_HOUR, SAMPLE_DEFAULT_MAX_OUTPUT_TOKENS, SAMPLE_CONSENT_COOLDOWN_MS, SAMPLE_CONSENT_MAX_DISMISSALS, MODEL_TIERS, SAMPLE_EFFORTS, MODEL_EFFORTS, SAMPLE_ERROR_CODES, SAMPLE_METHODS, FRAME_SAMPLE_ROUTES, SAMPLE_STREAM_CONTENT_TYPE, MODEL_PROVIDER_KINDS, DEFAULT_MODEL_BASE_URLS, DEFAULT_ANTHROPIC_MODELS, HARNESS_PROVIDER_PREFIX, SAMPLE_LIBRARY_ROUTES, SAMPLE_USAGE_KEPT_DAYS, SAMPLE_USAGE_MAX_RECORDS, utf8, isRecord;
 var init_sample = __esm({
@@ -3279,6 +3279,10 @@ function isAskRequest(request2) {
   if (request2.id.startsWith("ask_")) return !request2.label;
   return !!request2.userText && !request2.from && !request2.comment;
 }
+function askWordsOf(request2) {
+  if (typeof request2.userText !== "string" || !isAskRequest(request2)) return void 0;
+  return request2.id.startsWith("ask_") ? request2.userText.trim() || void 0 : normalizeUserText(request2.userText, request2.text ?? "");
+}
 function isRequestSettled(state) {
   return state === "done" || state === "stopped" || state === "failed";
 }
@@ -3484,7 +3488,7 @@ function taskMessage(artifact, outcome, options) {
     }
   };
 }
-var WAKE_MERGE_MS, WAKE_PER_MINUTE, COMMENT_HEADER, REQUEST_HEADER, TASK_HEADER, WAKE_SOURCE_KIND, SELECTION_SNAPSHOT_LIMITS, UNSAFE2, utf8Bytes2, noLinks, quote, PLACE_KEYS, WAKE_HANDOFF_PREFIX, OLD_NO_OWNER_LINE, SUMMARY_MAX;
+var WAKE_MERGE_MS, WAKE_PER_MINUTE, COMMENT_HEADER, REQUEST_HEADER, TASK_HEADER, WAKE_SOURCE_KIND, SELECTION_SNAPSHOT_LIMITS, UNSAFE2, utf8Bytes2, ASK_REPLY_MAX_BYTES, noLinks, quote, PLACE_KEYS, WAKE_HANDOFF_PREFIX, OLD_NO_OWNER_LINE, SUMMARY_MAX;
 var init_wake = __esm({
   "packages/protocol/src/wake.ts"() {
     "use strict";
@@ -3511,6 +3515,7 @@ var init_wake = __esm({
     });
     UNSAFE2 = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f‪-‮⁦-⁩]/g;
     utf8Bytes2 = (text8) => new TextEncoder().encode(text8).length;
+    ASK_REPLY_MAX_BYTES = 16 * 1024;
     noLinks = (text8) => String(text8 ?? "").replace(/\bhttps?:\/\/\S+/g, "[link]");
     quote = (text8) => text8.split("\n").map((line2) => `> ${line2}`).join("\n");
     PLACE_KEYS = /* @__PURE__ */ new Set(["target", "space", "custom"]);
@@ -5405,7 +5410,7 @@ function offeredText(text8, builtins) {
     before = out;
     out = out.replace(BLOCK, (_, sign, ids, inner) => ids.split("|").some(has8) === (sign === "#") ? inner : "");
   }
-  return out.replace(LIST, (_, join113, body) => {
+  return out.replace(LIST, (_, join114, body) => {
     const items = body.split("|").map((item) => {
       const at3 = item.indexOf(":");
       return { types: item.slice(0, at3).trim().split("+"), text: item.slice(at3 + 1) };
@@ -5417,8 +5422,8 @@ function offeredText(text8, builtins) {
     let first2 = kept[0].trimStart();
     if (new RegExp("^\\p{Lu}", "u").test(lead.trimStart())) first2 = first2.charAt(0).toUpperCase() + first2.slice(1);
     const rest = kept.slice(1);
-    const mark = join113 === ";" ? ";" : ",";
-    return space + first2 + rest.map((item, i) => join113.length > 1 && i === rest.length - 1 ? ` ${join113}${item}` : `${mark}${item}`).join("");
+    const mark = join114 === ";" ? ";" : ",";
+    return space + first2 + rest.map((item, i) => join114.length > 1 && i === rest.length - 1 ? ` ${join114}${item}` : `${mark}${item}`).join("");
   });
 }
 function offeredBuiltins(types2) {
@@ -10225,9 +10230,9 @@ function packRuntime(options) {
   const staging = aside("packing");
   const result2 = { dir: to, version: info4.version, types: types2, added: types2.filter((id) => !asked2.includes(id)), left: there.filter((id) => !kept.has(id)), files: 0, bytes: 0, sourceBytes: 0 };
   const about = readJson(join6(from, ABOUT)) ?? {};
-  const whole2 = !result2.left.length && !info4.types;
+  const whole3 = !result2.left.length && !info4.types;
   const written = {
-    [ABOUT]: { ...about, packed: true, ...whole2 ? {} : { types: types2 } },
+    [ABOUT]: { ...about, packed: true, ...whole3 ? {} : { types: types2 } },
     [`${PAGES}/${PAGE_FILES}`]: pages.list
   };
   try {
@@ -11060,10 +11065,10 @@ ${problems.map((p) => `- ${p}`).join("\n")}`, {
     MARKUP_FILE = /\.(?:x?html?|svg|xml|json|md|mdx|txt|css)$/i;
     CODE_IN_MARKUP = /<(?:[\w.-]+:)?(?:script|iframe|frame|object|embed)\b|[\s"'/]on[a-z]+\s*=|<\?xml-stylesheet\b/i;
     CHARACTER_NAMES = { colon: ":", tab: "	", newline: "\n", lt: "<", gt: ">", quot: '"', apos: "'", sol: "/", equals: "=", lpar: "(", rpar: ")", amp: "&" };
-    plainOf = (text8) => text8.replace(/&(?:#x([0-9a-f]+)|#([0-9]+)|([a-z]+));?/gi, (whole2, hex4, dec, name) => {
-      if (name) return CHARACTER_NAMES[name.toLowerCase()] ?? whole2;
+    plainOf = (text8) => text8.replace(/&(?:#x([0-9a-f]+)|#([0-9]+)|([a-z]+));?/gi, (whole3, hex4, dec, name) => {
+      if (name) return CHARACTER_NAMES[name.toLowerCase()] ?? whole3;
       const code = hex4 ? Number.parseInt(hex4, 16) : Number(dec);
-      return code <= 1114111 ? String.fromCodePoint(code) : whole2;
+      return code <= 1114111 ? String.fromCodePoint(code) : whole3;
     });
   }
 });
@@ -11289,7 +11294,7 @@ var init_package = __esm({
   "packages/daemon/package.json"() {
     package_default = {
       name: "@openartifactsai/daemon",
-      version: "0.40.400",
+      version: "0.40.500",
       private: true,
       type: "module",
       description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -11303,14 +11308,14 @@ var init_package = __esm({
         "./light-launcher": "./src/light-launcher.ts"
       },
       dependencies: {
-        "@openartifactsai/design-system-core": "0.40.400",
-        "@openartifactsai/harness-kit": "0.40.400",
-        "@openartifactsai/library-page": "0.40.400",
-        "@openartifactsai/model-gateway": "0.40.400",
-        "@openartifactsai/motion-core": "0.40.400",
-        "@openartifactsai/protocol": "0.40.400",
-        "@openartifactsai/server-sdk": "0.40.400",
-        "@openartifactsai/whiteboard-core": "0.40.400"
+        "@openartifactsai/design-system-core": "0.40.500",
+        "@openartifactsai/harness-kit": "0.40.500",
+        "@openartifactsai/library-page": "0.40.500",
+        "@openartifactsai/model-gateway": "0.40.500",
+        "@openartifactsai/motion-core": "0.40.500",
+        "@openartifactsai/protocol": "0.40.500",
+        "@openartifactsai/server-sdk": "0.40.500",
+        "@openartifactsai/whiteboard-core": "0.40.500"
       },
       license: "Apache-2.0"
     };
@@ -49677,6 +49682,51 @@ var init_codex = __esm({
   }
 });
 
+// packages/daemon/src/one-pass.ts
+import { setImmediate as nextTurn } from "node:timers/promises";
+function inOnePass(work, kept = /* @__PURE__ */ new Map()) {
+  if (answers) return work();
+  answers = kept;
+  try {
+    return work();
+  } finally {
+    answers = null;
+  }
+}
+function onceAPass(owner, key, read5) {
+  if (!answers) return read5();
+  let kept = answers.get(owner);
+  if (!kept) answers.set(owner, kept = /* @__PURE__ */ new Map());
+  if (kept.has(key)) return kept.get(key);
+  const answer = read5();
+  kept.set(key, answer);
+  return answer;
+}
+async function viewsInTurns(items, view3, turnMs = TURN_MS) {
+  const out = [];
+  const kept = /* @__PURE__ */ new Map();
+  let next = 0;
+  while (next < items.length) {
+    if (next > 0) await nextTurn();
+    inOnePass(() => {
+      const until = performance.now() + turnMs;
+      do {
+        const seen2 = view3(items[next++]);
+        if (seen2 !== void 0) out.push(seen2);
+      } while (next < items.length && performance.now() < until);
+    }, kept);
+  }
+  return out;
+}
+var answers, TURN_MS;
+var init_one_pass = __esm({
+  "packages/daemon/src/one-pass.ts"() {
+    "use strict";
+    answers = null;
+    TURN_MS = 12;
+  }
+});
+
 // packages/daemon/src/harness-profiles.ts
 import { readdirSync as readdirSync11, rmSync as rmSync8 } from "node:fs";
 import { dirname as dirname8, join as join21, resolve as resolve13 } from "node:path";
@@ -49696,6 +49746,9 @@ function homeProfileFile(name) {
 }
 function harnessProfile(name) {
   if (!HARNESS_NAME.test(name)) return defaultProfile(name);
+  return onceAPass(harnessProfile, name, () => readHarnessProfile(name));
+}
+function readHarnessProfile(name) {
   const own2 = readProfile(homeProfileFile(name));
   const shipped = readProfile(join21(shippedProfilesDir(), `${name}.json`));
   if (own2 && own2.source !== "adapter") return { ...defaultProfile(name), ...own2, name, source: "user" };
@@ -49805,9 +49858,9 @@ function validHookDialect(value) {
   if (!isObject8(value) || !isObject8(value.events) || !isObject8(value.answer)) return null;
   const events = Object.entries(value.events);
   if (events.length > LIST_MAX || !events.every(([name, event]) => shortString(name, 64) && HOOK_EVENTS.has(event))) return null;
-  const answers = Object.entries(value.answer);
-  if (answers.length > LIST_MAX) return null;
-  for (const [name, answer] of answers) {
+  const answers2 = Object.entries(value.answer);
+  if (answers2.length > LIST_MAX) return null;
+  for (const [name, answer] of answers2) {
     if (!shortString(name, 64) || !isObject8(answer) || !shortString(answer.field, 64)) return null;
     if (answer.wrap !== void 0 && !isObject8(answer.wrap)) return null;
   }
@@ -50284,6 +50337,7 @@ var init_harness_profiles = __esm({
     "use strict";
     init_src();
     init_codex();
+    init_one_pass();
     init_paths();
     ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
     COMMAND_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -50544,16 +50598,16 @@ function hostProgram(host, { env = process.env, platform = process.platform, hom
     const value = set2.trim();
     return !value || /^(off|0|false|no)$/i.test(value) ? null : value;
   }
-  const { delimiter: delimiter3, join: join113 } = platform === "win32" ? win32 : posix2;
+  const { delimiter: delimiter3, join: join114 } = platform === "win32" ? win32 : posix2;
   const dirs = String(env.PATH ?? env.Path ?? "").split(delimiter3).filter(Boolean);
   if (platform === "linux" && host === "orca") {
     const places5 = [
-      ...dirs.map((dir) => join113(dir, "orca-ide")),
-      join113(home2, ".local", "bin", "orca-ide"),
+      ...dirs.map((dir) => join114(dir, "orca-ide")),
+      join114(home2, ".local", "bin", "orca-ide"),
       "/usr/bin/orca-ide",
       "/opt/orca-server/bin/orca-ide",
-      ...dirs.map((dir) => join113(dir, "orca")),
-      join113(home2, ".local", "bin", "orca"),
+      ...dirs.map((dir) => join114(dir, "orca")),
+      join114(home2, ".local", "bin", "orca"),
       "/usr/local/bin/orca"
     ];
     return places5.find((path4) => !SCREEN_READER.includes(path4) && exists2(path4)) ?? null;
@@ -50561,11 +50615,11 @@ function hostProgram(host, { env = process.env, platform = process.platform, hom
   const name = platform === "win32" ? `${host}.exe` : host;
   const app = HOST_TITLES[host];
   const places4 = [];
-  for (const dir of dirs) places4.push(join113(dir, name));
-  if (platform === "darwin") places4.push(`/Applications/${app}.app/Contents/Resources/bin/${host}`, join113(home2, "Applications", `${app}.app`, "Contents", "Resources", "bin", host));
+  for (const dir of dirs) places4.push(join114(dir, name));
+  if (platform === "darwin") places4.push(`/Applications/${app}.app/Contents/Resources/bin/${host}`, join114(home2, "Applications", `${app}.app`, "Contents", "Resources", "bin", host));
   if (platform === "win32") {
-    if (env.LOCALAPPDATA) places4.push(join113(env.LOCALAPPDATA, "Programs", app, "resources", "bin", name));
-  } else places4.push(join113(home2, ".local", "bin", host), `/usr/local/bin/${host}`);
+    if (env.LOCALAPPDATA) places4.push(join114(env.LOCALAPPDATA, "Programs", app, "resources", "bin", name));
+  } else places4.push(join114(home2, ".local", "bin", host), `/usr/local/bin/${host}`);
   return places4.find((path4) => exists2(path4)) ?? null;
 }
 function jsonOf(text8) {
@@ -51199,6 +51253,7 @@ var init_store2 = __esm({
   "packages/daemon/src/store.ts"() {
     "use strict";
     init_src();
+    init_one_pass();
     init_paths();
     init_workspace_files();
     MAX_USER_EDITS = 200;
@@ -51216,7 +51271,7 @@ var init_store2 = __esm({
       /** The record of an id, or `null`. */
       get(id) {
         if (!id || !ARTIFACT_ID.test(id)) return null;
-        return readJson2(this.fileOf(id), null);
+        return onceAPass(this, id, () => readJson2(this.fileOf(id), null));
       }
       /** The record of a url or id; throws `not_found`. */
       require(urlOrId) {
@@ -54257,6 +54312,7 @@ var init_types2 = __esm({
     init_src();
     init_builtin_types();
     init_embedding_host2();
+    init_one_pass();
     init_paths();
     PAGE_NO_SITE = "This site does not run page artifacts (it is older than this Open Artifacts, or it serves everything on one origin): a page artifact stays on this computer for now.";
     isPageType = (type) => type?.openArtifacts?.style === "page";
@@ -54302,6 +54358,9 @@ var init_types2 = __esm({
       }
       /** The types in one root. */
       scanRoot(where2) {
+        return onceAPass(this, `types in ${JSON.stringify(where2)}`, () => this.readRoot(where2));
+      }
+      readRoot(where2) {
         let names;
         try {
           names = readdirSync17(where2.root);
@@ -54331,6 +54390,9 @@ var init_types2 = __esm({
        * host offers it (`hostTemplate`).
        */
       list(workspace, options = {}) {
+        return onceAPass(this, `types of ${JSON.stringify([workspace || null, !!options.includeShadowed])}`, () => this.readList(workspace, options)).slice();
+      }
+      readList(workspace, options) {
         const disabled = new Set(this.settings().disabledTypes ?? []);
         const host = this.host();
         const found10 = this.roots(workspace).flatMap((where2) => this.scanRoot(where2).map((type) => ({ type, blocked: this.blockedBy(host, type) })));
@@ -57666,7 +57728,7 @@ var init_hook_reply = __esm({
   "packages/daemon/src/hook-reply.ts"() {
     "use strict";
     init_src();
-    HOOK_REPLY_MAX_BYTES = 16 * 1024;
+    HOOK_REPLY_MAX_BYTES = ASK_REPLY_MAX_BYTES;
     TRANSCRIPT_TAIL_BYTES = 256 * 1024;
     UNSAFE_CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g;
     DIRECT_REPLY_FIELDS = [
@@ -59080,7 +59142,7 @@ var init_copilot_jsonl = __esm({
 
 // packages/daemon/src/models/cli/parsers/cursor-stream-json.ts
 function cursorStreamJsonParser() {
-  let whole2 = "";
+  let whole3 = "";
   return jsonLines(
     (line2) => {
       switch (line2.type) {
@@ -59090,7 +59152,7 @@ function cursorStreamJsonParser() {
           const text8 = contentText(isObject10(line2.message) ? line2.message.content : void 0);
           if (!text8) return [];
           if (line2.timestamp_ms !== void 0 && line2.model_call_id === void 0) return [{ type: "delta", text: text8 }];
-          if (line2.timestamp_ms === void 0) whole2 += text8;
+          if (line2.timestamp_ms === void 0) whole3 += text8;
           return [];
         }
         case "result": {
@@ -59105,7 +59167,7 @@ function cursorStreamJsonParser() {
           }
           if (text8) {
             out.push({ type: "final", text: text8 });
-            whole2 = "";
+            whole3 = "";
           }
           return out;
         }
@@ -59115,7 +59177,7 @@ function cursorStreamJsonParser() {
           return [];
       }
     },
-    () => whole2 ? [{ type: "final", text: whole2 }] : []
+    () => whole3 ? [{ type: "final", text: whole3 }] : []
   );
 }
 var init_cursor_stream_json = __esm({
@@ -66858,7 +66920,7 @@ var init_runtime = __esm({
 // packages/daemon/src/agent-apps/contract.ts
 function agentText(message10) {
   const template = AGENT_CODES[message10.code] ?? message10.code;
-  return template.replace(/\{(\w+)\}/g, (whole2, key) => message10.args?.[key] ?? whole2);
+  return template.replace(/\{(\w+)\}/g, (whole3, key) => message10.args?.[key] ?? whole3);
 }
 var AGENT_CODES, DOUBAO_PROMPT, GROK_BOT_PATH_PROMPT, GROK_BOT_PROMPT;
 var init_contract = __esm({
@@ -67952,30 +68014,30 @@ function mergedPath(ctx) {
 }
 function usualDirs(ctx) {
   if (ctx.platform === "win32") return windowsDirs(ctx);
-  const { join: join113 } = posix3;
-  return [...ctx.binDirs, join113(ctx.userHome, ".local", "bin"), join113(ctx.userHome, ".bun", "bin"), join113(ctx.userHome, ".npm-global", "bin")];
+  const { join: join114 } = posix3;
+  return [...ctx.binDirs, join114(ctx.userHome, ".local", "bin"), join114(ctx.userHome, ".bun", "bin"), join114(ctx.userHome, ".npm-global", "bin")];
 }
 function windowsDirs(ctx) {
-  const { join: join113, isAbsolute: isAbsolute30 } = win325;
+  const { join: join114, isAbsolute: isAbsolute30 } = win325;
   const named2 = (name) => {
     const value = envValue2(ctx, name)?.trim();
     return value && isAbsolute30(value) ? value : null;
   };
   const home2 = ctx.userHome;
-  const appData = named2("APPDATA") ?? join113(home2, "AppData", "Roaming");
-  const localAppData = named2("LOCALAPPDATA") ?? join113(home2, "AppData", "Local");
+  const appData = named2("APPDATA") ?? join114(home2, "AppData", "Roaming");
+  const localAppData = named2("LOCALAPPDATA") ?? join114(home2, "AppData", "Local");
   const programFiles = named2("ProgramFiles");
   const nvm = named2("NVM_SYMLINK");
   return [
     ...ctx.binDirs,
-    join113(home2, ".local", "bin"),
-    join113(appData, "npm"),
-    named2("PNPM_HOME") ?? join113(localAppData, "pnpm"),
-    join113(home2, ".bun", "bin"),
-    join113(localAppData, "Microsoft", "WinGet", "Links"),
-    join113(named2("SCOOP") ?? join113(home2, "scoop"), "shims"),
+    join114(home2, ".local", "bin"),
+    join114(appData, "npm"),
+    named2("PNPM_HOME") ?? join114(localAppData, "pnpm"),
+    join114(home2, ".bun", "bin"),
+    join114(localAppData, "Microsoft", "WinGet", "Links"),
+    join114(named2("SCOOP") ?? join114(home2, "scoop"), "shims"),
     ...nvm ? [nvm] : [],
-    ...programFiles ? [join113(programFiles, "nodejs")] : []
+    ...programFiles ? [join114(programFiles, "nodejs")] : []
   ];
 }
 function findProgram(ctx, program, places4 = [], options = {}) {
@@ -72688,9 +72750,9 @@ ${CHATGPT_NOTE}`.trim();
     } catch {
       return send2(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
     }
-    const answers = (await Promise.all((Array.isArray(body) ? body : [body]).map(one))).filter((a) => a !== null);
-    if (!answers.length) return send2(202);
-    return send2(200, Array.isArray(body) ? answers : answers[0], { "Mcp-Session-Id": "open-artifacts-chatgpt" });
+    const answers2 = (await Promise.all((Array.isArray(body) ? body : [body]).map(one))).filter((a) => a !== null);
+    if (!answers2.length) return send2(202);
+    return send2(200, Array.isArray(body) ? answers2 : answers2[0], { "Mcp-Session-Id": "open-artifacts-chatgpt" });
   };
   const server = createServer2((req, res) => {
     handle(req, res).catch((error) => {
@@ -73438,9 +73500,8 @@ var init_linked_artifacts = __esm({
 // packages/daemon/src/requests.ts
 import { readdirSync as readdirSync31, rmSync as rmSync27 } from "node:fs";
 import { join as join87 } from "node:path";
-function wordsOf2(request2) {
-  if (typeof request2.userText !== "string" || !isAskRequest(request2)) return void 0;
-  return fromAskPane(request2.id) ? request2.userText.trim() || void 0 : normalizeUserText(request2.userText, request2.text ?? "");
+function reportOf({ id, kind, state, text: text8, reply, repliedAt }) {
+  return { id, kind, state, ...text8 && reply ? { reply, ...repliedAt ? { repliedAt } : {} } : {} };
 }
 var KEEP_MS, ASK_KEEP_MS, GONE_MS, MAX_ENTRIES2, MAX_ASK_ENTRIES, keyOf5, fromAskPane, RequestLedger;
 var init_requests = __esm({
@@ -73640,7 +73701,7 @@ var init_requests = __esm({
       /** Every entry the remote `origin` sent, as it stands now: what that site is told again after it was out of reach. */
       sentFrom(origin) {
         const found10 = [];
-        for (const [artifactId, entries] of this.entries) for (const entry2 of entries.values()) if (entry2.origin === origin) found10.push({ artifactId, id: entry2.id, kind: entry2.kind, state: entry2.state });
+        for (const [artifactId, entries] of this.entries) for (const entry2 of entries.values()) if (entry2.origin === origin) found10.push({ artifactId, ...reportOf(entry2) });
         return found10;
       }
       /** Whether anything is kept for the artifact (not aged: a cheap check before {@link of}). */
@@ -73671,7 +73732,7 @@ var init_requests = __esm({
           const askTexts = /* @__PURE__ */ new Map();
           const askImages = /* @__PURE__ */ new Map();
           for (const req of Array.isArray(message10.source?.requests) ? message10.source.requests : []) {
-            const words2 = typeof req?.id === "string" ? wordsOf2(req) : void 0;
+            const words2 = typeof req?.id === "string" ? askWordsOf(req) : void 0;
             if (words2) {
               askTexts.set(req.id, words2);
               const attached = Array.isArray(req.attachments) ? req.attachments : [];
@@ -74636,7 +74697,7 @@ function sameOrigin(host, origin) {
     return false;
   }
 }
-var LOCAL_ACTIONS, LOCAL_RENDERS, FORWARDED_ACTIONS, SERVER_STORES, ARM_SYNC_MS, SITE_CHECK_MS, PUSH_BATCH_BYTES, HANDLED_KEEP, REPORT_DELAY_MS, REPORT_BATCH, REPORTS_KEEP, REPORT_TRIES, KEEPS_MS, AGENTS_DELAY_MS, AGENTS_RECHECK_MS, AGENTS_BATCH, agentWord, AGENT_PATH_MS, AGENT_CALL_MS, NOT_AN_EDIT, notAnEdit, threadHasPicture, envMs, storeContent, message5, TYPES_NO_SITE, siteTypesMs, SITE_TYPES_MAX, plainText, AUTO_FIRST_MS, notOnSite, LinkHub;
+var LOCAL_ACTIONS, LOCAL_RENDERS, FORWARDED_ACTIONS, SERVER_STORES, ARM_SYNC_MS, SITE_CHECK_MS, PUSH_BATCH_BYTES, HANDLED_KEEP, REPORT_DELAY_MS, REPORT_BATCH, REPORTS_KEEP, REPORT_BATCH_BYTES, REPORT_TRIES, KEEPS_MS, AGENTS_DELAY_MS, AGENTS_RECHECK_MS, AGENTS_BATCH, agentWord, AGENT_PATH_MS, AGENT_CALL_MS, NOT_AN_EDIT, notAnEdit, threadHasPicture, envMs, storeContent, message5, TYPES_NO_SITE, siteTypesMs, SITE_TYPES_MAX, plainText, AUTO_FIRST_MS, notOnSite, LinkHub;
 var init_link2 = __esm({
   "packages/daemon/src/link.ts"() {
     "use strict";
@@ -74666,6 +74727,7 @@ var init_link2 = __esm({
     REPORT_DELAY_MS = 150;
     REPORT_BATCH = 200;
     REPORTS_KEEP = 1e3;
+    REPORT_BATCH_BYTES = 512 * 1024;
     REPORT_TRIES = 8;
     KEEPS_MS = 10 * 6e4;
     AGENTS_DELAY_MS = 400;
@@ -74714,6 +74776,10 @@ var init_link2 = __esm({
       reportTimers = /* @__PURE__ */ new Map();
       reporting = /* @__PURE__ */ new Set();
       reportTries = /* @__PURE__ */ new Map();
+      /** The remotes this daemon told, since it started, where everything they sent stands ({@link tellAll}). */
+      toldAll = /* @__PURE__ */ new Set();
+      /** The answers a remote took since this daemon started, by remote: said again, a state goes without them. */
+      answersTaken = /* @__PURE__ */ new Map();
       /** What a remote keeps of what this daemon says (its `hello`), and until when that answer is kept. */
       keeps = /* @__PURE__ */ new Map();
       /** Who has the published artifacts, as each connected remote was told. */
@@ -74811,12 +74877,13 @@ var init_link2 = __esm({
         const known2 = this.keeps.get(name);
         if (known2 && known2.until > Date.now()) return known2;
         const { features } = await this.hello(name, 0);
-        const keeps = { requests: features?.requests === 1, agents: features?.agents === 1, sync: features?.sync === 1, until: Date.now() + KEEPS_MS };
+        const keeps = { requests: features?.requests === 1, replies: features?.replies === 1, agents: features?.agents === 1, sync: features?.sync === 1, until: Date.now() + KEEPS_MS };
         this.keeps.set(name, keeps);
         return keeps;
       }
       /**
-       * A request or comment thread the remote `name` sent here changed state: the site is told, so its pages show it.
+       * A request or comment thread the remote `name` sent here changed state, or the agent answered it: the site is told,
+       * so its pages show it.
        * The latest state of each is kept until the site has it; a site that cannot be reached is tried again, a few
        * times, and a site that keeps no such record is told nothing.
        */
@@ -74826,7 +74893,13 @@ var init_link2 = __esm({
         if (!pending) this.reports.set(name, pending = /* @__PURE__ */ new Map());
         const key = `${artifactId}|${item.kind}:${item.id}`;
         pending.delete(key);
-        pending.set(key, { artifact: artifactId, id: item.id, kind: item.kind, state: item.state });
+        pending.set(key, {
+          artifact: artifactId,
+          id: item.id,
+          kind: item.kind,
+          state: item.state,
+          ...item.reply ? { reply: item.reply, ...item.repliedAt ? { repliedAt: item.repliedAt } : {} } : {}
+        });
         if (pending.size > REPORTS_KEEP) pending.delete(pending.keys().next().value);
         if (this.streamOpen(name) || !this.isCopy(this.o.store.get(artifactId))) this.reportSoon(name, REPORT_DELAY_MS);
       }
@@ -74834,9 +74907,18 @@ var init_link2 = __esm({
       hasReports(name) {
         return !!this.reports.get(name)?.size;
       }
-      /** Tells the remote what waited for a sync; what it does not take waits for the next one. */
+      /**
+       * Tells the remote what waited for a sync; what it does not take waits for the next one. The first time, that is where
+       * everything it sent stands: a daemon that stopped before it could say so has it in its ledger only.
+       */
       async reportHeld(name) {
+        if (!this.toldAll.has(name)) this.tellAll(name);
         if (this.hasReports(name)) await this.report(name);
+      }
+      /** Says again where everything the remote sent stands; the site changes nothing for what it has already. */
+      tellAll(name) {
+        this.toldAll.add(name);
+        for (const { artifactId, ...item } of this.o.sentFrom?.(name) ?? []) this.requestState(name, artifactId, item);
       }
       reportSoon(name, ms) {
         if (this.closed || this.reportTimers.has(name)) return;
@@ -74853,14 +74935,29 @@ var init_link2 = __esm({
         if (!pending?.size || this.closed) return;
         if (this.reporting.has(name)) return this.reportSoon(name, REPORT_DELAY_MS);
         this.reporting.add(name);
-        const batch = [...pending.entries()].slice(0, REPORT_BATCH);
         try {
-          if (!this.remotes.get(name) || !(await this.keepsOf(name)).requests) {
+          const keeps = this.remotes.get(name) ? await this.keepsOf(name) : null;
+          if (!keeps?.requests) {
             pending.clear();
             return;
           }
-          await this.client(name).requests(batch.map(([, state]) => state));
+          let taken = this.answersTaken.get(name);
+          if (!taken) this.answersTaken.set(name, taken = /* @__PURE__ */ new Set());
+          const batch = [];
+          const states = [];
+          let bytes = 0;
+          for (const [key, state] of pending) {
+            const { reply: _reply, repliedAt: _repliedAt, ...stands } = state;
+            const said7 = keeps.replies && !taken.has(`${key}@${state.repliedAt}`) ? state : stands;
+            bytes += Buffer.byteLength(JSON.stringify(said7));
+            if (batch.length && (batch.length >= REPORT_BATCH || bytes > REPORT_BATCH_BYTES)) break;
+            batch.push([key, state]);
+            states.push(said7);
+          }
+          if (!batch.length) return;
+          await this.client(name).requests(states);
           for (const [key, state] of batch) if (pending.get(key) === state) pending.delete(key);
+          batch.forEach(([key, state], i) => states[i].reply && taken.add(`${key}@${state.repliedAt}`));
           this.reportTries.delete(name);
         } catch (error) {
           if (!this.wantsStream(name)) return;
@@ -76297,7 +76394,7 @@ var init_link2 = __esm({
             const events = await client.events(this.remotes.get(name)?.lastEventId ?? null, signal);
             this.keeps.delete(name);
             told = this.agentsConnected(name);
-            for (const item of this.o.sentFrom?.(name) ?? []) this.requestState(name, item.artifactId, item);
+            this.tellAll(name);
             const wasAway = stream2.away;
             stream2.connected = true;
             stream2.away = false;
@@ -79596,8 +79693,8 @@ function storedCharBytes(character) {
   return 4;
 }
 function splitModule(name, kind, text8, maxBytes = MAX_DOC_BYTES) {
-  const whole2 = { kind, text: text8 };
-  if (storeBytes(whole2) <= maxBytes) return [{ name, document: whole2 }];
+  const whole3 = { kind, text: text8 };
+  if (storeBytes(whole3) <= maxBytes) return [{ name, document: whole3 }];
   if (isUnsplitModule(name)) return null;
   const budget = maxBytes - storeBytes({ kind, text: "" });
   if (budget < 8) return null;
@@ -80289,8 +80386,8 @@ async function fetchClaudeCopy(source, o = {}) {
     for (const [path4, bytes2] of data) {
       if (!TEXT_FILE.test(path4)) continue;
       const text8 = bytes2.toString("utf8");
-      let changed = text8.replace(BLOB_REF2, (whole2, id) => renamed.has(id) ? `/_blob/${renamed.get(id)}` : whole2);
-      if (JSON_FILE.test(path4)) changed = changed.replace(ID_FIELD, (whole2, key, colon, id) => renamed.has(id) ? `"${key}"${colon}"${renamed.get(id)}"` : whole2);
+      let changed = text8.replace(BLOB_REF2, (whole3, id) => renamed.has(id) ? `/_blob/${renamed.get(id)}` : whole3);
+      if (JSON_FILE.test(path4)) changed = changed.replace(ID_FIELD, (whole3, key, colon, id) => renamed.has(id) ? `"${key}"${colon}"${renamed.get(id)}"` : whole3);
       if (changed !== text8) data.set(path4, Buffer.from(changed, "utf8"));
     }
   }
@@ -80784,7 +80881,22 @@ function areaScript(find) {
     return { x, y, width: Math.min(r.width, innerWidth - x), height: Math.min(r.height, innerHeight - y) };
   })()`;
 }
-var DESIGN_COVER, MOTION_STAGE, RECIPES;
+function jpegSize(jpeg) {
+  let at3 = 2;
+  while (at3 + 8 < jpeg.length && jpeg[at3] === 255) {
+    const marker = jpeg[at3 + 1];
+    if (marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204) {
+      return { height: jpeg[at3 + 5] * 256 + jpeg[at3 + 6], width: jpeg[at3 + 7] * 256 + jpeg[at3 + 8] };
+    }
+    at3 += 2 + jpeg[at3 + 2] * 256 + jpeg[at3 + 3];
+  }
+  return null;
+}
+function almostEmptyPicture(jpeg) {
+  const size2 = jpegSize(jpeg);
+  return size2 !== null && jpeg.length < size2.width * size2.height * EMPTY_BYTES_PER_PIXEL;
+}
+var DESIGN_COVER, MOTION_STAGE, whole, RECIPES, EMPTY_BYTES_PER_PIXEL;
 var init_capture = __esm({
   "packages/library-page/src/library/capture.ts"() {
     "use strict";
@@ -80801,11 +80913,27 @@ var init_capture = __esm({
   if (frame === 'ready') stage.dispatchEvent(new CustomEvent('showthumbnailframe'));
   return frame === 'wait' || frame === 'ready' ? null : stage;
 })()`;
+    whole = (shown2) => ({ width: 1280, height: 800, find: "null", shown: shown2 });
     RECIPES = {
       design: { width: 1280, height: 800, find: DESIGN_COVER },
       motion: { width: 1280, height: 800, find: MOTION_STAGE },
-      slides: { width: 1280, height: 800, find: `document.querySelector('[data-open-artifacts-stage] .shadow-slide')` }
+      slides: { width: 1280, height: 800, find: `document.querySelector('[data-open-artifacts-stage] .shadow-slide')` },
+      // The open tab's text, or something in it that is not text (the editor's own `<img>` around a cursor aside).
+      docs: whole(`(() => {
+    const text = document.querySelector('.doc-text');
+    return !!text && (text.textContent.trim() !== '' || !!text.querySelector('img:not(.ProseMirror-separator), iframe, video, canvas, table'));
+  })()`),
+      sheets: whole(`!!document.querySelector('.sheet-placed-view') || [...document.querySelectorAll('[role=gridcell]')].some((cell) => cell.textContent.trim() !== '')`),
+      whiteboard: whole(`!document.querySelector('[data-wb-veil]') && !!document.querySelector('.wb-elements [data-wb-id]')`),
+      data: whole(`(() => {
+    const page = document.querySelector('[data-dash-content]');
+    return !!page && !page.querySelector('.dash-empty, [aria-busy=true]') && (page.innerText.trim() !== '' || !!page.querySelector('svg, canvas, img'));
+  })()`),
+      "design-system": whole(`!!document.querySelector('[data-system-main]') && !document.querySelector('[data-system-welcome]')`),
+      // The page itself is on another origin: what can be seen from here is that its shell has shown it.
+      page: whole(`document.documentElement.dataset.openArtifactsShell === 'revealed'`)
     };
+    EMPTY_BYTES_PER_PIXEL = 0.025;
   }
 });
 
@@ -84725,10 +84853,10 @@ ${body}` : body,
           });
         }
         if (args.mode !== void 0 && args.mode !== "local" && args.mode !== "live") throw new OpenArtifactsError("invalid_argument", "mode is local or live.");
-        const answers = conflictAnswersOf(args.answers);
+        const answers2 = conflictAnswersOf(args.answers);
         const turns = args.mode !== void 0 && args.mode !== (replicas.isLocal(record6) ? "local" : "live");
         let result2 = null;
-        if (!turns || answers.length) result2 = await replicas.sync(record6.id, { reason: "asked", ...answers.length ? { answers } : {} });
+        if (!turns || answers2.length) result2 = await replicas.sync(record6.id, { reason: "asked", ...answers2.length ? { answers: answers2 } : {} });
         let turned = false;
         if (turns && (!result2 || !syncUnsettled(result2.status))) {
           try {
@@ -85941,8 +86069,8 @@ var init_site = __esm({
 });
 
 // packages/daemon/src/replica/stores.ts
-async function mergeStore(actions, record6, sides, answers) {
-  const joined2 = await known(actions.merge(record6, { base: encoded(sides.base), mine: encoded(sides.local), site: encoded(sides.site), answers: [...answers] }), record6);
+async function mergeStore(actions, record6, sides, answers2) {
+  const joined2 = await known(actions.merge(record6, { base: encoded(sides.base), mine: encoded(sides.local), site: encoded(sides.site), answers: [...answers2] }), record6);
   return { files: new Map(Object.entries(joined2.files).map(([path4, content]) => [path4, new Uint8Array(Buffer.from(content, "base64"))])), merged: joined2.merged, conflicts: joined2.conflicts.map(({ words: words2, ...conflict }) => words2 ? { ...conflict, words: { base: words2.base, local: words2.mine, site: words2.site } } : conflict) };
 }
 async function splitStore(actions, record6, request2) {
@@ -86260,11 +86388,11 @@ function idsOf(value) {
   if (!Array.isArray(value) || !value.every((id) => typeof id === "string")) return void 0;
   return new Set(value).size === value.length ? value : void 0;
 }
-function joinValue(base, mine, site, shape, path4, join113) {
+function joinValue(base, mine, site, shape, path4, join114) {
   const conflict = () => {
-    const decided2 = join113.decided?.(path4);
-    if (!decided2) join113.conflicts.push(path4);
-    return (decided2 ?? join113.use) === "mine" ? mine : site;
+    const decided2 = join114.decided?.(path4);
+    if (!decided2) join114.conflicts.push(path4);
+    return (decided2 ?? join114.use) === "mine" ? mine : site;
   };
   if (alike(mine, site, shape)) return mine;
   if (alike(mine, base, shape)) return site;
@@ -86281,26 +86409,26 @@ function joinValue(base, mine, site, shape, path4, join113) {
     case "ids": {
       const [b, m, s] = [idsOf(base) ?? [], idsOf(mine), idsOf(site)];
       if (!m || !s) return conflict();
-      const decided2 = join113.decided?.(path4);
-      const { ids, contested } = joinOrder(b, m, s, shape.present ?? presentIn(b, m, s), decided2 ?? join113.use);
-      if (contested && !decided2) join113.conflicts.push(path4);
+      const decided2 = join114.decided?.(path4);
+      const { ids, contested } = joinOrder(b, m, s, shape.present ?? presentIn(b, m, s), decided2 ?? join114.use);
+      if (contested && !decided2) join114.conflicts.push(path4);
       return ids;
     }
     case "list": {
       const [b, m, s] = [listed3(base, shape.key) ?? /* @__PURE__ */ new Map(), listed3(mine, shape.key), listed3(site, shape.key)];
       if (!m || !s) return conflict();
-      const values = joinKeys(b, m, s, () => shape.item ?? FIELDS, path4, join113);
-      const { ids, contested } = joinOrder([...b.keys()], [...m.keys()], [...s.keys()], (id) => values.has(id), shape.anyOrder ? "settle" : join113.use);
-      if (contested && !shape.anyOrder) join113.conflicts.push(path4);
+      const values = joinKeys(b, m, s, () => shape.item ?? FIELDS, path4, join114);
+      const { ids, contested } = joinOrder([...b.keys()], [...m.keys()], [...s.keys()], (id) => values.has(id), shape.anyOrder ? "settle" : join114.use);
+      if (contested && !shape.anyOrder) join114.conflicts.push(path4);
       return ids.map((id) => values.get(id));
     }
     default: {
       if (!isObject17(mine) || !isObject17(site) || !isObject17(base) && !shape.map) return conflict();
       const [b, m, s] = [isObject17(base) ? base : {}, mine, site];
       const at3 = (value) => new Map(Object.entries(value));
-      const values = joinKeys(at3(b), at3(m), at3(s), (key) => shapeOfKey(shape, key), path4, join113);
-      const { ids, contested } = joinOrder(Object.keys(b), Object.keys(m), Object.keys(s), (key) => values.has(key), shape.ordered ? join113.use : "settle");
-      if (contested && shape.ordered) join113.conflicts.push(path4);
+      const values = joinKeys(at3(b), at3(m), at3(s), (key) => shapeOfKey(shape, key), path4, join114);
+      const { ids, contested } = joinOrder(Object.keys(b), Object.keys(m), Object.keys(s), (key) => values.has(key), shape.ordered ? join114.use : "settle");
+      if (contested && shape.ordered) join114.conflicts.push(path4);
       const out = emptyObject();
       for (const key of ids) out[key] = values.get(key);
       return out;
@@ -86308,14 +86436,14 @@ function joinValue(base, mine, site, shape, path4, join113) {
   }
 }
 function conflictsOf(base, mine, site, shape, decided2) {
-  const join113 = { conflicts: [], use: "mine", ...decided2 ? { decided: decided2 } : {} };
-  joinValue(base, mine, site, shape, "", join113);
-  return join113.conflicts;
+  const join114 = { conflicts: [], use: "mine", ...decided2 ? { decided: decided2 } : {} };
+  joinValue(base, mine, site, shape, "", join114);
+  return join114.conflicts;
 }
-function joinKeys(base, mine, site, shapeOf, path4, join113) {
+function joinKeys(base, mine, site, shapeOf, path4, join114) {
   const out = /* @__PURE__ */ new Map();
   for (const key of /* @__PURE__ */ new Set([...base.keys(), ...mine.keys(), ...site.keys()])) {
-    const value = joinValue(base.get(key), mine.get(key), site.get(key), shapeOf(key), dotted(path4, key), join113);
+    const value = joinValue(base.get(key), mine.get(key), site.get(key), shapeOf(key), dotted(path4, key), join114);
     if (value !== void 0) out.set(key, value);
   }
   return out;
@@ -86628,7 +86756,7 @@ function bagOf(node2, pool) {
     left--;
   };
   const words2 = (text8) => {
-    for (const { raw, weight } of wordsOf3(text8.slice(0, 4e3))) {
+    for (const { raw, weight } of wordsOf2(text8.slice(0, 4e3))) {
       if (!weight) continue;
       put2(raw, weight);
       const id = pool.id("b", raw);
@@ -86709,18 +86837,18 @@ function pairUp(base, side, pool) {
       ofBase[b.index] = x;
       toBase[x.index] = b;
       if (b.open && b.opaque) continue;
-      let whole2 = true;
+      let whole3 = true;
       for (const child of b.children) {
         const there = ofBase[child.index] ? null : twin(child, onceBase, onceSide);
         if (there && there.parent !== x && !toBase[there.index]) lock(child, there);
-        if (ofBase[child.index]) whole2 = false;
+        if (ofBase[child.index]) whole3 = false;
       }
       for (const child of x.children) {
         const there = toBase[child.index] ? null : twin(child, onceSide, onceBase);
         if (there && there.parent !== b && !ofBase[there.index]) lock(there, child);
-        if (toBase[child.index]) whole2 = false;
+        if (toBase[child.index]) whole3 = false;
       }
-      for (const found10 of whole2 && byPlace(b.children, x.children) || byLikeness(b.children, x.children)) queue.push(found10);
+      for (const found10 of whole3 && byPlace(b.children, x.children) || byLikeness(b.children, x.children)) queue.push(found10);
     }
   }
   for (const node2 of base.nodes) {
@@ -86994,7 +87122,7 @@ function around(list, paired) {
   }
   return out;
 }
-function wordsOf3(text8) {
+function wordsOf2(text8) {
   return Array.from(text8.matchAll(WORDS), ([raw]) => ({ raw, weight: ONE_SIGN.test(raw) ? 1 : HAS_WORD.test(raw) ? 2 : 0 }));
 }
 function diff(a, b) {
@@ -87004,8 +87132,8 @@ function diff(a, b) {
   while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
   const [n2, m] = [a.length - head - tail, b.length - head - tail];
   if (!n2 && !m) return [];
-  const whole2 = [{ from: head, to: head + n2, at: head, end: head + m }];
-  if (!n2 || !m) return whole2;
+  const whole3 = [{ from: head, to: head + n2, at: head, end: head + m }];
+  if (!n2 || !m) return whole3;
   const most = Math.min(n2 + m, 1200);
   const reach = new Int32Array(2 * most + 3);
   const steps2 = [];
@@ -87046,7 +87174,7 @@ function diff(a, b) {
     work -= d + 1;
     if (work < 0) break;
   }
-  return whole2;
+  return whole3;
 }
 function choose(base, mine, site, both = ask) {
   if (mine === base || mine === site) return site;
@@ -87136,7 +87264,7 @@ function joinRuns(base, mine, site, near, apart) {
 }
 function wordRun(text8, pre, pool) {
   const run3 = { ids: [], raw: [], weight: [] };
-  for (const { raw, weight } of wordsOf3(text8)) {
+  for (const { raw, weight } of wordsOf2(text8)) {
     run3.ids.push(pool.id("w", SOLID.test(raw) || pre ? raw : " "));
     run3.raw.push(raw);
     run3.weight.push(weight);
@@ -88332,9 +88460,9 @@ var init_plan = __esm({
       }
       /** The joined value of a document's three versions; its conflicts are reported under `path`. */
       joinFields(path4, base, mine, site, rules) {
-        const join113 = { conflicts: [], use: this.use(path4), ...rules.decided ? { decided: rules.decided } : {} };
-        const value = joinValue(base, mine, site, rules.shape ?? { is: "object" }, "", join113);
-        const fields = fieldNames([...join113.conflicts, ...rules.also ?? []].map((field) => rules.named?.(field) ?? field));
+        const join114 = { conflicts: [], use: this.use(path4), ...rules.decided ? { decided: rules.decided } : {} };
+        const value = joinValue(base, mine, site, rules.shape ?? { is: "object" }, "", join114);
+        const fields = fieldNames([...join114.conflicts, ...rules.also ?? []].map((field) => rules.named?.(field) ?? field));
         if (fields.length > 0) {
           const label = labelOf2(rules.label);
           this.ask({ path: path4, kind: "changed", ...label ? { label } : {}, fields });
@@ -88881,7 +89009,7 @@ async function exchangeOnce(copy, o, done, x) {
     const now4 = versionsAt(path4, { base, local: here2, site }, contents);
     return use === "both" || (use === "mine" ? thereThen === now4.site : hereThen === now4.local) ? [{ path: path4, use }] : [];
   });
-  const answers = answersFor((path4) => !isStore(path4));
+  const answers2 = answersFor((path4) => !isStore(path4));
   const conflicts = [];
   const merges = [];
   const next = /* @__PURE__ */ new Map();
@@ -88901,7 +89029,7 @@ async function exchangeOnce(copy, o, done, x) {
     const lost = /* @__PURE__ */ new Map();
     for (const path4 of files3) {
       if (!base.has(path4) || contents.has(base.get(path4))) continue;
-      const use = answers.find((answer) => answer.path === path4)?.use;
+      const use = answers2.find((answer) => answer.path === path4)?.use;
       lost.set(path4, use === "site" ? site : here2);
       if (at2(here2, path4) === at2(site, path4) || use === "site" || use === "mine") continue;
       const kind = kindOf(at2(here2, path4), at2(site, path4));
@@ -88915,7 +89043,7 @@ async function exchangeOnce(copy, o, done, x) {
       }
       return out;
     };
-    const join113 = (merged, isIts) => {
+    const join114 = (merged, isIts) => {
       for (const [path4, bytes] of merged.files) {
         if (!isCarried(path4) || isBlob(path4) || !isIts(path4)) throw new OpenArtifactsError("error", `The merge of ${artifactUrl(id)} made ${path4}, which no sync carries.`);
         next.set(path4, contents.add(bytes));
@@ -88923,20 +89051,20 @@ async function exchangeOnce(copy, o, done, x) {
       conflicts.push(...merged.conflicts.filter((conflict) => !conflicts.some((one) => one.path === conflict.path)));
       merges.push(...merged.merged);
     };
-    join113(o.merge({ type: record6.type, base: tree(files3, base), local: tree(files3, here2), site: tree(files3, site), answers: answers.filter((answer) => !lost.has(answer.path)) }), (path4) => !isStore(path4) && !isTheirs(path4));
+    join114(o.merge({ type: record6.type, base: tree(files3, base), local: tree(files3, here2), site: tree(files3, site), answers: answers2.filter((answer) => !lost.has(answer.path)) }), (path4) => !isStore(path4) && !isTheirs(path4));
     const stands = changedAlone(inStore);
     if (stands) for (const path4 of inStore) take4(path4, stands);
     else {
       const unknown = inStore.filter((path4) => base.has(path4) && !contents.has(base.get(path4)) && at2(local, path4) !== at2(site, path4));
       const known2 = unknown.includes(DOC_MANIFEST) ? [] : inStore.filter((path4) => !unknown.includes(path4));
       const was = new Map(known2.flatMap((path4) => base.has(path4) ? [[path4, contents.has(base.get(path4)) ? base.get(path4) : at2(local, path4)]] : []).filter(([, etag]) => !!etag));
-      join113(await mergeStore(o.stores, record6, { base: tree(known2, was), local: tree(inStore, local), site: tree(inStore, site) }, answersFor(isStore)), isStore);
+      join114(await mergeStore(o.stores, record6, { base: tree(known2, was), local: tree(inStore, local), site: tree(inStore, site) }, answersFor(isStore)), isStore);
       await step2("joined");
     }
   }
   const blobs = all.filter(isBlob);
   if (blobs.some((path4) => at2(base, path4) && !(at2(local, path4) && at2(site, path4)))) await contents.load(joined2);
-  joinBlobs(blobs, { base, local, site }, next, answers, conflicts, (blob) => contents.names(next, blob));
+  joinBlobs(blobs, { base, local, site }, next, answers2, conflicts, (blob) => contents.names(next, blob));
   for (const path4 of all) if (isTheirs(path4)) take4(path4, site);
   if (others && isStore(DOC_MANIFEST)) {
     for (const path4 of blobs) if (!next.has(path4) && at2(there, path4)) take4(path4, there);
@@ -88967,8 +89095,8 @@ async function exchangeOnce(copy, o, done, x) {
   const stays = others && editor ? differs.filter((path4) => ownersFile(path4, type, [...x.owners ?? []])) : [];
   for (const path4 of editor ? stays : differs) held2.add(path4);
   const writes = differs.filter((path4) => !held2.has(path4));
-  const whole2 = [...next.keys()].filter((path4) => !isBlob(path4) && (home2.includes(path4) || !isTheirs(path4) && (base.get(path4) !== next.get(path4) || !o.kept.has(id, next.get(path4)))));
-  await contents.load(whole2.filter((path4) => !contents.has(next.get(path4))), next);
+  const whole3 = [...next.keys()].filter((path4) => !isBlob(path4) && (home2.includes(path4) || !isTheirs(path4) && (base.get(path4) !== next.get(path4) || !o.kept.has(id, next.get(path4)))));
+  await contents.load(whole3.filter((path4) => !contents.has(next.get(path4))), next);
   const unsent = [...held2].filter((path4) => !isBlob(path4) && at2(there, path4));
   await contents.load(unsent, there);
   await step2("ready");
@@ -89016,7 +89144,7 @@ async function exchangeOnce(copy, o, done, x) {
     done.sent.add(ABOUT_PATH);
   }
   await step2("sent");
-  for (const path4 of whole2) if (!isTheirs(path4)) o.kept.put(id, contents.get(next.get(path4)), next.get(path4));
+  for (const path4 of whole3) if (!isTheirs(path4)) o.kept.put(id, contents.get(next.get(path4)), next.get(path4));
   for (const path4 of unsent) o.kept.put(id, contents.get(at2(there, path4)), at2(there, path4));
   await step2("contents");
   const files2 = home2.filter((path4) => !(isBlob(path4) && next.has(path4)));
@@ -89216,14 +89344,14 @@ function refusedTheirs(error, o, x, sent) {
   x.strict = true;
   throw new Moved("site");
 }
-function joinBlobs(paths, { base, local, site }, next, answers, conflicts, named2) {
+function joinBlobs(paths, { base, local, site }, next, answers2, conflicts, named2) {
   const deleted = [];
   for (const path4 of paths) {
     const [b, l, s] = [at2(base, path4), at2(local, path4), at2(site, path4)];
     if (l === s) {
       if (l) next.set(path4, l);
     } else if (l && s && l !== b && s !== b) {
-      const use = answers.find((answer) => answer.path === path4)?.use;
+      const use = answers2.find((answer) => answer.path === path4)?.use;
       next.set(path4, use === "site" ? s : l);
       if (!use) conflicts.push({ path: path4, kind: "changed", offers: ["mine", "site"] });
     } else {
@@ -90175,9 +90303,9 @@ var init_service = __esm({
       // ---- a sync --------------------------------------------------------------------------------------------------------
       async sync(id, options = {}) {
         const record6 = this.published(id);
-        const answers = options.answers ?? [];
+        const answers2 = options.answers ?? [];
         if (!isLocalCopy(record6)) {
-          if (answers.length) throw new OpenArtifactsError("invalid_argument", `${artifactUrl(id)} has no conflicts: it is edited on its site.`);
+          if (answers2.length) throw new OpenArtifactsError("invalid_argument", `${artifactUrl(id)} has no conflicts: it is edited on its site.`);
           await this.hub.syncNow(id);
           return { status: this.requireStatus(id), sent: [], received: [], merged: [], delivered: 0 };
         }
@@ -90185,10 +90313,10 @@ var init_service = __esm({
         this.track(id);
         const copy = this.copies.get(id);
         if (!copy) throw new OpenArtifactsError("error", "The daemon is stopping.");
-        if (answers.length) {
-          this.answersTo(copy, answers);
+        if (answers2.length) {
+          this.answersTo(copy, answers2);
           while (copy.running) await copy.running.catch(() => void 0);
-          const given = this.answersTo(copy, answers);
+          const given = this.answersTo(copy, answers2);
           copy.state.answers = [...copy.state.answers.filter((answer) => !given.has(answer.path)), ...given.values()];
           this.save(copy);
         }
@@ -90214,8 +90342,8 @@ var init_service = __esm({
         };
       }
       /** The answer to each conflict the given ones name, by its path: where two name the same one, the more exact counts. */
-      answersTo(copy, answers) {
-        const named2 = answers.map(({ path: path4, use }) => {
+      answersTo(copy, answers2) {
+        const named2 = answers2.map(({ path: path4, use }) => {
           const left = conflictsAt(path4, unanswered(copy));
           return { path: path4, use, ...left.of.length ? left : conflictsAt(path4, copy.state.conflicts) };
         });
@@ -90779,10 +90907,10 @@ var init_html = __esm({
     TAG = /<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
     UNSEEN = /<!--[\s\S]*?-->|<(script|style|aside|template|helmet)\b[\s\S]*?<\/\1\s*>/gi;
     ENTITIES2 = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-    plain5 = (html) => html.replace(TAG, " ").replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (whole2, decimal, hex4, name) => {
+    plain5 = (html) => html.replace(TAG, " ").replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (whole3, decimal, hex4, name) => {
       const code = decimal ? Number(decimal) : hex4 ? Number.parseInt(hex4, 16) : void 0;
-      if (code !== void 0) return code > 0 && code <= 1114111 ? String.fromCodePoint(code) : whole2;
-      return ENTITIES2[name.toLowerCase()] ?? whole2;
+      if (code !== void 0) return code > 0 && code <= 1114111 ? String.fromCodePoint(code) : whole3;
+      return ENTITIES2[name.toLowerCase()] ?? whole3;
     }).replace(/\s+/g, " ").trim();
     seen = (html) => html.replace(UNSEEN, (part) => " ".repeat(part.length));
     pageTitle2 = (html) => plain5(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html)?.[1] ?? "") || void 0;
@@ -90880,9 +91008,9 @@ var init_systems = __esm({
         join: (base, mine, site) => {
           const [was, here2, there] = [base, mine, site].map((record6) => timeOf(own(record6, "copiedAt")));
           if (here2 !== there && here2 !== was && there !== was) return here2 > there ? mine : site;
-          const join113 = { conflicts: [], use: "mine" };
-          const value = joinValue(base, mine, site, RECORD, "", join113);
-          return join113.conflicts.length === 0 ? value : void 0;
+          const join114 = { conflicts: [], use: "mine" };
+          const value = joinValue(base, mine, site, RECORD, "", join114);
+          return join114.conflicts.length === 0 ? value : void 0;
         }
       }
     };
@@ -91044,8 +91172,8 @@ function joinDesign(plan) {
       return conflictsOf(...index2.three, index2.shape, settledBy);
     })
   });
-  const whole2 = (side) => alike(value, canvases[side], shape) && known2.every((key) => there.has(key) === has8(side, key));
-  let joined2 = copies.length === 0 && SIDES3.some(whole2) ? value : repaired(value, there);
+  const whole3 = (side) => alike(value, canvases[side], shape) && known2.every((key) => there.has(key) === has8(side, key));
+  let joined2 = copies.length === 0 && SIDES3.some(whole3) ? value : repaired(value, there);
   for (const { key, copy, n: n2, title } of copies) {
     const entry2 = { ...isObject17(entryOf3(site, key)) ? entryOf3(site, key) : ownObject(ownObject(joined2, "boards"), key) };
     delete entry2.locked;
@@ -92921,8 +93049,8 @@ function joinSlides(plan) {
       return conflictsOf(...index2.decks, index2.shape, settledBy);
     })
   });
-  const whole2 = (side) => alike(value, versions[side], shape) && [...known2].every((id) => slides.has(id) === has8(side, id));
-  let joined2 = copies.length === 0 && SIDES3.some(whole2) ? value : repaired2(value, slides, orderOf2(base));
+  const whole3 = (side) => alike(value, versions[side], shape) && [...known2].every((id) => slides.has(id) === has8(side, id));
+  let joined2 = copies.length === 0 && SIDES3.some(whole3) ? value : repaired2(value, slides, orderOf2(base));
   for (const { id, copy, n: n2 } of copies) {
     joined2 = withCopy(joined2, site, id, copy);
     const html = decode2(plan.site.get(slidePath(id)));
@@ -93065,7 +93193,7 @@ ${mine}`;
 }
 function likeness2(before, after) {
   if (before === after) return before.trim() === "" ? 0.5 : 2;
-  const [a, b] = [wordsOf4(before), wordsOf4(after)];
+  const [a, b] = [wordsOf3(before), wordsOf3(after)];
   const [few, many] = a.length <= b.length ? [a, b] : [b, a];
   if (few.length === 0) return 0;
   const shared2 = few.filter((word) => many.includes(word)).length / few.length;
@@ -93158,7 +93286,7 @@ function holdsAll(longer, text8) {
   const { from, to } = replacedBetween(pieces(text8), pieces(longer));
   return from === to;
 }
-var MAX_JOINED_LINES, sizeOf, isSpace, BETWEEN_WORDS, wordsOf4, isLong;
+var MAX_JOINED_LINES, sizeOf, isSpace, BETWEEN_WORDS, wordsOf3, isLong;
 var init_offline_merge = __esm({
   "packages/whiteboard-core/src/text/offline-merge.ts"() {
     "use strict";
@@ -93167,7 +93295,7 @@ var init_offline_merge = __esm({
     sizeOf = (change) => change.to - change.from + change.put.length;
     isSpace = (char) => char !== void 0 && char.trim() === "";
     BETWEEN_WORDS = /[^\p{L}\p{N}\p{M}]+/u;
-    wordsOf4 = (line2) => line2.split(BETWEEN_WORDS).filter((word) => word !== "");
+    wordsOf3 = (line2) => line2.split(BETWEEN_WORDS).filter((word) => word !== "");
     isLong = (text8) => text8.split("\n", MAX_JOINED_LINES + 1).length > MAX_JOINED_LINES;
   }
 });
@@ -93396,7 +93524,7 @@ var init_whiteboard = __esm({
 });
 
 // packages/daemon/src/replica/merge/index.ts
-var TYPES2, DATABASE, HTML, sameTree, whole, mergeFiles;
+var TYPES2, DATABASE, HTML, sameTree, whole2, mergeFiles;
 var init_merge = __esm({
   "packages/daemon/src/replica/merge/index.ts"() {
     "use strict";
@@ -93420,10 +93548,10 @@ var init_merge = __esm({
     DATABASE = /^db\/.+\.json$/;
     HTML = /\.html?$/i;
     sameTree = (a, b) => a.size === b.size && [...a].every(([path4, bytes]) => sameBytes(bytes, b.get(path4)));
-    whole = (tree) => ({ files: new Map(tree), merged: [], conflicts: [] });
+    whole2 = (tree) => ({ files: new Map(tree), merged: [], conflicts: [] });
     mergeFiles = (input) => {
-      if (sameTree(input.local, input.site) || sameTree(input.site, input.base)) return whole(input.local);
-      if (sameTree(input.local, input.base)) return whole(input.site);
+      if (sameTree(input.local, input.site) || sameTree(input.site, input.base)) return whole2(input.local);
+      if (sameTree(input.local, input.base)) return whole2(input.site);
       const plan = new Plan(input);
       joinComments(plan);
       if (Object.hasOwn(TYPES2, input.type)) TYPES2[input.type](plan);
@@ -96596,8 +96724,8 @@ ${JSON.stringify(config2)}`;
           }
         };
         try {
-          const answers = await Promise.all(MEDIA_KINDS.map(offerFor));
-          for (const [index2, kind] of MEDIA_KINDS.entries()) out[kind] = answers[index2];
+          const answers2 = await Promise.all(MEDIA_KINDS.map(offerFor));
+          for (const [index2, kind] of MEDIA_KINDS.entries()) out[kind] = answers2[index2];
         } finally {
           if (timer) clearTimeout(timer);
         }
@@ -99194,17 +99322,17 @@ var init_service4 = __esm({
             pictures: list(said7.pictures).filter((p) => typeof p.ref === "string").map((p) => ({ ref: p.ref, alt: typeof p.alt === "string" ? p.alt : "", w: Number(p.w) || 0, h: Number(p.h) || 0 }))
           };
         };
-        const whole2 = await ask3();
-        if (tab === "all" || tab === void 0 && !whole2.tabs.length) return { facts: whole2 };
-        const found10 = tab === void 0 ? whole2.tabs[0] : whole2.tabs.find((t) => t.id === tab) ?? whole2.tabs.find((t) => t.name === tab);
+        const whole3 = await ask3();
+        if (tab === "all" || tab === void 0 && !whole3.tabs.length) return { facts: whole3 };
+        const found10 = tab === void 0 ? whole3.tabs[0] : whole3.tabs.find((t) => t.id === tab) ?? whole3.tabs.find((t) => t.name === tab);
         if (!found10) {
           throw new SendFailure("not_found", `There is no part ${JSON.stringify(tab.slice(0, 200))} here.`, {
-            ...whole2.tabs.length ? { fix: `Its parts: ${whole2.tabs.slice(0, 30).map((t) => t.name).join(", ")}, or all.` } : {},
+            ...whole3.tabs.length ? { fix: `Its parts: ${whole3.tabs.slice(0, 30).map((t) => t.name).join(", ")}, or all.` } : {},
             data: { field: "tab" }
           });
         }
         const { only: _, ...facts } = await ask3(found10.id);
-        return { facts: { ...facts, tabs: whole2.tabs }, part: found10.id };
+        return { facts: { ...facts, tabs: whole3.tabs }, part: found10.id };
       }
       /** A picture the form shows: an upload of the artifact, or one the form uploaded. */
       async picture(artifact, ref) {
@@ -100148,12 +100276,16 @@ var init_page_meta = __esm({
   "packages/daemon/src/page-meta.ts"() {
     "use strict";
     init_src();
+    init_one_pass();
     HEAD_BYTES = 65536;
     PAGE_THUMBNAIL_MAX_BYTES = 1 << 20;
     NONE = Object.freeze({ description: null, thumbnail: null, thumbnailDark: null });
     PageMetaCache = class {
       seen = /* @__PURE__ */ new Map();
       of(root) {
+        return onceAPass(this, root, () => this.read(root));
+      }
+      read(root) {
         const file = join109(root, "index.html");
         let stamp;
         try {
@@ -100171,6 +100303,195 @@ var init_page_meta = __esm({
           this.seen.set(root, kept);
         }
         return { description: kept.description, thumbnail: pictureAt(root, kept.links.light), thumbnailDark: pictureAt(root, kept.links.dark) };
+      }
+    };
+  }
+});
+
+// packages/daemon/src/thumbnails.ts
+import { copyFileSync as copyFileSync7, existsSync as existsSync50, readFileSync as readFileSync61, rmSync as rmSync40, statSync as statSync39, writeFileSync as writeFileSync25 } from "node:fs";
+import { join as join110 } from "node:path";
+var BARE_BYTES, Thumbnails;
+var init_thumbnails = __esm({
+  "packages/daemon/src/thumbnails.ts"() {
+    "use strict";
+    init_library2();
+    init_one_pass();
+    init_paths();
+    BARE_BYTES = 640;
+    Thumbnails = class {
+      o;
+      /** Whether a captured picture is almost empty, by artifact, for the file as it was looked at. */
+      emptiness = /* @__PURE__ */ new Map();
+      choices = /* @__PURE__ */ new Map();
+      constructor(options) {
+        this.o = options;
+      }
+      file(id, kind, ext) {
+        return join110(files.thumbnails(), `${id}${kind}.${ext}`);
+      }
+      // ---- the chosen one -------------------------------------------------------------------------------------------------
+      /** When the person chose the thumbnail, or `null` when they did not (or went back to the captured one). */
+      pickedAt(id) {
+        return onceAPass(this, `picked ${id}`, () => {
+          const at3 = readJson2(this.file(id, ".picked", "json"), null)?.at ?? null;
+          return at3 && existsSync50(this.file(id, ".picked", "jpg")) ? at3 : null;
+        });
+      }
+      /** Sets the chosen thumbnail, or with `null` removes it. */
+      pick(id, image2) {
+        const meta = this.file(id, ".picked", "json");
+        if (!image2) {
+          rmSync40(meta, { force: true });
+          rmSync40(this.file(id, ".picked", "jpg"), { force: true });
+          return;
+        }
+        ensureDir(files.thumbnails());
+        writeFileSync25(this.file(id, ".picked", "jpg"), image2);
+        const before = this.pickedAt(id);
+        let at3 = (/* @__PURE__ */ new Date()).toISOString();
+        if (at3 === before) at3 = new Date(Date.parse(at3) + 1).toISOString();
+        writeJson(meta, { at: at3 });
+      }
+      // ---- the captured one -----------------------------------------------------------------------------------------------
+      /** What is known of the captured picture that stands; null when there is none, or only one that shows nothing. */
+      captured(record6) {
+        return onceAPass(this, `captured ${record6.id}`, () => this.readCaptured(record6));
+      }
+      readCaptured(record6) {
+        const meta = readJson2(this.file(record6.id, "", "json"), null);
+        if (!meta?.v || meta.empty || record6.type === "design" && !meta.fitted) return null;
+        if (this.isEmpty(record6.id, meta)) return null;
+        if (!meta.drawn && meta.v === this.o.contentAt(record6) && this.o.contentBytes(record6) < BARE_BYTES) {
+          writeJson(this.file(record6.id, "", "json"), { ...meta, empty: true });
+          return null;
+        }
+        return meta;
+      }
+      /** Also true for a file that is not there. */
+      isEmpty(id, meta) {
+        const file = this.file(id, "", "jpg");
+        try {
+          const stat3 = statSync39(file);
+          if (meta.drawn) return false;
+          const key = `${stat3.mtimeMs} ${stat3.size}`;
+          const known2 = this.emptiness.get(id);
+          if (known2?.key === key) return known2.empty;
+          const empty2 = almostEmptyPicture(readFileSync61(file));
+          this.emptiness.set(id, { key, empty: empty2 });
+          return empty2;
+        } catch {
+          return true;
+        }
+      }
+      /** The cover chosen in the editor: a design's board, a film's frame; null for none, or a type without the choice. */
+      choice(record6) {
+        if (record6.type !== "design" && record6.type !== "motion") return null;
+        const at3 = this.o.contentAt(record6);
+        const known2 = this.choices.get(record6.id);
+        if (known2?.at === at3) return known2.choice;
+        let choice = null;
+        if (record6.type === "design") {
+          const cover = readJson2(join110(record6.root, "project", "canvas.json"), null)?.cover;
+          if (typeof cover === "string") choice = cover;
+        } else {
+          const cover = readJson2(join110(record6.root, "db", "film", "cover.json"), null);
+          if (cover) choice = JSON.stringify(cover);
+        }
+        this.choices.set(record6.id, { at: at3, choice });
+        return choice;
+      }
+      chosenAnew(record6, have) {
+        return (have.choice ?? null) !== this.choice(record6);
+      }
+      /** The picture of the artifact as it is now, for its web share: the captured one, else the one kept for that. */
+      currentFile(record6, have) {
+        const now3 = this.o.contentAt(record6);
+        if (have?.v === now3) return this.file(record6.id, "", "jpg");
+        return readJson2(this.file(record6.id, ".now", "json"), null)?.v === now3 ? this.file(record6.id, ".now", "jpg") : null;
+      }
+      /**
+       * Whether a host should capture the page though it has a thumbnail: another cover was chosen in the editor, or the
+       * artifact is shared to the web and there is no picture of what it holds now for the share's preview.
+       */
+      wanted(record6) {
+        if (this.pickedAt(record6.id) !== null || this.o.declared(record6) !== null) return false;
+        const have = this.captured(record6);
+        if (!have) return false;
+        return this.chosenAnew(record6, have) || !!record6.share && this.currentFile(record6, have) === null;
+      }
+      /**
+       * Takes in a captured picture, taken at content stamp `v` (now, when absent): kept when the artifact has none, or when
+       * another cover was chosen in the editor since; dropped otherwise. `drawn`: the host saw the artifact drawn; without
+       * it, a picture that shows next to nothing, or one of an artifact with nothing in it, is not kept either. Answers the
+       * `v=` of the captured picture that stands, or null for none.
+       */
+      save(record6, image2, { v = this.o.contentAt(record6), drawn = false } = {}) {
+        const have = this.captured(record6);
+        if (!drawn && (almostEmptyPicture(image2) || this.o.contentBytes(record6) < BARE_BYTES)) return have && (have.stamp ?? have.v);
+        ensureDir(files.thumbnails());
+        if (have && !this.chosenAnew(record6, have)) {
+          if (record6.share && v !== have.v) {
+            writeFileSync25(this.file(record6.id, ".now", "jpg"), image2);
+            writeJson(this.file(record6.id, ".now", "json"), { v });
+          }
+          return have.stamp ?? have.v;
+        }
+        const before = readJson2(this.file(record6.id, "", "json"), null);
+        const at3 = (/* @__PURE__ */ new Date()).toISOString();
+        const choice = v === this.o.contentAt(record6) ? this.choice(record6) : null;
+        const meta = {
+          v,
+          at: at3,
+          fitted: record6.type === "design",
+          ...drawn ? { drawn: true } : {},
+          ...choice !== null ? { choice } : {},
+          ...before?.v === v ? { stamp: at3 } : {}
+        };
+        writeFileSync25(this.file(record6.id, "", "jpg"), image2);
+        writeJson(this.file(record6.id, "", "json"), meta);
+        return meta.stamp ?? v;
+      }
+      // ---- what others show -----------------------------------------------------------------------------------------------
+      /**
+       * The `v=` of the thumbnail's address, or `null` when there is none: when the chosen one was chosen, the content stamp
+       * for the one a page names (so hosts see it is current), the content stamp the captured one was taken at.
+       */
+      version(record6) {
+        const picked2 = this.pickedAt(record6.id);
+        if (picked2 !== null) return picked2;
+        if (this.o.declared(record6) !== null) return this.o.contentAt(record6);
+        const have = this.captured(record6);
+        return have && (have.stamp ?? have.v);
+      }
+      /** The chosen or the captured picture. Throws when there is neither. */
+      read(record6) {
+        return readFileSync61(this.file(record6.id, this.pickedAt(record6.id) !== null ? ".picked" : "", "jpg"));
+      }
+      /**
+       * The picture sent with a share as its preview: the one the person chose, else the one a page names, else a captured
+       * one of what the folder holds now, else `null` (nothing is drawn for it; the share goes without one). The hub sends
+       * it with the type its bytes have, and only when it is at most 1 MiB.
+       */
+      sharePreview(record6) {
+        const file = this.pickedAt(record6.id) !== null ? this.file(record6.id, ".picked", "jpg") : this.o.declared(record6) ?? this.currentFile(record6, this.captured(record6));
+        try {
+          return file === null ? null : readFileSync61(file);
+        } catch {
+          return null;
+        }
+      }
+      /**
+       * Gives a new copy the original's pictures, so its card shows one at once: the one the person chose, and the captured
+       * one (of its current content, when it was that of the original's).
+       */
+      copy(from, to) {
+        if (this.pickedAt(from.id) !== null) this.pick(to.id, readFileSync61(this.file(from.id, ".picked", "jpg")));
+        const have = this.captured(from);
+        if (!have) return;
+        copyFileSync7(this.file(from.id, "", "jpg"), this.file(to.id, "", "jpg"));
+        const { stamp: _stamp, ...meta } = have;
+        writeJson(this.file(to.id, "", "json"), { ...meta, v: have.v === this.o.contentAt(from) ? this.o.contentAt(to) : have.v });
       }
     };
   }
@@ -100429,12 +100750,12 @@ var init_ws = __esm({
 });
 
 // packages/server-sdk/src/chrome.ts
-import { readFileSync as readFileSync61, rmSync as rmSync40 } from "node:fs";
-import { join as join110 } from "node:path";
+import { readFileSync as readFileSync62, rmSync as rmSync41 } from "node:fs";
+import { join as join111 } from "node:path";
 function activePortEndpoint(profile) {
   let text8;
   try {
-    text8 = readFileSync61(join110(profile, DEVTOOLS_ACTIVE_PORT), "utf8");
+    text8 = readFileSync62(join111(profile, DEVTOOLS_ACTIVE_PORT), "utf8");
   } catch {
     return null;
   }
@@ -100558,7 +100879,7 @@ async function waitForExit(pid, ms) {
 function removeProfile2(profile) {
   const remove3 = () => {
     try {
-      rmSync40(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      rmSync41(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       return true;
     } catch {
       return false;
@@ -101108,9 +101429,9 @@ var init_snapshot_look = __esm({
 
 // packages/server-sdk/src/snapshot.ts
 import { spawn as spawn10 } from "node:child_process";
-import { closeSync as closeSync12, existsSync as existsSync50, mkdtempSync as mkdtempSync11, openSync as openSync12, readFileSync as readFileSync62 } from "node:fs";
+import { closeSync as closeSync12, existsSync as existsSync51, mkdtempSync as mkdtempSync11, openSync as openSync12, readFileSync as readFileSync63 } from "node:fs";
 import { tmpdir as tmpdir10 } from "node:os";
-import { join as join111, win32 as win327 } from "node:path";
+import { join as join112, win32 as win327 } from "node:path";
 function windowsCandidates(env = process.env) {
   const roots = [
     env.ProgramW6432,
@@ -101134,8 +101455,8 @@ function windowsCandidates(env = process.env) {
 }
 function findChrome() {
   const given = process.env.OPEN_ARTIFACTS_CHROME;
-  if (given) return existsSync50(given) ? given : null;
-  return CANDIDATES.find((path4) => existsSync50(path4)) ?? null;
+  if (given) return existsSync51(given) ? given : null;
+  return CANDIDATES.find((path4) => existsSync51(path4)) ?? null;
 }
 function withDeadline(work, ms, fallback) {
   let timer;
@@ -101165,8 +101486,8 @@ async function snapshotPageAndRead(chrome, request2) {
   return inner ? { png, read: read5, inner: { ...inner, pictures: inner.pictures.map((p) => Buffer.from(p, "base64")) } } : { png, read: read5 };
 }
 async function launchChromeBrowser(chrome, opts) {
-  const profile = mkdtempSync11(join111(tmpdir10(), "open-artifacts-snapshot-"));
-  const stderr = join111(profile, "chrome-stderr.log");
+  const profile = mkdtempSync11(join112(tmpdir10(), "open-artifacts-snapshot-"));
+  const stderr = join112(profile, "chrome-stderr.log");
   const fd = openSync12(stderr, "a");
   const child = spawn10(
     chrome,
@@ -101214,7 +101535,7 @@ async function launchChromeBrowser(chrome, opts) {
   try {
     const readStderr = () => {
       try {
-        return readFileSync62(stderr, "utf8");
+        return readFileSync63(stderr, "utf8");
       } catch {
         return "";
       }
@@ -101467,11 +101788,11 @@ __export(daemon_exports, {
 });
 import { randomBytes as randomBytes32 } from "node:crypto";
 import { EventEmitter as EventEmitter6 } from "node:events";
-import { appendFileSync as appendFileSync6, copyFileSync as copyFileSync7, createReadStream as createReadStream3, existsSync as existsSync51, mkdirSync as mkdirSync27, readFileSync as readFileSync63, readdirSync as readdirSync38, rmSync as rmSync41, statSync as statSync39, watch as watch5, writeFileSync as writeFileSync25 } from "node:fs";
+import { appendFileSync as appendFileSync6, createReadStream as createReadStream3, existsSync as existsSync52, mkdirSync as mkdirSync27, readFileSync as readFileSync64, readdirSync as readdirSync38, rmSync as rmSync42, statSync as statSync40, watch as watch5, writeFileSync as writeFileSync26 } from "node:fs";
 import { cp as cp4 } from "node:fs/promises";
 import { createServer as createServer4 } from "node:http";
 import { userInfo } from "node:os";
-import { basename as basename18, dirname as dirname40, extname as extname6, isAbsolute as isAbsolute29, join as join112, resolve as resolve51, sep as sep26 } from "node:path";
+import { basename as basename18, dirname as dirname40, extname as extname6, isAbsolute as isAbsolute29, join as join113, resolve as resolve51, sep as sep26 } from "node:path";
 import { Readable as Readable2 } from "node:stream";
 import { fileURLToPath as fileURLToPath10 } from "node:url";
 function defaultUiDir(name) {
@@ -101486,7 +101807,7 @@ function hasContent(root, rel = "", depth = 0) {
   if (depth > 4) return false;
   let entries;
   try {
-    entries = readdirSync38(join112(root, rel), { withFileTypes: true });
+    entries = readdirSync38(join113(root, rel), { withFileTypes: true });
   } catch {
     return false;
   }
@@ -101504,7 +101825,7 @@ function contentPrint(root) {
     if (depth > 4 || lines.length >= 2e3) return;
     let entries;
     try {
-      entries = readdirSync38(join112(root, rel), { withFileTypes: true });
+      entries = readdirSync38(join113(root, rel), { withFileTypes: true });
     } catch {
       return;
     }
@@ -101514,7 +101835,7 @@ function contentPrint(root) {
       if (entry2.isDirectory()) walk3(path4, depth + 1);
       else if (entry2.isFile()) {
         try {
-          const st = statSync39(join112(root, path4));
+          const st = statSync40(join113(root, path4));
           lines.push(`${path4} ${st.size} ${st.mtimeMs}`);
         } catch {
         }
@@ -101727,6 +102048,7 @@ var init_daemon2 = __esm({
     init_embedding_host2();
     init_install_requests();
     init_marketplaces();
+    init_one_pass();
     init_person_step();
     init_runtime();
     init_card_pictures();
@@ -101769,6 +102091,7 @@ var init_daemon2 = __esm({
     init_start_request();
     init_templates();
     init_page_meta();
+    init_thumbnails();
     init_type_authoring2();
     init_template_authoring();
     init_template_updates();
@@ -102041,6 +102364,11 @@ var init_daemon2 = __esm({
       contentStamps = /* @__PURE__ */ new Map();
       /** What page artifacts say of themselves in their head (description, thumbnails). */
       pageMeta = new PageMetaCache();
+      thumbnails = new Thumbnails({
+        contentAt: (record6) => this.contentAt(record6),
+        contentBytes: (record6) => this.contentStamp(record6).bytes,
+        declared: (record6) => this.declaredThumbnail(record6)?.file ?? null
+      });
       /** Long actions the agent started, by `<type>:<task>`. */
       tasks = /* @__PURE__ */ new Map();
       /** Ends that came before their start was known (a quick task), by `<type>:<task>`. */
@@ -102205,7 +102533,7 @@ var init_daemon2 = __esm({
               ...entry2.text ? { text: entry2.text, ...entry2.images?.length ? { images: entry2.images } : {} } : {},
               ...entry2.reply ? { reply: entry2.reply, ...entry2.repliedAt ? { repliedAt: entry2.repliedAt } : {} } : {}
             });
-            if (entry2.origin) this.link?.requestState(entry2.origin, artifactId, entry2);
+            if (entry2.origin) this.link?.requestState(entry2.origin, artifactId, reportOf(entry2));
           }
         });
         this.inbox = new Inbox({
@@ -102372,7 +102700,7 @@ var init_daemon2 = __esm({
           browse,
           log,
           emit: (event) => this.libraryEvent(event),
-          preview: (record6) => this.sharePreview(record6),
+          preview: (record6) => this.thumbnails.sharePreview(record6),
           pictures: (record6) => sharePictures(record6, { store: this.store, servers: this.servers, typeOf: (r) => this.typeOf(r), openPage: (r) => this.openPage(r), log }),
           defaultEndpoint: () => this.sites.defaultSnapshotEndpoint(),
           refusal: (endpoint) => this.sites.endpointRefusal(endpoint),
@@ -102502,7 +102830,7 @@ var init_daemon2 = __esm({
           asksInstall: (caller) => this.installRequests.asks(caller),
           directQuickstart: (intent) => this.marketplaces.directQuickstart(intent, new Set(this.localTypes().map((t) => t.uid).filter((u) => !!u))),
           // The library page, or the home page when this build has none.
-          homeUrl: () => `${this.origin}${existsSync51(join112(this.homeDir, "library", "index.html")) ? LIBRARY_PATH : "/"}`,
+          homeUrl: () => `${this.origin}${existsSync52(join113(this.homeDir, "library", "index.html")) ? LIBRARY_PATH : "/"}`,
           openPage: (record6) => this.openPage(record6),
           reopenPage: (record6) => this.reopenPage(record6),
           reach: (type) => this.servers.reach(type),
@@ -102622,7 +102950,7 @@ var init_daemon2 = __esm({
           openInOrca: options.openInOrca === void 0 ? (workspace, url) => openPageInOrca({ workspace, viewUrl: url }, { log }) : options.openInOrca,
           orcaServer: async (ref) => {
             const folder2 = this.harnesses?.workspaceOf(ref) ?? ref.workspace;
-            return await this.orcaKind.read(folder2 && isAbsolute29(folder2) && existsSync51(folder2) ? folder2 : void 0) === "server";
+            return await this.orcaKind.read(folder2 && isAbsolute29(folder2) && existsSync52(folder2) ? folder2 : void 0) === "server";
           },
           openArtifacts: async (url, caller) => {
             const result2 = await this.tools.call("Artifact", { action: "open", url }, caller);
@@ -102838,7 +103166,7 @@ data: ${JSON.stringify({ view: view3, key: claimed.key, session: claimed.session
             break;
           } catch (error) {
             if (error.code !== "EADDRINUSE" || i >= 20 || port === 0) {
-              if (holdsLock(lock)) rmSync41(lock, { force: true });
+              if (holdsLock(lock)) rmSync42(lock, { force: true });
               throw error;
             }
             port += 1;
@@ -103108,9 +103436,9 @@ data: ${JSON.stringify({ view: view3, key: claimed.key, session: claimed.session
         this.server.close();
         this.server.closeAllConnections?.();
         const state = readJson2(files.daemon(), null);
-        if (state?.pid === process.pid) rmSync41(files.daemon(), { force: true });
+        if (state?.pid === process.pid) rmSync42(files.daemon(), { force: true });
         try {
-          if (Number(readFileSync63(files.lock(), "utf8")) === process.pid) rmSync41(files.lock(), { force: true });
+          if (Number(readFileSync64(files.lock(), "utf8")) === process.pid) rmSync42(files.lock(), { force: true });
         } catch {
         }
         this.log(`daemon ${VERSION7} stopped (${reason})`);
@@ -103286,7 +103614,7 @@ data: ${JSON.stringify({ view: view3, key: claimed.key, session: claimed.session
        * say the new session's id: the session takes the artifact over itself, as its first message says.
        */
       async startByHost(id, harness, app, record6, request2) {
-        const project = record6.project && statSync39(record6.project, { throwIfNoEntry: false })?.isDirectory() ? record6.project : null;
+        const project = record6.project && statSync40(record6.project, { throwIfNoEntry: false })?.isDirectory() ? record6.project : null;
         const out = await this.hostStarters.start(id, { ...request2, cwd: project ?? record6.root, title: record6.title });
         if (out.started) return { harness, result: { started: true } };
         if (out.reason === "invalid_model") {
@@ -103539,10 +103867,10 @@ data: ${JSON.stringify({ view: view3, key: claimed.key, session: claimed.session
       sendFile(req, res, file, cache) {
         let stat3;
         try {
-          stat3 = statSync39(file);
+          stat3 = statSync40(file);
           if (stat3.isDirectory()) {
-            file = join112(file, "index.html");
-            stat3 = statSync39(file);
+            file = join113(file, "index.html");
+            stat3 = statSync40(file);
           }
         } catch {
           return this.notFound(req, res);
@@ -103570,7 +103898,7 @@ data: ${JSON.stringify({ view: view3, key: claimed.key, session: claimed.session
       homePage(req, res) {
         req.resume();
         try {
-          sendHtml(res, this.inChosenLanguage(readFileSync63(join112(this.homeDir, "library", "index.html"), "utf8")));
+          sendHtml(res, this.inChosenLanguage(readFileSync64(join113(this.homeDir, "library", "index.html"), "utf8")));
           return;
         } catch {
         }
@@ -103598,7 +103926,7 @@ ${rows}
       /** What the Shell's boot says before the page is opened: everything but `page`, `pageUrl`, `pageKind` and `problem`. */
       bootOf(record6) {
         const type = this.typeOf(record6);
-        const empty2 = !!type?.detect.length && !type.detect.some((rel) => existsSync51(join112(record6.root, rel)));
+        const empty2 = !!type?.detect.length && !type.detect.some((rel) => existsSync52(join113(record6.root, rel)));
         const typeTitle = type?.title ?? record6.type;
         const start = record6.owner ? null : waitingStartRequest(this.inbox, record6.id);
         return {
@@ -103738,7 +104066,7 @@ ${rows}
         this.statistics.used();
         let template = null;
         try {
-          template = readFileSync63(join112(this.shellDir, "index.html"), "utf8");
+          template = readFileSync64(join113(this.shellDir, "index.html"), "utf8");
         } catch {
         }
         let boot;
@@ -103771,8 +104099,8 @@ ${rows}
       }
       /**
        * The same walk's answers: `value`, the time of the newest change, and `stamp`, which a removed file changes too (a
-       * card compares it to tell whether its preview is still the artifact's). A walk serves the next `maxAgeMs`; a card
-       * asks for one of its own (0), so that a change just made is not answered as none.
+       * card compares it to tell whether its preview is still the artifact's), and `bytes`, the files' size. A walk
+       * serves the next `maxAgeMs`; a card asks for one of its own (0), so that a change just made is not answered as none.
        */
       contentStamp(record6, maxAgeMs = 5e3) {
         const now3 = Date.now();
@@ -103793,12 +104121,12 @@ ${rows}
             if (seen2++ > 4e3) return;
             const path4 = rel ? `${rel}/${entry2.name}` : entry2.name;
             if (!isContentPath(path4) || entry2.name === "node_modules" || entry2.name === "exports") continue;
-            const full = join112(dir, entry2.name);
+            const full = join113(dir, entry2.name);
             if (entry2.isDirectory()) {
               if (depth < 5) walk3(full, path4, depth + 1);
             } else {
               try {
-                const file = statSync39(full);
+                const file = statSync40(full);
                 newest = Math.max(newest, file.mtimeMs);
                 files2++;
                 bytes += file.size;
@@ -103809,7 +104137,7 @@ ${rows}
         };
         walk3(record6.root, "", 0);
         const value = newest ? new Date(Math.floor(newest)).toISOString() : record6.updatedAt;
-        const found10 = { at: now3, value, stamp: [Math.floor(newest), files2, bytes].map((n2) => n2.toString(36)).join("-") };
+        const found10 = { at: now3, value, stamp: [Math.floor(newest), files2, bytes].map((n2) => n2.toString(36)).join("-"), bytes };
         this.contentStamps.set(record6.root, found10);
         return found10;
       }
@@ -103826,12 +104154,12 @@ ${rows}
           }
           for (const entry2 of entries) {
             if (seen2++ > 2e4) return;
-            const full = join112(dir, entry2.name);
+            const full = join113(dir, entry2.name);
             if (entry2.isDirectory()) {
               if (depth < 8 && entry2.name !== "node_modules") walk3(full, depth + 1);
             } else if (entry2.isFile()) {
               try {
-                bytes += statSync39(full).size;
+                bytes += statSync40(full).size;
               } catch {
               }
             }
@@ -103879,7 +104207,7 @@ ${rows}
         const root = resolve51(expandHome(given));
         let dir = false;
         try {
-          dir = statSync39(root).isDirectory();
+          dir = statSync40(root).isDirectory();
         } catch {
         }
         if (!dir) throw new OpenArtifactsError("not_found", `No folder ${root}.`);
@@ -103921,7 +104249,7 @@ ${rows}
         const directory = workspace ? new WorkspaceDirectory(workspace.root, workspace) : void 0;
         const parent = directory?.root === source ? source : dirname40(source);
         const base = basename18(source) || "work";
-        const target = (name2) => directory?.resolve(join112(parent, name2), false) ?? join112(parent, name2);
+        const target = (name2) => directory?.resolve(join113(parent, name2), false) ?? join113(parent, name2);
         let root = target(`${base}-copy`);
         const skip = (name2) => name2.startsWith(".") || name2 === "history" || name2 === "exports" || name2 === "node_modules" || name2 === "_agent";
         const children = readdirSync38(source).filter((name2) => !skip(name2));
@@ -103936,7 +104264,7 @@ ${rows}
         }
         const files2 = directory ? new WorkspaceDirectory(source) : void 0;
         for (const name2 of children) {
-          await cp4(join112(source, name2), join112(root, name2), {
+          await cp4(join113(source, name2), join113(root, name2), {
             recursive: true,
             errorOnExist: false,
             ...files2 ? { dereference: true, filter: (path4) => {
@@ -103947,82 +104275,14 @@ ${rows}
         }
         return this.withThumbnailOf(record6, this.store.create({ ...inherited, root, title: `Copy of ${record6.title}`.slice(0, 200) }));
       }
-      /**
-       * Gives a new copy the original's pictures, so its card shows one at once: the one the person chose, and the captured
-       * one (as current for the copy as it was for the original, so a page that takes pictures knows whether to take it
-       * again). A copy without them is as good.
-       */
+      /** Gives a new copy the original's pictures. A copy without them is as good. */
       withThumbnailOf(record6, copy) {
         try {
-          if (this.pickedAt(record6.id) !== null) this.pickThumbnail(copy.id, readFileSync63(this.pickedFile(record6.id)));
-          const v = this.thumbnailOf(record6);
-          if (v && existsSync51(this.thumbnailFile(record6.id))) {
-            copyFileSync7(this.thumbnailFile(record6.id), this.thumbnailFile(copy.id));
-            const meta = readJson2(join112(files.thumbnails(), `${record6.id}.json`), {});
-            writeJson(join112(files.thumbnails(), `${copy.id}.json`), { ...meta, v: v === this.contentAt(record6) ? this.contentAt(copy) : v });
-          }
+          this.thumbnails.copy(record6, copy);
         } catch (error) {
           this.log(`no thumbnail for ${copy.id}, the copy of ${record6.id}: ${error?.message ?? error}`);
         }
         return copy;
-      }
-      thumbnailFile(id) {
-        return join112(files.thumbnails(), `${id}.jpg`);
-      }
-      /** The thumbnail the person chose (Edit details), kept apart from the captured one, which goes on being taken. */
-      pickedFile(id) {
-        return join112(files.thumbnails(), `${id}.picked.jpg`);
-      }
-      /** When the person chose the thumbnail, or `null` when they did not (or went back to the captured one). */
-      pickedAt(id) {
-        const at3 = readJson2(join112(files.thumbnails(), `${id}.picked.json`), null)?.at ?? null;
-        return at3 && existsSync51(this.pickedFile(id)) ? at3 : null;
-      }
-      /** Sets the chosen thumbnail, or with `null` removes it. */
-      pickThumbnail(id, image2) {
-        const meta = join112(files.thumbnails(), `${id}.picked.json`);
-        if (!image2) {
-          rmSync41(meta, { force: true });
-          rmSync41(this.pickedFile(id), { force: true });
-          return;
-        }
-        ensureDir(files.thumbnails());
-        writeFileSync25(this.pickedFile(id), image2);
-        const before = this.pickedAt(id);
-        let at3 = (/* @__PURE__ */ new Date()).toISOString();
-        if (at3 === before) at3 = new Date(Date.parse(at3) + 1).toISOString();
-        writeJson(meta, { at: at3 });
-      }
-      /**
-       * The picture sent with a share as its preview: the thumbnail the person chose, else the captured one when it is
-       * current (taken at the folder's newest change), else `null` (nothing is drawn for it; the share goes without one).
-       * The hub sends it with the type its bytes have, and only when it is at most 1 MiB.
-       */
-      sharePreview(record6) {
-        const picked2 = this.pickedAt(record6.id) !== null;
-        const declared = picked2 ? null : this.pageMetaOf(record6)?.thumbnail;
-        if (declared) {
-          try {
-            return readFileSync63(declared.file);
-          } catch {
-            return null;
-          }
-        }
-        if (!picked2) {
-          const v = this.thumbnailOf(record6);
-          if (!v || v !== this.contentAt(record6)) return null;
-        }
-        try {
-          return readFileSync63(picked2 ? this.pickedFile(record6.id) : this.thumbnailFile(record6.id));
-        } catch {
-          return null;
-        }
-      }
-      /** The content stamp a thumbnail was taken at, or `null`. */
-      thumbnailOf(record6) {
-        const meta = readJson2(join112(files.thumbnails(), `${record6.id}.json`), null);
-        if (record6.type === "design" && !meta?.fitted) return null;
-        return meta?.v ?? null;
       }
       /** What a page artifact's head says of it; null for an artifact of another type. */
       pageMetaOf(record6) {
@@ -104033,22 +104293,14 @@ ${rows}
        * it stands in for the captured one, which is then not taken. `dark`: the one for the dark scheme, else the other.
        */
       declaredThumbnail(record6, dark = false) {
-        if (this.pickedAt(record6.id) !== null) return null;
+        if (this.thumbnails.pickedAt(record6.id) !== null) return null;
         const meta = this.pageMetaOf(record6);
         return (dark ? meta?.thumbnailDark : null) ?? meta?.thumbnail ?? null;
       }
-      /**
-       * The thumbnail's Library API address, or `null` when none exists: the chosen one's carries when it was chosen as
-       * `v=`, the one a page names the content stamp (so hosts see it is current), the captured one's the content stamp it
-       * was taken at.
-       */
+      /** The thumbnail's Library API address, or `null` when none exists. */
       thumbnailUrlOf(record6) {
-        const id = record6.id;
-        const picked2 = this.pickedAt(id);
-        const declared = picked2 === null && this.declaredThumbnail(record6) !== null;
-        const v = picked2 ?? (declared ? this.contentAt(record6) : this.thumbnailOf(record6));
-        if (!v || picked2 === null && !declared && !existsSync51(this.thumbnailFile(id))) return null;
-        return `/api/open-artifacts.${LIBRARY_ROUTES.thumbnail}?id=${encodeURIComponent(id)}&v=${encodeURIComponent(v)}`;
+        const v = this.thumbnails.version(record6);
+        return v && `/api/open-artifacts.${LIBRARY_ROUTES.thumbnail}?id=${encodeURIComponent(record6.id)}&v=${encodeURIComponent(v)}`;
       }
       /**
        * A local type server can render its page under a short-lived read-only credential. `since` is the stamp of the
@@ -104198,7 +104450,7 @@ ${rows}
           typeMissing: !type,
           root: record6.root,
           // Moved or renamed outside Open Artifacts (or deleted): the record still names the old place.
-          folderMissing: !existsSync51(record6.root),
+          folderMissing: !existsSync52(record6.root),
           project: record6.project ?? null,
           folderId: this.folders.liveId(record6.folderId),
           view_url: this.viewUrl(record6.id, req),
@@ -104224,8 +104476,9 @@ ${rows}
           openedAt: record6.openedAt ?? null,
           contentAt: this.contentAt(record6),
           thumbnail: this.thumbnailUrlOf(record6),
-          ...this.pickedAt(record6.id) !== null ? { thumbnailPicked: true } : {},
-          ...meta?.thumbnailDark && this.pickedAt(record6.id) === null ? { thumbnailDark: true } : {},
+          ...this.thumbnails.pickedAt(record6.id) !== null ? { thumbnailPicked: true } : {},
+          ...this.thumbnails.wanted(record6) ? { thumbnailWanted: true } : {},
+          ...meta?.thumbnailDark && this.thumbnails.pickedAt(record6.id) === null ? { thumbnailDark: true } : {},
           ...meta?.description ? { description: meta.description } : {},
           shared: shares.some((target) => target.site === LOCAL_SITE && target.shared),
           shares,
@@ -104285,7 +104538,7 @@ ${rows}
         for (const dir of folders) {
           if (skip && resolve51(skip) === dir) continue;
           const root = this.types.roots(dir).find((r) => r.scope === "project");
-          if (!root || !existsSync51(root.root)) continue;
+          if (!root || !existsSync52(root.root)) continue;
           const types2 = this.types.list(dir, { includeShadowed: true }).filter((t) => t.scope === "project");
           if (types2.length) out.push({ dir, root: root.root, trusted: root.trusted, types: types2.map((t) => this.typeView(t)) });
         }
@@ -104911,7 +105164,7 @@ ${check4.errors.map((e) => `  - ${e.message}`).join("\n")}`, {
       newHomeFolder(title) {
         const base = this.tools.resolveFolder(void 0, { harness: "home", session: null, workspace: this.settings.homeWorkspace ?? null }, title);
         let dest = base;
-        for (let n2 = 2; existsSync51(dest); n2++) dest = `${base}-${n2}`;
+        for (let n2 = 2; existsSync52(dest); n2++) dest = `${base}-${n2}`;
         return dest;
       }
       /**
@@ -104929,7 +105182,7 @@ ${check4.errors.map((e) => `  - ${e.message}`).join("\n")}`, {
         try {
           record6 = await o.adopt(unpacked.root);
         } finally {
-          if (!record6) rmSync41(unpacked.root, { recursive: true, force: true });
+          if (!record6) rmSync42(unpacked.root, { recursive: true, force: true });
         }
         if (!record6) throw new OpenArtifactsError("bad_archive", `${o.label} could not be added as an artifact.`);
         this.keepMarkerOrigin(record6, read5.marker.raw);
@@ -104946,9 +105199,9 @@ ${check4.errors.map((e) => `  - ${e.message}`).join("\n")}`, {
         try {
           const said7 = readWebShareOrigin(JSON.stringify(raw));
           if (!said7) return;
-          const file = join112(this.store.authorizedRoot(record6), ".artifact.json");
-          const next = keptOrigin(said7, JSON.parse(readFileSync63(file, "utf8")));
-          if (next) writeFileSync25(file, `${JSON.stringify(next, null, 2)}
+          const file = join113(this.store.authorizedRoot(record6), ".artifact.json");
+          const next = keptOrigin(said7, JSON.parse(readFileSync64(file, "utf8")));
+          if (next) writeFileSync26(file, `${JSON.stringify(next, null, 2)}
 `);
         } catch (error) {
           this.log(`import: ${record6.id}: its marker keeps only what adding it wrote (${error?.message ?? error})`);
@@ -105098,7 +105351,7 @@ ${check4.errors.map((e) => `  - ${e.message}`).join("\n")}`, {
         } catch {
           return this.notFound(req, res);
         }
-        if (existsSync51(file) && !realInside(base, file)) return this.notFound(req, res);
+        if (existsSync52(file) && !realInside(base, file)) return this.notFound(req, res);
         if (!type.trusted) res.setHeader("Content-Security-Policy", installedTypeCsp(type.network));
         this.sendFile(req, res, file, "no-cache");
       }
@@ -106263,7 +106516,11 @@ data: ${JSON.stringify({ type: "presence", id, ...this.presenceOf(record6) })}
             const records = this.store.list().filter((a) => (!type || a.type === type) && (!harness || a.owner?.harness === harness));
             await this.shares.refreshSummaries(records);
             const list = sharing ? records.filter((a) => this.shares.sharedAnywhere(a) === (sharing === "shared")) : records;
-            return sendJson(res, 200, { artifacts: list.map((a) => this.artifactView(a, req)) });
+            const views = await viewsInTurns(list, (a) => {
+              const record6 = this.store.get(a.id);
+              return record6 ? this.artifactView(record6, req) : void 0;
+            });
+            return sendJson(res, 200, { artifacts: views });
           }
           case R2.artifact: {
             const record6 = this.store.require(url.searchParams.get("id"));
@@ -106535,7 +106792,7 @@ data: ${JSON.stringify({ type: "presence", id, ...this.presenceOf(record6) })}
               let image3;
               const declared = this.declaredThumbnail(record6, url.searchParams.get("scheme") === "dark");
               try {
-                image3 = readFileSync63(declared ? declared.file : this.pickedAt(record6.id) !== null ? this.pickedFile(record6.id) : this.thumbnailFile(record6.id));
+                image3 = declared ? readFileSync64(declared.file) : this.thumbnails.read(record6);
               } catch {
                 throw new OpenArtifactsError("not_found", "No thumbnail yet.");
               }
@@ -106548,19 +106805,16 @@ data: ${JSON.stringify({ type: "presence", id, ...this.presenceOf(record6) })}
             }
             const image2 = await readBody2(req, 4 << 20);
             if (image2.length < 4 || image2[0] !== 255 || image2[1] !== 216) throw new OpenArtifactsError("invalid_argument", "The body is not a JPEG.");
-            const v = url.searchParams.get("v") || this.contentAt(record6);
-            ensureDir(files.thumbnails());
-            writeFileSync25(this.thumbnailFile(record6.id), image2);
-            writeJson(join112(files.thumbnails(), `${record6.id}.json`), { v, at: (/* @__PURE__ */ new Date()).toISOString(), fitted: record6.type === "design" });
+            const thumbnail = this.thumbnails.save(record6, image2, { v: url.searchParams.get("v") || void 0, drawn: url.searchParams.get("drawn") === "1" });
             this.webShare.previewSoon(record6.id);
-            return sendJson(res, 200, { thumbnail: v });
+            return sendJson(res, 200, { thumbnail });
           }
           case R2.thumbnailPick: {
             if (get3) throw new OpenArtifactsError("invalid_argument", `${R2.thumbnailPick} is a write (POST).`, { status: 405 });
             const body = await readJsonBody(req, 6 << 20);
             const record6 = this.store.require(body.id);
             const image2 = jpegOf(body.picture);
-            this.pickThumbnail(record6.id, image2);
+            this.thumbnails.pick(record6.id, image2);
             if (image2) this.webShare.previewSoon(record6.id);
             this.broadcast({ type: "artifacts/changed", id: record6.id });
             return sendJson(res, 200, this.artifactView(record6, req));
@@ -106643,10 +106897,10 @@ data: ${JSON.stringify({ type: "presence", id, ...this.presenceOf(record6) })}
               } catch (error) {
                 this.closePage(record6);
                 this.store.remove(record6.id);
-                rmSync41(join112(files.trash(), `${record6.id}.json`), { force: true });
+                rmSync42(join113(files.trash(), `${record6.id}.json`), { force: true });
                 this.send.forgetArtifact(record6.id);
                 try {
-                  if (readdirSync38(record6.root).every((name2) => name2 === ".artifact.json")) rmSync41(record6.root, { recursive: true, force: true });
+                  if (readdirSync38(record6.root).every((name2) => name2 === ".artifact.json")) rmSync42(record6.root, { recursive: true, force: true });
                 } catch {
                 }
                 throw error;
@@ -106700,9 +106954,9 @@ ${takeOverPrompt(record6, view3.typeTitle)}` : takeOverPrompt(record6, view3.typ
             const root = this.folderArg(body.folder);
             const known2 = this.store.byRoot(root);
             if (known2) return sendJson(res, 200, this.artifactView(known2, req));
-            const marked = readJson2(join112(root, ".artifact.json"), null);
+            const marked = readJson2(join113(root, ".artifact.json"), null);
             const of = typeof marked?.id === "string" ? this.store.get(marked.id) : null;
-            if (of && !existsSync51(of.root)) {
+            if (of && !existsSync52(of.root)) {
               throw new OpenArtifactsError("conflict", `${root} is the folder of ${of.id} ("${of.title}"), which the library has at ${of.root}, a folder that is gone.`, {
                 fix: `Relocate that artifact instead: ${LIBRARY_ROUTES.relocate} { id: "${of.id}", folder: "${root}" }.`
               });
@@ -106718,7 +106972,7 @@ ${takeOverPrompt(record6, view3.typeTitle)}` : takeOverPrompt(record6, view3.typ
             const body = await readJsonBody(req);
             const record6 = this.store.require(body.id ?? body.url);
             const root = this.folderArg(body.folder);
-            const marked = readJson2(join112(root, ".artifact.json"), null);
+            const marked = readJson2(join113(root, ".artifact.json"), null);
             if (!marked) throw new OpenArtifactsError("invalid_argument", `${root} has no .artifact.json: it is not an artifact's folder.`);
             if (marked.id !== record6.id) {
               throw new OpenArtifactsError("conflict", `${root} is not the folder of ${record6.id}: its .artifact.json names ${typeof marked.id === "string" ? marked.id : "no id"}.`, {
@@ -107181,7 +107435,7 @@ ${prompt}` : prompt)) userText = brief;
             const orca2 = orcaPlace(body.orca);
             const activeTurnEvent = body.event === "SessionStart" || body.event === "UserPromptSubmit" || body.event === "Stop" && body.take !== false;
             this.harnesses.remember(ref, { orca: orca2, ...activeTurnEvent ? { stoppedAt: null } : {} });
-            if (orca2) void this.orcaKind.read(ref.workspace && isAbsolute29(ref.workspace) && existsSync51(ref.workspace) ? ref.workspace : void 0);
+            if (orca2) void this.orcaKind.read(ref.workspace && isAbsolute29(ref.workspace) && existsSync52(ref.workspace) ? ref.workspace : void 0);
             const keys = [sessionKeyOf(ref), sessionKeyOf({ harness: ref.harness, session: null, workspace: ref.workspace })].filter((k) => !!k);
             if (body.event === "UserPromptSubmit" || body.event === "Stop" && body.take !== false) this.harnesses.hookRunning(keys);
             if (body.event === "UserPromptSubmit" || body.event === "Stop") for (const key of keys) this.turnHooks.add(key);
@@ -107347,9 +107601,9 @@ ${prompt}` : prompt)) userText = brief;
             const body = await readJsonBody(req);
             const record6 = this.store.require(body.id ?? body.url);
             this.replicaStatusOf(record6);
-            const answers = conflictAnswersOf(body.answers);
-            const result2 = await this.replicas.sync(record6.id, { reason: "asked", ...answers.length ? { answers } : {} });
-            if (answers.length) this.log(`audit: answered ${answers.slice(0, 10).map(({ path: path4, use }) => `${path4} with ${use}`).join(", ")}${answers.length > 10 ? ` and ${answers.length - 10} more` : ""} in the sync of ${record6.id} with ${result2.status.site}, asked by ${this.askedBy(req, name)}`);
+            const answers2 = conflictAnswersOf(body.answers);
+            const result2 = await this.replicas.sync(record6.id, { reason: "asked", ...answers2.length ? { answers: answers2 } : {} });
+            if (answers2.length) this.log(`audit: answered ${answers2.slice(0, 10).map(({ path: path4, use }) => `${path4} with ${use}`).join(", ")}${answers2.length > 10 ? ` and ${answers2.length - 10} more` : ""} in the sync of ${record6.id} with ${result2.status.site}, asked by ${this.askedBy(req, name)}`);
             return sendJson(res, 200, result2);
           }
           case REPLICA_ROUTES.mode: {
@@ -107709,7 +107963,7 @@ init_src();
 init_agent_session();
 init_client2();
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync52, readFileSync as readFileSync64, realpathSync as realpathSync21 } from "node:fs";
+import { existsSync as existsSync53, readFileSync as readFileSync65, realpathSync as realpathSync21 } from "node:fs";
 import { resolve as resolvePath2, sep as sep27 } from "node:path";
 import { createInterface as createInterface5 } from "node:readline";
 
@@ -108664,13 +108918,13 @@ var errorOf = (error) => {
 };
 async function syncCommand(io) {
   if (asksHelp(io)) return 0;
-  const { ids, answers, mode: mode2, json } = parse(io.args);
+  const { ids, answers: answers2, mode: mode2, json } = parse(io.args);
   const views = ids.length ? await Promise.all(ids.map((id) => io.call("artifact", void 0, { id }))) : (await io.call("artifacts")).artifacts.filter((view3) => view3.remote?.mode === "local");
   const one = async (view3) => {
     const done = { id: view3.id, title: view3.title, result: null, turned: false, error: null };
     try {
       const turns = mode2 !== null && mode2 !== (view3.remote?.mode ?? "live");
-      if (!turns || answers.length) done.result = await io.call(REPLICA_ROUTES.sync, { id: view3.id, ...answers.length ? { answers } : {} });
+      if (!turns || answers2.length) done.result = await io.call(REPLICA_ROUTES.sync, { id: view3.id, ...answers2.length ? { answers: answers2 } : {} });
       if (turns && (!done.result || !syncUnsettled(done.result.status))) {
         try {
           const status = await io.call(REPLICA_ROUTES.mode, { id: view3.id, mode: mode2 });
@@ -109142,7 +109396,7 @@ function setPath(target, path4, text8) {
 }
 function custom(mapping) {
   const events = mapping.events ?? {};
-  const answers = mapping.answer ?? {};
+  const answers2 = mapping.answer ?? {};
   return {
     name: "custom",
     event: (event) => Object.hasOwn(events, event) ? events[event] : event,
@@ -109151,7 +109405,7 @@ function custom(mapping) {
     workspace: (input) => mapping.workspace?.length ? firstOf2(input, mapping.workspace) : knownWorkspace(input),
     answer(event, text8) {
       const daemonEvent = Object.hasOwn(events, event) ? events[event] : event;
-      const shape = Object.hasOwn(answers, event) ? answers[event] : Object.hasOwn(answers, daemonEvent) ? answers[daemonEvent] : void 0;
+      const shape = Object.hasOwn(answers2, event) ? answers2[event] : Object.hasOwn(answers2, daemonEvent) ? answers2[daemonEvent] : void 0;
       if (!shape || typeof shape.field !== "string") return text8;
       const answer = shape.wrap && typeof shape.wrap === "object" ? fill2(shape.wrap, event) : {};
       setPath(answer, shape.field, text8);
@@ -112445,11 +112699,11 @@ async function executeCli(rawArgs, ctx) {
         die(`${command2}: cannot read ${what} (${error.message})`);
       }
     };
-    if (sub2 === "-") return text8("stdin", () => ctx.stdin !== void 0 ? ctx.stdin : readFileSync64(0, "utf8"));
+    if (sub2 === "-") return text8("stdin", () => ctx.stdin !== void 0 ? ctx.stdin : readFileSync65(0, "utf8"));
     if (sub2 === "--file") {
       const file = argv.shift();
       if (!file) die(`${command2} --file <path of a JSON file>`);
-      return text8(file, () => readFileSync64(resolveFromCwd(file), "utf8"));
+      return text8(file, () => readFileSync65(resolveFromCwd(file), "utf8"));
     }
     return sub2;
   }
@@ -112780,7 +113034,7 @@ ${CHANNEL_NOTE}`.trim();
   }
   function hookInput() {
     try {
-      const text8 = ctx.stdin !== void 0 ? ctx.stdin : readFileSync64(0, "utf8");
+      const text8 = ctx.stdin !== void 0 ? ctx.stdin : readFileSync65(0, "utf8");
       return text8.trim() ? JSON.parse(text8) : {};
     } catch {
       return {};
@@ -112975,7 +113229,7 @@ ${CHANNEL_NOTE}`.trim();
     let bytes;
     const path4 = resolveFromCwd(file);
     try {
-      bytes = readFileSync64(path4);
+      bytes = readFileSync65(path4);
     } catch (error) {
       die(`import: cannot read ${path4} (${error.message})`);
     }
@@ -113212,7 +113466,7 @@ Waiting for the approval...
         const dir = cwd();
         if (asTemplate) return out(await daemonCall(LIBRARY_ROUTES.typesFrom, { artifact: target, asTemplate: true, id, scope, name, project: dir, workspace: dir, ...base ? { base } : {} }));
         if (base) die("types from: --base goes with --as-template (or with types from-skill).");
-        const saved = !/^(art_|open-artifacts:\/\/)/.test(target) && existsSync52(resolveFromCwd(target));
+        const saved = !/^(art_|open-artifacts:\/\/)/.test(target) && existsSync53(resolveFromCwd(target));
         const from = saved ? { path: resolveFromCwd(target) } : { artifact: target };
         return out(await daemonCall(LIBRARY_ROUTES.typesFrom, { ...from, id, scope, name, project: dir, workspace: dir }));
       }
@@ -113262,14 +113516,14 @@ Waiting for the approval...
         const yes2 = argv.includes("--yes");
         const [target] = argv.filter((a) => a !== "--yes");
         if (!target) die(sub2 === "install" ? "types install <file.zip|folder|https://…|owner/repo[/path][#ref]|<slug>@<marketplace>> [--as <id>] [--yes]" : "types update <id> [--yes]");
-        const entry2 = sub2 === "install" && !isAddress(target) && !existsSync52(resolveFromCwd(target)) && parseEntryKey(target) ? target : null;
+        const entry2 = sub2 === "install" && !isAddress(target) && !existsSync53(resolveFromCwd(target)) && parseEntryKey(target) ? target : null;
         const officialTemplate = !!entry2 && parseEntryKey(entry2)?.marketplace === OFFICIAL_MARKETPLACE.name && officialMarketplaceAllowed(loadSettings());
         const command2 = sub2 === "install" ? `open-artifacts types install ${target}${as ? ` --as ${as}` : ""}` : `open-artifacts types update ${target}`;
         personOnly(sub2 === "install" ? "type-install" : "type-update", command2, null, null, officialTemplate);
         let preview;
         if (sub2 === "update") preview = await daemonCall(LIBRARY_ROUTES.typesUpdate, { id: target });
         else if (entry2) preview = await daemonCall(LIBRARY_ROUTES.typesPreview, { entry: entry2, ...as ? { as } : {} });
-        else if (isAddress(target) || !existsSync52(resolveFromCwd(target)) && parseGithubTypeSource(target)) {
+        else if (isAddress(target) || !existsSync53(resolveFromCwd(target)) && parseGithubTypeSource(target)) {
           preview = await daemonCall(LIBRARY_ROUTES.typesPreview, { url: target, ...as ? { as } : {} });
         } else {
           let loaded2;
@@ -113343,7 +113597,7 @@ ${counting.line}
         personOnly("harness-add", `open-artifacts harness add ${resolveFromCwd(file)}`);
         let raw;
         try {
-          raw = JSON.parse(readFileSync64(resolveFromCwd(file), "utf8"));
+          raw = JSON.parse(readFileSync65(resolveFromCwd(file), "utf8"));
         } catch (error) {
           die(`harness add: cannot read ${file} as JSON (${error.message})`);
         }

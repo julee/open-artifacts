@@ -1567,6 +1567,7 @@ var SELECTION_SNAPSHOT_LIMITS = Object.freeze({
   itemKind: 32,
   itemLabel: 60
 });
+var ASK_REPLY_MAX_BYTES = 16 * 1024;
 var WAKE_HANDOFF_PREFIX = "[Open Artifacts] ";
 
 // packages/protocol/src/link.ts
