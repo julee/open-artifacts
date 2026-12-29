@@ -1174,7 +1174,7 @@ var MOVE_REFUSAL_ERRORS = {
 };
 
 // packages/protocol/src/harness.ts
-var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.orca", "session.start", "session.models", "wake.comment.marks", "wake.request.attachments", "media.create", "install.request", "embed.language"]);
+var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.orca", "session.start", "session.models", "wake.comment.marks", "wake.request.attachments", "media.create", "install.request", "embed.language", "view.resume"]);
 var RECENT_SESSION_WINDOW_MS = 24 * 60 * 6e4;
 
 // packages/protocol/src/type-server.ts
@@ -1188,6 +1188,7 @@ var TYPE_SERVER_ROUTES = {
   summary: "/__open-artifacts/summary",
   archive: "/__open-artifacts/archive"
 };
+var PAGE_NAME = /^[A-Za-z0-9_-]{22,64}$/;
 var PREVIEW_ACTION = "open-artifacts.preview";
 var TYPE_API_ROUTES = {
   artifact: "artifact",
@@ -5493,7 +5494,7 @@ var FrameCore = class _FrameCore {
     this.restricted = env.restricted;
     this.id = env.id;
     this.title = env.title ?? "";
-    this.page = `/f/${randomBytes5(18).toString("base64url")}/`;
+    this.page = `/f/${env.pageName ?? randomBytes5(18).toString("base64url")}/`;
     this.contentOrigin = env.origins.content;
     this.shellOrigin = env.origins.shell;
     this.shellOrigins = /* @__PURE__ */ new Set([env.origins.shell, ...env.origins.shellOrigins]);
@@ -7412,6 +7413,7 @@ function localFrameEnv(root, ctx, options, type = localTypeSource(options.typeDi
   return {
     id: ctx.id,
     title: ctx.title,
+    ...ctx.pageName ? { pageName: ctx.pageName } : {},
     log,
     origins: {
       shell: `http://127.0.0.1:${port}`,
@@ -11667,6 +11669,8 @@ var TypeServer = class {
   ownerFrames = /* @__PURE__ */ new Map();
   byPage = /* @__PURE__ */ new Map();
   mounting = /* @__PURE__ */ new Map();
+  /** The addresses of pages the daemon closed: an artifact opened again gets a new one, so a page from before says it ended. */
+  closedPages = /* @__PURE__ */ new Set();
   hosts = /* @__PURE__ */ new Set();
   lastActivity = Date.now();
   timer = null;
@@ -11802,11 +11806,11 @@ var TypeServer = class {
     if (have) this.unmount(id);
     const busy = this.mounting.get(id);
     if (busy) return busy;
-    const work = this.mount(id, target, title, workspace).finally(() => this.mounting.delete(id));
+    const work = this.mount(id, target, title, workspace, request.page).finally(() => this.mounting.delete(id));
     this.mounting.set(id, work);
     return work;
   }
-  async mount(id, root, title, workspace) {
+  async mount(id, root, title, workspace, page2) {
     if (!existsSync9(root)) throw new OpenArtifactsError("not_found", `The folder ${root} is gone.`, { status: 404 });
     const logPath = join16(root, LOG_FILE);
     const log = (line) => {
@@ -11833,9 +11837,11 @@ var TypeServer = class {
       if (out.status === "failed") throw new OpenArtifactsError("daemon_failed", "The agent could not be reached.");
       return out;
     };
+    const pageName = typeof page2 === "string" && PAGE_NAME.test(page2) && ![...this.closedPages, ...this.byPage.keys()].some((path) => path.endsWith(`/${page2}/`)) ? page2 : null;
     const site = await this.options.mountSite(root, {
       id,
       title: title ?? "",
+      ...pageName ? { pageName } : {},
       workspace,
       daemon: this.daemon,
       log,
@@ -12033,8 +12039,10 @@ var TypeServer = class {
       return sendJson(res, 200, result);
     }
     if (path === TYPE_SERVER_ROUTES.close && !get) {
-      const { id } = body;
-      return sendJson(res, 200, { closed: this.unmount(String(id ?? "")) });
+      const id = String(body.id ?? "");
+      const page2 = this.byId.get(id)?.page;
+      if (page2) this.closedPages.add(page2);
+      return sendJson(res, 200, { closed: this.unmount(id) });
     }
     if (path === TYPE_SERVER_ROUTES.share) {
       const entry = artifact(get ? url.searchParams.get("id") : body.id);

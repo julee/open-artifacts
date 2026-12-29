@@ -9,6 +9,12 @@ import { spawn } from "node:child_process";
 import { readFileSync as readFileSync3 } from "node:fs";
 import { join as join6 } from "node:path";
 
+// packages/protocol/src/legacy-wire.ts
+var LEGACY_MCP_UI_PREFIX = "ui://open-artifact/";
+function currentMcpUiUri(uri) {
+  return uri.startsWith(LEGACY_MCP_UI_PREFIX) ? `ui://open-artifacts/${uri.slice(LEGACY_MCP_UI_PREFIX.length)}` : uri;
+}
+
 // packages/protocol/src/errors.ts
 var OpenArtifactsError = class extends Error {
   code;
@@ -774,7 +780,13 @@ var MOVE_REFUSAL_ERRORS = {
 // packages/protocol/src/harness.ts
 var PROTOCOL_MIN = 1;
 var PROTOCOL_MAX = 1;
-var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.orca", "session.start", "session.models", "wake.comment.marks", "wake.request.attachments", "media.create", "install.request", "embed.language"]);
+var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.orca", "session.start", "session.models", "wake.comment.marks", "wake.request.attachments", "media.create", "install.request", "embed.language", "view.resume"]);
+var RPC_ERRORS = {
+  parse: -32700,
+  methodNotFound: -32601,
+  invalidParams: -32602,
+  server: -32e3
+};
 var RECENT_SESSION_WINDOW_MS = 24 * 60 * 6e4;
 
 // packages/protocol/src/annotation.ts
@@ -1448,8 +1460,333 @@ too: \`types search <words>\` and \`marketplace list\` you may read; \`marketpla
 \`available\` and \`official_templates\`. A named marketplace entry comes first. Official entries install automatically when passed as \`type\` or \`type_url\`; for non-official entries, tell the person where to find them in Templates. Their words are their
 publishers' (\`marketplace_notice\`).`;
 
+// packages/protocol/src/mcp-modern.ts
+var MCP_MODERN_VERSIONS = ["2026-07-28"];
+var MCP_META = {
+  protocolVersion: "io.modelcontextprotocol/protocolVersion",
+  clientCapabilities: "io.modelcontextprotocol/clientCapabilities",
+  clientInfo: "io.modelcontextprotocol/clientInfo",
+  serverInfo: "io.modelcontextprotocol/serverInfo",
+  subscriptionId: "io.modelcontextprotocol/subscriptionId"
+};
+var MCP_MODERN_ERRORS = {
+  /** A mirrored header is missing or does not match the body (HTTP 400). */
+  headerMismatch: -32020,
+  /** The request needs a client capability it did not declare (HTTP 400). */
+  missingClientCapability: -32021,
+  /** The request's revision is not served here (HTTP 400); `data: {supported, requested}`. */
+  unsupportedVersion: -32022
+};
+function requestEra(message, legacyVersions) {
+  const meta = metaOf(message);
+  const version = meta?.[MCP_META.protocolVersion];
+  if (typeof version !== "string" || !version || legacyVersions.includes(version)) return { era: "legacy" };
+  return { era: "modern", version, supported: MCP_MODERN_VERSIONS.includes(version) };
+}
+function metaOf(message) {
+  const meta = message?.params?._meta;
+  return meta && typeof meta === "object" && !Array.isArray(meta) ? meta : void 0;
+}
+function clientCapabilitiesOf(message) {
+  const capabilities = metaOf(message)?.[MCP_META.clientCapabilities];
+  return capabilities && typeof capabilities === "object" && !Array.isArray(capabilities) ? capabilities : {};
+}
+
 // packages/protocol/src/mcp-events.ts
+var MCP_EVENTS_EXTENSION = "io.modelcontextprotocol/events";
+var MCP_EVENTS_ERRORS = {
+  invalidParams: -32602,
+  /** An unknown event name; `data.kind: "event"`. */
+  notFound: -32023,
+  /** The caller may not subscribe to this. */
+  forbidden: -32024,
+  resourceExhausted: -32025,
+  /** A delivery mode or option not offered; `data: {feature, value}`. */
+  unsupported: -32026,
+  callbackEndpoint: -32027
+};
+var McpEventsError = class extends Error {
+  code;
+  data;
+  constructor(code, message, data) {
+    super(message);
+    this.name = "McpEventsError";
+    this.code = code;
+    this.data = data;
+  }
+};
+var isRecord = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+function count(params, key) {
+  const value = params[key];
+  if (value === void 0 || value === null) return void 0;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) throw new McpEventsError(MCP_EVENTS_ERRORS.invalidParams, `${key} must be a non-negative integer.`);
+  return value;
+}
+function eventsRequest(params, types, mode) {
+  const given = isRecord(params) ? params : {};
+  if (typeof given.name !== "string" || !given.name) throw new McpEventsError(MCP_EVENTS_ERRORS.invalidParams, "name is required.");
+  const type = types.find((t) => t.name === given.name);
+  if (!type) throw new McpEventsError(MCP_EVENTS_ERRORS.notFound, `No event type ${given.name}.`, { kind: "event" });
+  if (!type.delivery.includes(mode)) throw new McpEventsError(MCP_EVENTS_ERRORS.unsupported, `${given.name} is not delivered by ${mode}.`, { feature: "deliveryMode", value: mode });
+  const args = given.arguments ?? {};
+  if (!isRecord(args)) throw new McpEventsError(MCP_EVENTS_ERRORS.invalidParams, "arguments must be an object.");
+  const properties = isRecord(type.inputSchema.properties) ? type.inputSchema.properties : {};
+  if (type.inputSchema.additionalProperties === false) {
+    const unknown = Object.keys(args).filter((key) => !(key in properties));
+    if (unknown.length) throw new McpEventsError(MCP_EVENTS_ERRORS.invalidParams, `${given.name} takes no argument ${unknown.join(", ")}.`);
+  }
+  const cursor = given.cursor ?? null;
+  if (cursor !== null && typeof cursor !== "string") throw new McpEventsError(MCP_EVENTS_ERRORS.invalidParams, "cursor must be a string or null.");
+  const maxAgeMs = count(given, "maxAgeMs");
+  const maxEvents = count(given, "maxEvents");
+  const heartbeatMs = mode === "push" ? count(given, "heartbeatMs") : void 0;
+  return {
+    name: given.name,
+    arguments: args,
+    cursor,
+    ...maxAgeMs !== void 0 ? { maxAgeMs } : {},
+    ...maxEvents !== void 0 ? { maxEvents } : {},
+    ...heartbeatMs !== void 0 ? { heartbeatMs } : {}
+  };
+}
+function webhookSecretBytes(secret) {
+  if (typeof secret !== "string" || !secret.startsWith("whsec_")) return null;
+  const text2 = secret.slice("whsec_".length);
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(text2) || text2.replace(/=+$/, "").length % 4 === 1) return null;
+  let binary;
+  try {
+    binary = atob(text2.padEnd(Math.ceil(text2.length / 4) * 4, "="));
+  } catch {
+    return null;
+  }
+  if (binary.length < 24 || binary.length > 64) return null;
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+function webhookDelivery(given) {
+  const delivery = given.delivery;
+  if (!isRecord(delivery)) throw new McpEventsError(MCP_EVENTS_ERRORS.invalidParams, 'delivery is required: {mode: "webhook", url, secret}.');
+  if (delivery.mode !== void 0 && delivery.mode !== "webhook") {
+    throw new McpEventsError(MCP_EVENTS_ERRORS.unsupported, `delivery.mode ${String(delivery.mode)} is not subscribed to: poll and push need no subscription.`, { feature: "deliveryMode", value: String(delivery.mode) });
+  }
+  if (typeof delivery.url !== "string" || !delivery.url) throw new McpEventsError(MCP_EVENTS_ERRORS.invalidParams, "delivery.url is required.");
+  try {
+    new URL(delivery.url);
+  } catch {
+    throw new McpEventsError(MCP_EVENTS_ERRORS.invalidParams, "delivery.url is not an absolute URL.");
+  }
+  return delivery;
+}
+function webhookType(given, types) {
+  if (typeof given.name !== "string" || !given.name) throw new McpEventsError(MCP_EVENTS_ERRORS.invalidParams, "name is required.");
+  const type = types.find((t) => t.name === given.name);
+  if (!type) throw new McpEventsError(MCP_EVENTS_ERRORS.notFound, `No event type ${given.name}.`, { kind: "event" });
+  if (!type.delivery.includes("webhook")) throw new McpEventsError(MCP_EVENTS_ERRORS.unsupported, `${given.name} is not delivered by webhook.`, { feature: "deliveryMode", value: "webhook" });
+  const args = given.arguments ?? {};
+  if (!isRecord(args)) throw new McpEventsError(MCP_EVENTS_ERRORS.invalidParams, "arguments must be an object.");
+  const properties = isRecord(type.inputSchema.properties) ? type.inputSchema.properties : {};
+  if (type.inputSchema.additionalProperties === false) {
+    const unknown = Object.keys(args).filter((key) => !(key in properties));
+    if (unknown.length) throw new McpEventsError(MCP_EVENTS_ERRORS.invalidParams, `${given.name} takes no argument ${unknown.join(", ")}.`);
+  }
+  return { name: given.name, arguments: args };
+}
+function webhookSubscribeRequest(params, types) {
+  const given = isRecord(params) ? params : {};
+  const { name, arguments: args } = webhookType(given, types);
+  const delivery = webhookDelivery(given);
+  if (!webhookSecretBytes(delivery.secret)) throw new McpEventsError(MCP_EVENTS_ERRORS.invalidParams, 'delivery.secret must be "whsec_" followed by the base64 of 24 to 64 random bytes.');
+  const cursor = given.cursor ?? null;
+  if (cursor !== null && typeof cursor !== "string") throw new McpEventsError(MCP_EVENTS_ERRORS.invalidParams, "cursor must be a string or null.");
+  const maxAgeMs = count(given, "maxAgeMs");
+  let ttlMs;
+  if (given.ttlMs === null) ttlMs = null;
+  else ttlMs = count(given, "ttlMs");
+  return {
+    name,
+    arguments: args,
+    url: delivery.url,
+    secret: delivery.secret,
+    cursor,
+    ...maxAgeMs !== void 0 ? { maxAgeMs } : {},
+    ...ttlMs !== void 0 ? { ttlMs } : {}
+  };
+}
+function webhookUnsubscribeRequest(params, types) {
+  const given = isRecord(params) ? params : {};
+  const { name, arguments: args } = webhookType(given, types);
+  const delivery = webhookDelivery(given);
+  return { name, arguments: args, url: delivery.url };
+}
 var utf83 = new TextEncoder();
+
+// packages/protocol/src/mcp.ts
+var MCP_PROTOCOL = "2025-06-18";
+var MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+function isSupportedProtocol(version) {
+  return typeof version === "string" && MCP_PROTOCOL_VERSIONS.includes(version);
+}
+function negotiateProtocol(requested) {
+  return isSupportedProtocol(requested) ? requested : MCP_PROTOCOL;
+}
+function mcpError(code, message, id = null, data) {
+  return { jsonrpc: "2.0", id, error: { code, message, ...data === void 0 ? {} : { data } } };
+}
+function toolCallContent(result, structured = false) {
+  const isError = !!result?.error && Object.keys(result).filter((k) => k !== "messages").length === 1;
+  const { messages, _meta, ...rest } = result ?? {};
+  if (structured === "app" && !isError) return { content: [], isError, structuredContent: rest };
+  if (structured === "app-content" && !isError) {
+    const { image: image2, ...said } = rest;
+    const [, mimeType, data] = typeof image2 === "string" && /^data:(image\/[\w.+-]+);base64,(.+)$/.exec(image2) || [];
+    const content2 = data ? [{ type: "text", text: JSON.stringify(said) }, { type: "image", data, mimeType }] : [{ type: "text", text: JSON.stringify(rest) }];
+    return { content: content2, isError, structuredContent: rest };
+  }
+  const content = [{ type: "text", text: JSON.stringify(rest, null, 2) }];
+  for (const text2 of messages ?? []) content.push({ type: "text", text: text2 });
+  return { content, isError, ...structured && !isError ? { structuredContent: messages?.length ? { ...rest, messages } : rest } : {}, ..._meta && typeof _meta === "object" ? { _meta } : {} };
+}
+var MCP_ACTIONS_META = "open-artifacts/actions";
+var MCP_REMOTE_ACTIONS_META = "open-artifacts/remote-actions";
+function mcpTool(tool) {
+  const { actions, remoteActions, ...rest } = tool;
+  if (!actions && !remoteActions) return rest;
+  const meta = rest._meta && typeof rest._meta === "object" ? rest._meta : {};
+  return { ...rest, _meta: { ...meta, ...actions ? { [MCP_ACTIONS_META]: actions } : {}, ...remoteActions ? { [MCP_REMOTE_ACTIONS_META]: remoteActions } : {} } };
+}
+async function serveMcp(message, endpoint) {
+  const { id, method, params } = message ?? {};
+  if (endpoint.modern && method !== "initialize") {
+    const era = requestEra(message, MCP_PROTOCOL_VERSIONS);
+    if (era.era === "modern") return serveModern(message, endpoint, era);
+  }
+  const reply = (result) => id === void 0 ? null : { jsonrpc: "2.0", id, result };
+  const fail = (code, text2) => id === void 0 ? null : mcpError(code, text2, id);
+  switch (method) {
+    case "initialize": {
+      const apps = endpoint.apps(method, params?.capabilities);
+      return reply({
+        protocolVersion: negotiateProtocol(params?.protocolVersion),
+        capabilities: { tools: { listChanged: false }, ...apps && endpoint.resources ? { resources: {} } : {} },
+        serverInfo: { name: "open-artifacts", version: endpoint.version },
+        instructions: endpoint.instructions(apps)
+      });
+    }
+    case "notifications/initialized":
+    case "notifications/cancelled":
+      return null;
+    case "ping":
+      return reply({});
+    case "tools/list":
+      return reply({ tools: endpoint.tools(endpoint.apps(method, void 0)).map(mcpTool) });
+    case "resources/list":
+      return reply({ resources: endpoint.resources?.list() ?? [] });
+    case "resources/templates/list":
+      return reply({ resourceTemplates: [] });
+    case "resources/read": {
+      const contents = typeof params?.uri === "string" ? endpoint.resources?.read(currentMcpUiUri(params.uri)) ?? null : null;
+      if (!contents) return fail(RPC_ERRORS.invalidParams, `No resource ${String(params?.uri)}.`);
+      return reply({ contents: [{ ...contents, uri: params.uri }] });
+    }
+    case "tools/call": {
+      const name = String(params?.name ?? "");
+      const result = await endpoint.call(name, params?.arguments ?? {}, params?._meta ?? {});
+      return reply(toolCallContent(result, endpoint.structured?.(name)));
+    }
+    default:
+      if (id === void 0) return null;
+      return fail(RPC_ERRORS.methodNotFound, `Method not found: ${method}`);
+  }
+}
+async function serveModern(message, endpoint, era) {
+  const { id, method, params } = message;
+  const fail = (code, text2, data) => id === void 0 ? null : mcpError(code, text2, id, data);
+  if (!era.supported) return fail(MCP_MODERN_ERRORS.unsupportedVersion, "Unsupported protocol version", { supported: [...MCP_MODERN_VERSIONS], requested: era.version });
+  const complete = (result, cacheable = false) => {
+    if (id === void 0) return null;
+    const meta2 = result._meta && typeof result._meta === "object" ? result._meta : {};
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        ...result,
+        resultType: "complete",
+        ...cacheable ? { ttlMs: 0, cacheScope: "private" } : {},
+        _meta: { ...meta2, [MCP_META.serverInfo]: { name: "open-artifacts", version: endpoint.version } }
+      }
+    };
+  };
+  const capabilities = clientCapabilitiesOf(message);
+  const apps = () => endpoint.apps(method ?? "", capabilities);
+  const meta = params?._meta ?? {};
+  switch (method) {
+    case "server/discover": {
+      const shows = apps();
+      return complete(
+        {
+          supportedVersions: [...MCP_MODERN_VERSIONS],
+          capabilities: {
+            tools: {},
+            ...shows && endpoint.resources ? { resources: {} } : {},
+            ...endpoint.events ? { extensions: { [MCP_EVENTS_EXTENSION]: {} } } : {}
+          },
+          instructions: endpoint.instructions(shows)
+        },
+        true
+      );
+    }
+    case "ping":
+      return complete({});
+    case "tools/list":
+      return complete({ tools: endpoint.tools(apps()).map(mcpTool) }, true);
+    case "resources/list":
+      return complete({ resources: endpoint.resources?.list() ?? [] }, true);
+    case "resources/templates/list":
+      return complete({ resourceTemplates: [] }, true);
+    case "resources/read": {
+      const contents = typeof params?.uri === "string" ? endpoint.resources?.read(currentMcpUiUri(params.uri)) ?? null : null;
+      if (!contents) return fail(RPC_ERRORS.invalidParams, `No resource ${String(params?.uri)}.`);
+      return complete({ contents: [{ ...contents, uri: params.uri }] }, true);
+    }
+    case "tools/call": {
+      const name = String(params?.name ?? "");
+      const result = await endpoint.call(name, params?.arguments ?? {}, meta);
+      return complete(toolCallContent(result, endpoint.structured?.(name)));
+    }
+    case "events/list":
+      if (!endpoint.events) break;
+      return complete({ events: endpoint.events.list() });
+    case "events/poll": {
+      if (!endpoint.events) break;
+      try {
+        const request = eventsRequest(params, endpoint.events.list(), "poll");
+        return complete({ ...await endpoint.events.poll(request, meta) });
+      } catch (error) {
+        if (error instanceof McpEventsError) return fail(error.code, error.message, error.data);
+        throw error;
+      }
+    }
+    case "events/stream":
+      if (!endpoint.events) break;
+      return fail(MCP_EVENTS_ERRORS.unsupported, "events/stream needs a request of its own.", { feature: "deliveryMode", value: "push" });
+    case "events/subscribe":
+    case "events/unsubscribe": {
+      const events = endpoint.events;
+      if (!events) break;
+      if (!events.subscribe || !events.unsubscribe) return fail(MCP_EVENTS_ERRORS.unsupported, "Webhook delivery is not offered.", { feature: "deliveryMode", value: "webhook" });
+      try {
+        if (method === "events/subscribe") return complete({ ...await events.subscribe(webhookSubscribeRequest(params, events.list()), meta) });
+        await events.unsubscribe(webhookUnsubscribeRequest(params, events.list()), meta);
+        return complete({});
+      } catch (error) {
+        if (error instanceof McpEventsError) return fail(error.code, error.message, error.data);
+        throw error;
+      }
+    }
+    default:
+      if (method?.startsWith("notifications/") || id === void 0) return null;
+  }
+  return fail(RPC_ERRORS.methodNotFound, `Method not found: ${method}`);
+}
 
 // packages/protocol/src/media-measure.ts
 var hundredths = (seconds) => Math.ceil(seconds * 100 - 1e-9) / 100;
@@ -1592,15 +1929,15 @@ function mp3Seconds(bytes) {
     if (frames > 0) return hundredths(frames * first.samples / first.rate);
   }
   let seconds = 0;
-  let count = 0;
+  let count2 = 0;
   while (at + 4 <= bytes.length) {
     const frame = mp3Frame(bytes, at);
     if (!frame) break;
     seconds += frame.samples / frame.rate;
-    count++;
+    count2++;
     at += frame.length;
   }
-  return count ? hundredths(seconds) : null;
+  return count2 ? hundredths(seconds) : null;
 }
 function audioSeconds(bytes, mime) {
   const type = (mime ?? "").split(";")[0].trim().toLowerCase();
@@ -1729,9 +2066,9 @@ var SiteMediaFailure = class extends Error {
     this.code = code;
   }
 };
-var isRecord = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+var isRecord2 = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 function measured(file, want, label) {
-  if (!isRecord(file) || !(file.bytes instanceof Uint8Array) || !file.bytes.length) throw new SiteMediaFailure("upstream_error", `${label} answered an empty file.`);
+  if (!isRecord2(file) || !(file.bytes instanceof Uint8Array) || !file.bytes.length) throw new SiteMediaFailure("upstream_error", `${label} answered an empty file.`);
   const mime = mediaContentType(file.bytes, typeof file.mime === "string" ? file.mime : "");
   if (!mime.startsWith(`${want}/`)) throw new SiteMediaFailure("upstream_error", `${label} made ${mime || "a file of no type"} where ${want === "audio" ? "audio" : "a picture"} was asked for.`);
   const size = mediaMetadata(file.bytes, mime);
@@ -1750,12 +2087,12 @@ async function speech({ request, made, by, store }, model, keep) {
     const out2 = measured(file, "audio", by.label);
     const n = typeof file.n === "number" && Number.isInteger(file.n) && file.n >= 1 && file.n <= asked.lines.length ? file.n : clips2.length + 1;
     const ref = await store({ bytes: out2.bytes, mime: out2.mime, name: `line-${String(n).padStart(3, "0")}.${mediaExtension(out2.mime)}` });
-    const words = Array.isArray(file.words) && asked.timestamps !== "none" ? file.words.filter((w) => isRecord(w) && typeof w.text === "string" && typeof w.start === "number" && typeof w.end === "number") : void 0;
+    const words = Array.isArray(file.words) && asked.timestamps !== "none" ? file.words.filter((w) => isRecord2(w) && typeof w.text === "string" && typeof w.start === "number" && typeof w.end === "number") : void 0;
     clips2.push({ n, ref, mime: out2.mime, dur: out2.dur ?? 0, bytes: out2.bytes.length, ...words?.length ? { words } : {} });
     keep(ref, { line: n, ...typeof made.voice === "string" && made.voice ? { voice: made.voice } : {} });
   }
   clips2.sort((a, b) => a.n - b.n);
-  const failed = Array.isArray(made.failed) ? made.failed.filter((f) => isRecord(f) && typeof f.n === "number").map((f) => ({ n: f.n, code: String(f.code ?? "upstream_error").slice(0, 40), message: String(f.message ?? "").slice(0, 500) })) : [];
+  const failed = Array.isArray(made.failed) ? made.failed.filter((f) => isRecord2(f) && typeof f.n === "number").map((f) => ({ n: f.n, code: String(f.code ?? "upstream_error").slice(0, 40), message: String(f.message ?? "").slice(0, 500) })) : [];
   if (!clips2.length) throw new SiteMediaFailure("upstream_error", failed[0]?.message ? `${by.label}: ${failed[0].message}` : `${by.label} made no audio.`);
   const out = { clips: clips2, model, voice: typeof made.voice === "string" ? made.voice : asked.voice ?? "" };
   if (failed.length) out.failed = failed;
@@ -1765,7 +2102,7 @@ async function transcript({ request, made, audio }, model) {
   const asked = request;
   const text2 = typeof made.text === "string" ? made.text : "";
   const dur = audio ? audioSeconds(audio.bytes, audio.mime) ?? void 0 : void 0;
-  let segments = Array.isArray(made.segments) ? made.segments.filter((s) => isRecord(s) && typeof s.text === "string" && typeof s.start === "number" && typeof s.end === "number") : [];
+  let segments = Array.isArray(made.segments) ? made.segments.filter((s) => isRecord2(s) && typeof s.text === "string" && typeof s.start === "number" && typeof s.end === "number") : [];
   if (!segments.length && text2.trim()) segments = [{ start: 0, end: dur ?? 0, text: text2.trim() }];
   if (asked.granularity !== "word") segments = segments.map(({ words: _words, ...rest }) => rest);
   return { text: text2, segments, model, ...typeof made.language === "string" ? { language: made.language } : {}, ...dur !== void 0 ? { dur } : {} };
@@ -1783,7 +2120,7 @@ async function image({ made, by, store }, model, keep) {
 }
 async function clips({ request, made, by, store }, model, keep) {
   const asked = request;
-  const count = asked.count ?? 1;
+  const count2 = asked.count ?? 1;
   const stem = asked.kind === "music" ? "music" : "sound";
   const out = [];
   const taken = (n) => out.some((c) => c.n === n);
@@ -1794,13 +2131,13 @@ async function clips({ request, made, by, store }, model, keep) {
   };
   for (const file of made.files) {
     const measuredFile = measured(file, "audio", by.label);
-    const n = typeof file.n === "number" && Number.isInteger(file.n) && file.n >= 1 && file.n <= count && !taken(file.n) ? file.n : free();
+    const n = typeof file.n === "number" && Number.isInteger(file.n) && file.n >= 1 && file.n <= count2 && !taken(file.n) ? file.n : free();
     const ref = await store({ bytes: measuredFile.bytes, mime: measuredFile.mime, name: `${stem}-${n}.${mediaExtension(measuredFile.mime)}` });
     out.push({ n, ref, mime: measuredFile.mime, dur: measuredFile.dur ?? 0, bytes: measuredFile.bytes.length });
     keep(ref, {});
   }
   out.sort((a, b) => a.n - b.n);
-  const failed = Array.isArray(made.failed) ? made.failed.filter((f) => isRecord(f) && typeof f.n === "number").map((f) => ({ n: f.n, code: String(f.code ?? "upstream_error").slice(0, 40), message: String(f.message ?? "").slice(0, 500) })) : [];
+  const failed = Array.isArray(made.failed) ? made.failed.filter((f) => isRecord2(f) && typeof f.n === "number").map((f) => ({ n: f.n, code: String(f.code ?? "upstream_error").slice(0, 40), message: String(f.message ?? "").slice(0, 500) })) : [];
   if (!out.length) throw new SiteMediaFailure("upstream_error", failed[0]?.message ? `${by.label}: ${failed[0].message}` : `${by.label} made no ${stem}.`);
   return { clips: out, model, ...failed.length ? { failed } : {} };
 }
@@ -2439,10 +2776,16 @@ function sharedCopyOf(home, version, types) {
   return info && (!info.version || info.version === version) && coversTypes(info.types, types) && coversTypes(types, info.types) ? dir : null;
 }
 
+// packages/harness-kit/src/plugin-switch.ts
+var PLUGIN_SWITCH = "OPEN_ARTIFACTS_PLUGIN";
+function pluginOff(env = process.env) {
+  return /^(none|off|0|false)$/i.test((env[PLUGIN_SWITCH] ?? "").trim());
+}
+
 // packages/daemon/package.json
 var package_default = {
   name: "@openartifactsai/daemon",
-  version: "0.40.300",
+  version: "0.40.400",
   private: true,
   type: "module",
   description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -2456,17 +2799,60 @@ var package_default = {
     "./light-launcher": "./src/light-launcher.ts"
   },
   dependencies: {
-    "@openartifactsai/design-system-core": "0.40.300",
-    "@openartifactsai/harness-kit": "0.40.300",
-    "@openartifactsai/library-page": "0.40.300",
-    "@openartifactsai/model-gateway": "0.40.300",
-    "@openartifactsai/motion-core": "0.40.300",
-    "@openartifactsai/protocol": "0.40.300",
-    "@openartifactsai/server-sdk": "0.40.300",
-    "@openartifactsai/whiteboard-core": "0.40.300"
+    "@openartifactsai/design-system-core": "0.40.400",
+    "@openartifactsai/harness-kit": "0.40.400",
+    "@openartifactsai/library-page": "0.40.400",
+    "@openartifactsai/model-gateway": "0.40.400",
+    "@openartifactsai/motion-core": "0.40.400",
+    "@openartifactsai/protocol": "0.40.400",
+    "@openartifactsai/server-sdk": "0.40.400",
+    "@openartifactsai/whiteboard-core": "0.40.400"
   },
   license: "Apache-2.0"
 };
+
+// packages/daemon/src/plugin-off.ts
+import { createInterface } from "node:readline";
+var SKILL_COMMANDS = /* @__PURE__ */ new Set(["artifact", "data", "comments", "open", "wait"]);
+function pluginOffRefusal(command, env) {
+  if (!command || !SKILL_COMMANDS.has(command) || !env.OPEN_ARTIFACTS_PLUGIN_DIR) return null;
+  return {
+    error: {
+      code: "plugin_off",
+      message: `The Open Artifacts plugin is off in this session (${PLUGIN_SWITCH}=${env[PLUGIN_SWITCH]}): the app that runs it brings its own way to make artifacts. Use the tools that app gave you, not this command line or this skill.`
+    }
+  };
+}
+function pluginOffReply(message, version) {
+  return serveMcp(message, {
+    version,
+    apps: () => false,
+    instructions: () => "",
+    tools: () => [],
+    call: async () => ({ error: { code: "plugin_off", message: `The Open Artifacts plugin is off in this session (${PLUGIN_SWITCH}).` } })
+  });
+}
+function servePluginOff(options) {
+  const write = options.write ?? ((line) => void process.stdout.write(`${line}
+`));
+  return new Promise((done) => {
+    let answered = Promise.resolve();
+    const lines = createInterface({ input: options.input ?? process.stdin });
+    lines.on("line", (line) => {
+      let message;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        return;
+      }
+      answered = answered.then(async () => {
+        const reply = await pluginOffReply(message, options.version);
+        if (reply) write(JSON.stringify(reply));
+      });
+    });
+    lines.on("close", () => void answered.finally(done));
+  });
+}
 
 // packages/daemon/src/runtime-download.ts
 import { createHash as createHash2 } from "node:crypto";
@@ -2965,6 +3351,16 @@ async function launch(plugin, args, options) {
     out(`${JSON.stringify(answer, null, 2)}
 `);
     return 0;
+  }
+  if (pluginOff(env)) {
+    if (args[0] === HOOK_COMMAND || args[0] === "watch") return 0;
+    if (args[0] === "mcp") return servePluginOff({ version: RUNTIME_VERSION }).then(() => 0);
+    const refused = pluginOffRefusal(args[0], { ...env, OPEN_ARTIFACTS_PLUGIN_DIR: plugin.pluginDir(options.skillDir) });
+    if (refused) {
+      out(`${JSON.stringify(refused, null, 2)}
+`);
+      return 1;
+    }
   }
   if (!found.chosen && args[0] === HOOK_COMMAND) return 0;
   const picked = await runtimeToRun(found, home, env, plugin.words, say);

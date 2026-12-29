@@ -1951,8 +1951,14 @@
     const RESERVED_FRAGMENT = /^(sidebar|settings|customize|upgrade|downloads)$/;
     const validFragment = (f) => typeof f === "string" && /^[A-Za-z0-9._~-]{1,128}$/.test(f) && !f.startsWith("comment-") && !RESERVED_FRAGMENT.test(f) ? f : "";
     let anchorTimer = null;
+    let anchored = false;
+    let earlyAnchor = "";
     function onAnchor(fragment) {
       const frag = validFragment(fragment);
+      anchored = true;
+      const early = earlyAnchor;
+      earlyAnchor = "";
+      if (early && early !== frag) return toPage({ __frame_anchor_goto: { fragment: early } });
       if (anchorTimer) clearTimeout(anchorTimer);
       anchorTimer = setTimeout(() => {
         const current = location.hash.slice(1);
@@ -1965,6 +1971,7 @@
       const frag = validFragment(hash.slice(1));
       if (!frag || frag === location.hash.slice(1)) return;
       history.replaceState(history.state, "", `${location.pathname}${location.search}#${frag}`);
+      if (!anchored) earlyAnchor = frag;
       toPage({ __frame_anchor_goto: { fragment: frag } });
     }
     function onEscape() {
@@ -1992,7 +1999,9 @@
       movable: false,
       /** The page draws its own comments button (`__frame_comments_request {drawn}`). */
       pageButton: false,
-      placed: {}
+      placed: {},
+      /** …as the page said, not cleared here while it has not answered yet. */
+      answered: false
     };
     const sendTickets = /* @__PURE__ */ new Map();
     let views;
@@ -2028,7 +2037,7 @@
         { launcher: !outer }
       );
       views.setThreads(comments.threads);
-      views.setPlaced(comments.placed);
+      views.setPlaced(comments.placed, comments.answered);
       views.setMode(comments.on);
       views.setPageButton(comments.pageButton);
       views.setMovable(comments.movable);
@@ -2087,9 +2096,10 @@
       }
       if (typeof m.show === "boolean") setList(m.show);
     }
-    function setPlaced(map) {
+    function setPlaced(map, answered = false) {
       comments.placed = map;
-      views?.setPlaced(map);
+      comments.answered = answered;
+      views?.setPlaced(map, answered);
     }
     function onPlaced(raw) {
       if (!comments.on && !comments.customPins) return;
@@ -2101,7 +2111,7 @@
           out[k] = v && typeof v === "object" && Number.isFinite(v.x) && Number.isFinite(v.y) ? { x: v.x, y: v.y } : null;
         }
       }
-      setPlaced(out);
+      setPlaced(out, true);
       if (Object.keys(out).length) ui();
     }
     let threadRead = 0;
@@ -2317,8 +2327,12 @@
         }
         const t = comments.threads.find((x) => x.id === id || x.id.startsWith(id));
         if (!t) return;
+        let shown = false;
         const attempt = (n) => {
-          needUi()?.show(t.id);
+          const cards = needUi();
+          if (shown && comments.answered && cards?.active() !== t.id) return;
+          cards?.show(t.id);
+          shown ||= cards?.active() === t.id;
           if (comments.placed[t.id] || n <= 1) return;
           setTimeout(() => attempt(n - 1), LINK_RETRY_MS);
         };

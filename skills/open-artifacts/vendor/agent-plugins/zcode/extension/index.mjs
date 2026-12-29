@@ -1,6 +1,6 @@
 // packages/harness-kit/src/daemon.ts
 import { spawn } from "node:child_process";
-import { appendFileSync, closeSync, mkdirSync as mkdirSync3, openSync, readFileSync as readFileSync3 } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync as mkdirSync3, openSync, readFileSync as readFileSync3, statSync as statSync3 } from "node:fs";
 import { createServer } from "node:net";
 import { join as join5 } from "node:path";
 
@@ -857,7 +857,7 @@ var HARNESS_PATH = "/__harness";
 var HARNESS_SUBPROTOCOL = "open-artifacts-harness";
 var PROTOCOL_MIN = 1;
 var PROTOCOL_MAX = 1;
-var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.orca", "session.start", "session.models", "wake.comment.marks", "wake.request.attachments", "media.create", "install.request", "embed.language"]);
+var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.orca", "session.start", "session.models", "wake.comment.marks", "wake.request.attachments", "media.create", "install.request", "embed.language", "view.resume"]);
 var RPC_ERRORS = {
   parse: -32700,
   methodNotFound: -32601,
@@ -4036,7 +4036,7 @@ async function ensureDaemon(options = {}) {
         exited = true;
         break;
       }
-      if (exited) break;
+      if (exited && !othersStart(home)) break;
     }
     if (!exited) break;
   }
@@ -4051,6 +4051,15 @@ async function ensureDaemon(options = {}) {
   if (problem) throw new OpenArtifactsError("invalid_host", `The open-artifacts daemon did not start: ${problem}`);
   const why = thrown.length ? ` The host's start failed: ${thrown.join("; ")}.` : "";
   throw new OpenArtifactsError("daemon_failed", `The open-artifacts daemon did not start; see ${logFile}.${why}`);
+}
+function othersStart(home) {
+  const lock = join5(openArtifactsHome(home), "daemon.lock");
+  try {
+    const pid = Number(readFileSync3(lock, "utf8"));
+    return Number.isInteger(pid) && pid > 0 && Date.now() - statSync3(lock).mtimeMs < 6e4 && alive(pid);
+  } catch {
+    return false;
+  }
 }
 function startLog(home, line) {
   try {
@@ -4087,6 +4096,12 @@ async function api(state, name, body, options = {}) {
     ...options.signal ? { signal: options.signal } : {}
   });
   return await response.json();
+}
+
+// packages/harness-kit/src/plugin-switch.ts
+var PLUGIN_SWITCH = "OPEN_ARTIFACTS_PLUGIN";
+function pluginOff(env = process.env) {
+  return /^(none|off|0|false)$/i.test((env[PLUGIN_SWITCH] ?? "").trim());
 }
 
 // packages/harness-kit/src/client.ts
@@ -4578,7 +4593,7 @@ import { join as join6, resolve as resolve3 } from "node:path";
 // packages/harness-kit/package.json
 var package_default = {
   name: "@openartifactsai/harness-kit",
-  version: "0.40.300",
+  version: "0.40.400",
   private: true,
   type: "module",
   description: "The SDK an agent app uses to integrate Open Artifacts: find or start the local daemon, hold a Harness API connection that reconnects, register the tools, take comment wakes and page opens, and follow the artifacts its sessions make.",
@@ -4589,7 +4604,7 @@ var package_default = {
     "./legacy": "./src/legacy.ts"
   },
   dependencies: {
-    "@openartifactsai/protocol": "0.40.300"
+    "@openartifactsai/protocol": "0.40.400"
   },
   sideEffects: false,
   engines: {
@@ -4797,7 +4812,7 @@ function mcpLender(options, log) {
 }
 
 // packages/harness-kit/src/media.ts
-import { accessSync, constants, copyFileSync, createWriteStream, existsSync as existsSync4, mkdtempSync as mkdtempSync2, readFileSync as readFileSync5, realpathSync as realpathSync3, rmSync as rmSync4, statSync as statSync3 } from "node:fs";
+import { accessSync, constants, copyFileSync, createWriteStream, existsSync as existsSync4, mkdtempSync as mkdtempSync2, readFileSync as readFileSync5, realpathSync as realpathSync3, rmSync as rmSync4, statSync as statSync4 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, isAbsolute as isAbsolute2, join as join7, relative as relative3, resolve as resolve4 } from "node:path";
 import { Readable } from "node:stream";
@@ -4816,7 +4831,7 @@ function mediaCapsOf(options) {
 function writable(dir) {
   if (!dir || !isAbsolute2(dir)) return false;
   try {
-    if (!statSync3(dir).isDirectory()) return false;
+    if (!statSync4(dir).isDirectory()) return false;
     accessSync(dir, constants.W_OK);
     return true;
   } catch {
@@ -4827,7 +4842,7 @@ function readable(path) {
   if (!path || !isAbsolute2(path)) return false;
   try {
     accessSync(path, constants.R_OK);
-    return statSync3(path).isFile();
+    return statSync4(path).isFile();
   } catch {
     return false;
   }
@@ -5261,13 +5276,36 @@ async function createHarness(options) {
     });
   };
   const openViews = /* @__PURE__ */ new Map();
-  const endedViews = [];
+  const lostViews = /* @__PURE__ */ new Map();
   const viewOpened = (request) => {
     if (request.view) {
-      openViews.set(request.view, request.session);
+      openViews.set(request.view, { session: request.session, url: request.embedUrl, heard: false });
       if (openViews.size > MAX_OPEN_VIEWS) openViews.delete(openViews.keys().next().value);
     }
     return request;
+  };
+  const viewEnded = (view2, session) => emit("shell", { view: view2, session, event: { openArtifacts: "view_ended" } });
+  const viewsBack = () => {
+    const resumes = client.features.includes("view.resume");
+    const lost = [...lostViews];
+    lostViews.clear();
+    for (const [view2, was] of lost) {
+      if (!resumes || !was.heard) {
+        viewEnded(view2, was.session);
+        continue;
+      }
+      const now = { session: was.session, url: was.url, heard: true };
+      openViews.set(view2, now);
+      now.back = client.request("view.resume", { view: view2, url: was.url, session: was.session }).then(
+        () => void 0,
+        (error) => {
+          if (openViews.get(view2) !== now) return;
+          openViews.delete(view2);
+          log(`open-artifacts view.resume: ${error.message}`);
+          viewEnded(view2, was.session);
+        }
+      ).finally(() => delete now.back);
+    }
   };
   const client = new HarnessClient({
     harness: options.harness,
@@ -5284,11 +5322,11 @@ async function createHarness(options) {
       if (state !== "connected") maker?.cancelAll("The connection to the daemon dropped.");
       if (state !== "connected") asked.clear();
       if (state !== "connected") {
-        for (const view2 of openViews) endedViews.push(view2);
+        for (const [view2, open] of openViews) lostViews.set(view2, open);
         openViews.clear();
       }
       emit("state", state);
-      if (state === "connected") for (const [view2, session] of endedViews.splice(0)) emit("shell", { view: view2, session, event: { openArtifacts: "view_ended" } });
+      if (state === "connected") viewsBack();
     },
     onNotification: (method, params) => {
       if (method === "sample.cancel" && params && typeof params.id === "string") cancelRound(params.id, "The daemon cancelled the round.");
@@ -5327,6 +5365,9 @@ async function createHarness(options) {
         }
       } : {},
       "shell.event": (params) => {
+        const view2 = openViews.get(params.view);
+        if (params.event.openArtifacts === "view_ended") openViews.delete(params.view);
+        else if (view2) view2.heard = true;
         emit("shell", params);
         return { ok: true };
       },
@@ -5468,6 +5509,7 @@ async function createHarness(options) {
       return viewOpened(openRequestOf(params, remote));
     },
     async shellCommand(view2, command) {
+      await openViews.get(view2)?.back;
       await client.request("shell.command", { view: view2, command });
     },
     context: (url, opts) => readContext(client, url, opts),
@@ -5731,6 +5773,7 @@ function createExtension(options = {}) {
 var extension = createExtension();
 function activate(ctx) {
   adoptLegacyEnv();
+  if (pluginOff()) return;
   extension.activate(ctx);
 }
 function deactivate() {
