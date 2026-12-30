@@ -27,6 +27,7 @@
     const embedAsked = params.get("open_artifacts_embed") === "1";
     let embedded = embedAsked && loopbackOuter();
     const cardRead = params.get("open_artifacts_card") === "read";
+    const cardHeight = () => !cardRead && !embedAsked && !session?.snapshot && loopbackOuter() && params.get("open_artifacts_card_fit") === "1";
     const client = randomId(16);
     const api = (name) => {
       const url = new URL(`api/frame/${name}`, location.href);
@@ -560,7 +561,8 @@
           brokerGen: gen,
           client,
           // Shown inside another page artifact: the input it gave so far (changes follow as `__frame_embed_input`).
-          ...embedded ? { embed: { embedded: true, input: embedInput.value } } : {}
+          ...embedded ? { embed: { embedded: true, input: embedInput.value } } : {},
+          ...cardHeight() ? { measureCard: true } : {}
         }
       };
     }
@@ -738,7 +740,7 @@
       toPage({ __frame_embed_input: true, input: next.value });
     }
     function embedSize(height) {
-      if (!embedded) return;
+      if (!embedded && !cardHeight()) return;
       if (height !== null && (typeof height !== "number" || !Number.isFinite(height) || height < 0 || height > MAX_EMBED_HEIGHT)) return;
       toOuter({ openArtifacts: "embed_size", height });
     }

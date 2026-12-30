@@ -4599,7 +4599,13 @@ function pageEmbedOf(received) {
   if (!isRecord7(value)) return null;
   if (value.openArtifacts === "embed_size") {
     const height = embedHeightOf(value.height);
-    return height === void 0 ? null : { openArtifacts: "embed_size", height };
+    if (height === void 0) return null;
+    const size2 = { openArtifacts: "embed_size", height };
+    if (height !== null && isRecord7(value.tall)) {
+      const { shape, across, room } = value.tall;
+      if (typeof shape === "number" && shape > 0 && Number.isFinite(shape) && typeof across === "number" && Number.isFinite(across) && typeof room === "number" && Number.isFinite(room)) size2.tall = { shape, across, room };
+    }
+    return size2;
   }
   if (value.openArtifacts === "embed_emit") {
     const data = embedJsonOf(value.data, MAX_EMBED_EMIT_BYTES);
@@ -11294,7 +11300,7 @@ var init_package = __esm({
   "packages/daemon/package.json"() {
     package_default = {
       name: "@openartifactsai/daemon",
-      version: "0.40.500",
+      version: "0.41.0",
       private: true,
       type: "module",
       description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -11308,14 +11314,14 @@ var init_package = __esm({
         "./light-launcher": "./src/light-launcher.ts"
       },
       dependencies: {
-        "@openartifactsai/design-system-core": "0.40.500",
-        "@openartifactsai/harness-kit": "0.40.500",
-        "@openartifactsai/library-page": "0.40.500",
-        "@openartifactsai/model-gateway": "0.40.500",
-        "@openartifactsai/motion-core": "0.40.500",
-        "@openartifactsai/protocol": "0.40.500",
-        "@openartifactsai/server-sdk": "0.40.500",
-        "@openartifactsai/whiteboard-core": "0.40.500"
+        "@openartifactsai/design-system-core": "0.41.0",
+        "@openartifactsai/harness-kit": "0.41.0",
+        "@openartifactsai/library-page": "0.41.0",
+        "@openartifactsai/model-gateway": "0.41.0",
+        "@openartifactsai/motion-core": "0.41.0",
+        "@openartifactsai/protocol": "0.41.0",
+        "@openartifactsai/server-sdk": "0.41.0",
+        "@openartifactsai/whiteboard-core": "0.41.0"
       },
       license: "Apache-2.0"
     };
@@ -53021,6 +53027,7 @@ var init_harness_embed = __esm({
 });
 
 // packages/server-sdk/src/zip.ts
+import { constants as bufferConstants } from "node:buffer";
 import { randomBytes as randomBytes8 } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir as mkdir2, open, readdir as readdir2, readFile as readFile2, rename, rm as rm2, stat as stat2 } from "node:fs/promises";
@@ -53088,7 +53095,7 @@ async function unpackEntry(bytes, entry2, maxBytes) {
     if (data.length > maxBytes) throw new RangeError(`Stored entry ${entry2.name} is ${data.length} bytes, more than ${maxBytes}.`);
     return Buffer.from(data);
   }
-  return inflateRaw(data, { maxOutputLength: Math.max(1, maxBytes) });
+  return inflateRaw(data, { maxOutputLength: inflateLimit(maxBytes) });
 }
 function unpackEntrySync(bytes, entry2, maxBytes) {
   const { data } = entryBytes(bytes, entry2);
@@ -53096,7 +53103,7 @@ function unpackEntrySync(bytes, entry2, maxBytes) {
     if (data.length > maxBytes) throw new RangeError(`Stored entry ${entry2.name} is ${data.length} bytes, more than ${maxBytes}.`);
     return Buffer.from(data);
   }
-  return inflateRawSync(data, { maxOutputLength: Math.max(1, maxBytes) });
+  return inflateRawSync(data, { maxOutputLength: inflateLimit(maxBytes) });
 }
 function readZip(bytes, maxEntryBytes) {
   const entries = /* @__PURE__ */ new Map();
@@ -53443,7 +53450,7 @@ async function zipBytes(entries) {
   });
   return Buffer.concat(chunks);
 }
-var ZipError, END_SIGNATURE, CENTRAL_SIGNATURE, LOCAL_SIGNATURE, inflateRaw, KEPT_DOT_FILES2, JUNK2, LOCAL_DIRS2, isTemp2, STORED, MAX_ENTRIES, MAX_BYTES, ArchiveTooLarge, CRC_TABLE, deflateRaw, UTF8, ZipRefusal, UNIX_HOST, S_IFMT, S_IFREG, S_IFDIR, DOS_DIRECTORY, ENCRYPTED, WRITE_NEW, foldedName;
+var ZipError, END_SIGNATURE, CENTRAL_SIGNATURE, LOCAL_SIGNATURE, inflateRaw, inflateLimit, KEPT_DOT_FILES2, JUNK2, LOCAL_DIRS2, isTemp2, STORED, MAX_ENTRIES, MAX_BYTES, ArchiveTooLarge, CRC_TABLE, deflateRaw, UTF8, ZipRefusal, UNIX_HOST, S_IFMT, S_IFREG, S_IFDIR, DOS_DIRECTORY, ENCRYPTED, WRITE_NEW, foldedName;
 var init_zip = __esm({
   "packages/server-sdk/src/zip.ts"() {
     "use strict";
@@ -53458,6 +53465,7 @@ var init_zip = __esm({
     CENTRAL_SIGNATURE = 33639248;
     LOCAL_SIGNATURE = 67324752;
     inflateRaw = promisify(inflateRawCallback);
+    inflateLimit = (maxBytes) => Math.max(1, Math.min(maxBytes, bufferConstants.MAX_LENGTH));
     KEPT_DOT_FILES2 = /* @__PURE__ */ new Set([".artifact.json", ".gitignore", "doc/.sessions.json", "doc/.people.json", "doc/tabs/.deleted"]);
     JUNK2 = /* @__PURE__ */ new Set([".DS_Store", "Thumbs.db", "desktop.ini", ".git", "node_modules"]);
     LOCAL_DIRS2 = /* @__PURE__ */ new Set(["_agent"]);

@@ -2786,7 +2786,7 @@ function pluginOff(env = process.env) {
 // packages/daemon/package.json
 var package_default = {
   name: "@openartifactsai/daemon",
-  version: "0.40.500",
+  version: "0.41.0",
   private: true,
   type: "module",
   description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -2800,14 +2800,14 @@ var package_default = {
     "./light-launcher": "./src/light-launcher.ts"
   },
   dependencies: {
-    "@openartifactsai/design-system-core": "0.40.500",
-    "@openartifactsai/harness-kit": "0.40.500",
-    "@openartifactsai/library-page": "0.40.500",
-    "@openartifactsai/model-gateway": "0.40.500",
-    "@openartifactsai/motion-core": "0.40.500",
-    "@openartifactsai/protocol": "0.40.500",
-    "@openartifactsai/server-sdk": "0.40.500",
-    "@openartifactsai/whiteboard-core": "0.40.500"
+    "@openartifactsai/design-system-core": "0.41.0",
+    "@openartifactsai/harness-kit": "0.41.0",
+    "@openartifactsai/library-page": "0.41.0",
+    "@openartifactsai/model-gateway": "0.41.0",
+    "@openartifactsai/motion-core": "0.41.0",
+    "@openartifactsai/protocol": "0.41.0",
+    "@openartifactsai/server-sdk": "0.41.0",
+    "@openartifactsai/whiteboard-core": "0.41.0"
   },
   license: "Apache-2.0"
 };

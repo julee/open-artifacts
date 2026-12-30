@@ -97,6 +97,10 @@
         };
         shimDevices();
         if (isRecord(packet.embed) && packet.embed.embedded === true) startEmbedded(packet.embed.input);
+        else if (packet.measureCard === true) {
+          measureCard = true;
+          followHeight();
+        }
       }
       const list = initWaiters;
       initWaiters = [];
@@ -1709,6 +1713,7 @@ iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; 
     const inputListeners = /* @__PURE__ */ new Set();
     let fitting = false;
     let sizing = false;
+    let measureCard = false;
     let sizeObserver = null;
     let sizeFrame = 0;
     let sizeOnLoad = false;
@@ -1731,7 +1736,7 @@ iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; 
       if (embedded) setInput(input);
     }
     function followHeight() {
-      const on = embedded && (embedInput === null || fitting);
+      const on = measureCard || embedded && (embedInput === null || fitting);
       if (on === sizing) return;
       sizing = on;
       if (on) {

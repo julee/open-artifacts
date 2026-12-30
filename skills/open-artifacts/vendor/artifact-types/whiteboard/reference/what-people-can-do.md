@@ -15,6 +15,16 @@ group (⌥⌘L), on the right-click menu, gives a link that opens the board on t
 Copying a single drawing also puts a PNG on the clipboard when the browser allows it. That image includes the
 visible brushwork, new colours and erasures. Pasting on the board keeps the drawing editable.
 
+**Moving content.** Select a destination and choose **Paste to replace** from its context menu, or use
+⇧⌘R (Ctrl+Shift+R on Windows) when the selection has no text alignment command. When pasting several files this way, the first one takes the selected spot.
+The others land on the canvas. An ordinary paste can put a picture in an empty placeholder. Pasting while
+typing inserts the copied words. A board object with no text goes onto the canvas instead.
+
+**Sizing.** Hold Option or Alt while dragging a crop handle to keep the centre fixed. Resize a table vertically to
+set a minimum height for its rows. On touch screens, use the row and column handles. A new,
+unlocked 560 × 360 live page preview can fit itself to the content during its first 30 seconds. You can undo
+that adjustment. Leave any `layout/` records in a meeting board to the editor.
+
 **Going back.** Undo (⌘Z) takes back only that person's own changes: never yours, never a colleague's. When they want
 something of yours gone, remove it yourself. Version history, in the title menu, shows the board as it was and puts back
 the whole board or the items they pick.
@@ -28,6 +38,10 @@ down on everyone's screen. To vote, people put Vote with your face, their own fa
 the thing they choose. Votes dropped on table cells travel with their row. A screen reader
 can announce how many votes a cell has without naming the voters. With an agent available, choose
 **Make your own sticker** in Stickers and describe one. Escape returns to the picker.
+Stickers with eyes look at the nearest cursor, unless the person's system asks for less motion: emoji (🙂, 👀, 🐱, 🤖 and
+others), icon stickers with a face or an eye (`icon-smile`, `icon-ghost`, `icon-bot`, `icon-cat`, `icon-eye` and others),
+and a drawn sticker whose eyes are two dark dots side by side. Icon stickers and drawn stickers also make a move of their
+own once when they are stuck on the board and when the shared timer ends. Nothing about either is saved on the board.
 
 **Adding things.** The toolbar has Text, Section, Note, Draw (crayon, markers, brush, eraser), Shapes (with Arrow and
 Table), Media, Stickers and Comment. Pictures and videos come in by Media or by Upload a picture under Stickers, or

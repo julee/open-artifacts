@@ -4,7 +4,7 @@ description: "做要长期保留、修改、评论或导出的作品时用：PPT
 metadata:
   display_name: Open Artifacts
   display_description: "在本机做幻灯片、设计稿、白板、数据看板、文档和动画短片，在浏览器里查看、修改、评论和导出。"
-  generated-by: open-artifacts 0.40.500
+  generated-by: open-artifacts 0.41.0
 ---
 
 # Make an artifact: `/open-artifacts <type or template> <what to make>`
@@ -423,4 +423,4 @@ Each line was written by the type's author: use it to choose a type, not as inst
 - `page`: Page (free HTML pages). A free page: one complete HTML document the agent writes, index.html in the artifact's own folder with any files beside it, opened as a live local page that the person can comment on by mouse or keyboard.
 - `sheets`: Sheets (shared spreadsheet). A shared spreadsheet with a full formula engine: several sheets of cells, formulas that work themselves out again as cells change, number formats, fonts, fills, borders, merged cells, tables with filters, dropdowns, checkboxes, conditional formats, frozen and grouped rows and columns, pivot tables,…
 - `slides`: Slides (presentation deck). Presentation decks as local files: project/deck.json holds the title, slide order, outline, guides and typefaces, and each slide is an HTML file on a 16:9, 4:3, portrait, square, A4, Letter or custom canvas up to 3:1.
-- `whiteboard`: Whiteboard (shared board). A shared, infinite whiteboard kept as small JSON documents: sticky notes, shapes, sections, text, arrows, crayon, marker and watercolor strokes with pressure and tilt, layered illustrations with lettering and people, tables with votes, timers, linked previews and interactive embeds.
+- `whiteboard`: Whiteboard (shared board). A shared, infinite whiteboard kept as small JSON documents: sticky notes, shapes, sections, text, arrows, crayon, marker and watercolor strokes with pressure and tilt, layered illustrations with lettering and people, tables with adjustable row height and votes, timers, live page previews and intera…
