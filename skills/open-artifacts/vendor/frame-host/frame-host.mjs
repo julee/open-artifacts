@@ -1637,6 +1637,12 @@ var DEFAULT_SHARE_ENDPOINT = "https://open-artifacts.ai";
 var WEB_SHARE_PREVIEW_MAX_BYTES = 1 << 20;
 var WEB_SHARE_ORIGIN_MAX_BYTES = 64 * 1024;
 
+// packages/protocol/src/share-expiry.ts
+var HOUR = 3600;
+var DAY = 24 * HOUR;
+var SHARE_EXPIRY_MAX = 3650 * DAY;
+var SHARE_EXPIRY_PRESETS = [HOUR, DAY, 7 * DAY, 30 * DAY];
+
 // packages/protocol/src/sites.ts
 var SITE_DISCOVERY_MAX_BYTES = 64 * 1024;
 

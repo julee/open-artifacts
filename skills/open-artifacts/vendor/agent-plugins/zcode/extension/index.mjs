@@ -1024,6 +1024,12 @@ var DEFAULT_SHARE_ENDPOINT = "https://open-artifacts.ai";
 var WEB_SHARE_PREVIEW_MAX_BYTES = 1 << 20;
 var WEB_SHARE_ORIGIN_MAX_BYTES = 64 * 1024;
 
+// packages/protocol/src/share-expiry.ts
+var HOUR = 3600;
+var DAY = 24 * HOUR;
+var SHARE_EXPIRY_MAX = 3650 * DAY;
+var SHARE_EXPIRY_PRESETS = [HOUR, DAY, 7 * DAY, 30 * DAY];
+
 // packages/protocol/src/sites.ts
 var SITE_DISCOVERY_MAX_BYTES = 64 * 1024;
 
@@ -4914,7 +4920,7 @@ import { join as join6, resolve as resolve3 } from "node:path";
 // packages/harness-kit/package.json
 var package_default = {
   name: "@openartifactsai/harness-kit",
-  version: "0.43.0",
+  version: "0.43.300",
   private: true,
   type: "module",
   description: "The SDK an agent app uses to integrate Open Artifacts: find or start the local daemon, hold a Harness API connection that reconnects, register the tools, take comment wakes and page opens, and follow the artifacts its sessions make.",
@@ -4925,7 +4931,7 @@ var package_default = {
     "./legacy": "./src/legacy.ts"
   },
   dependencies: {
-    "@openartifactsai/protocol": "0.43.0"
+    "@openartifactsai/protocol": "0.43.300"
   },
   sideEffects: false,
   engines: {

@@ -2133,6 +2133,18 @@ var init_share = __esm({
   }
 });
 
+// packages/protocol/src/share-expiry.ts
+var HOUR, DAY, SHARE_EXPIRY_MAX, SHARE_EXPIRY_PRESETS;
+var init_share_expiry = __esm({
+  "packages/protocol/src/share-expiry.ts"() {
+    "use strict";
+    HOUR = 3600;
+    DAY = 24 * HOUR;
+    SHARE_EXPIRY_MAX = 3650 * DAY;
+    SHARE_EXPIRY_PRESETS = [HOUR, DAY, 7 * DAY, 30 * DAY];
+  }
+});
+
 // packages/protocol/src/sites.ts
 var SITE_DISCOVERY_MAX_BYTES;
 var init_sites = __esm({
@@ -2141,6 +2153,7 @@ var init_sites = __esm({
     init_network();
     init_replica();
     init_share();
+    init_share_expiry();
     SITE_DISCOVERY_MAX_BYTES = 64 * 1024;
   }
 });
@@ -4128,6 +4141,7 @@ var init_src = __esm({
     init_store_sync();
     init_store_size();
     init_share();
+    init_share_expiry();
     init_sites();
     init_claude_link();
     init_media_types();
@@ -13097,7 +13111,7 @@ function scanSqlTokens(sql, quotes, withPlaceholders) {
       kind = "space";
       end = offset2 + space.length;
       while (end < length2 && SQL_WHITESPACE_PATTERN.test(sql[end])) end++;
-    } else if (char === "-" && sql[offset2 + 1] === "-" || char === "#" && quotes !== "spark") {
+    } else if (char === "-" && sql[offset2 + 1] === "-" || char === "#" && quotes === "backslash") {
       kind = "comment";
       end = findLineEnd(offset2);
     } else if (char === "/" && sql[offset2 + 1] === "*") {
@@ -18634,6 +18648,11 @@ var init_theme = __esm({
 });
 
 // packages/docs-core/src/model.ts
+function colorParts(value3) {
+  if (typeof value3 !== "string") return { name: "", hex: null };
+  const own = OWN_COLOR.exec(value3);
+  return own ? { name: own[1], hex: own[2] } : { name: value3, hex: null };
+}
 function footnoteKeyOf(value3) {
   let key2 = value3;
   if (typeof value3 === "string") {
@@ -19039,7 +19058,7 @@ function proposalTags(suggest) {
   if (suggest.op.startsWith("set:")) return [`<attr s='${s}' proposed='${escapeAttr(suggest.op.slice("set:".length))}'>`, "</attr>"];
   return [`<${suggest.op} s='${s}'>`, `</${suggest.op}>`];
 }
-var utf86, sha256Of, MARK_ORDER, TEXT_COLORS, HIGHLIGHT_COLORS, PAGE_ONLY_COLORS, highlightColorOf, textColorOf, SUGGEST_ID, sameProposal, FOOTNOTE_KEY_MAX, isAtom, TEXT_TYPES, CONTAINER_TYPES, isText4, isContainer, isFormulaMarks, BLOCKS, WORDS, wordsOf, follows, escapeAttr, escapeText, WRAPPER_ATTRS, WRAPPERS, withSuggestions, docToDisk, docFromDisk;
+var utf86, sha256Of, MARK_ORDER, TEXT_COLORS, HIGHLIGHT_COLORS, PAGE_ONLY_COLORS, OWN_COLOR, highlightColorOf, textColorOf, SUGGEST_ID, sameProposal, FOOTNOTE_KEY_MAX, isAtom, TEXT_TYPES, CONTAINER_TYPES, isText4, isContainer, isFormulaMarks, BLOCKS, WORDS, wordsOf, follows, escapeAttr, escapeText, WRAPPER_ATTRS, WRAPPERS, withSuggestions, docToDisk, docFromDisk;
 var init_model2 = __esm({
   "packages/docs-core/src/model.ts"() {
     "use strict";
@@ -19071,15 +19090,16 @@ var init_model2 = __esm({
       teal: "cff1e8"
     };
     PAGE_ONLY_COLORS = { textColor: ["grey", "orange", "pink", ...THEME_INKS], highlight: ["red", "orange", "teal", ...THEME_FILLS] };
+    OWN_COLOR = /^([a-z]*)(#[0-9a-f]{6})$/;
     highlightColorOf = (value3) => {
-      const name = value3 === void 0 || value3 === null ? "" : typeof value3 === "string" ? value3.trim().toLowerCase() : void 0;
-      if (name === void 0) return void 0;
-      if (name === "" || name === "yellow") return "";
-      return Object.hasOwn(HIGHLIGHT_COLORS, name) || THEME_FILLS.some((key2) => key2 === name) ? name : void 0;
+      const color3 = value3 === void 0 || value3 === null ? "" : typeof value3 === "string" ? value3.trim().toLowerCase() : void 0;
+      if (color3 === void 0) return void 0;
+      if (color3 === "" || color3 === "yellow") return "";
+      return Object.hasOwn(HIGHLIGHT_COLORS, colorParts(color3).name) || THEME_FILLS.some((key2) => key2 === color3) ? color3 : void 0;
     };
     textColorOf = (value3) => {
-      const name = typeof value3 === "string" ? value3.trim().toLowerCase() : "";
-      return Object.hasOwn(TEXT_COLORS, name) || THEME_INKS.some((key2) => key2 === name) ? name : void 0;
+      const color3 = typeof value3 === "string" ? value3.trim().toLowerCase() : "";
+      return Object.hasOwn(TEXT_COLORS, colorParts(color3).name) || THEME_INKS.some((key2) => key2 === color3) ? color3 : void 0;
     };
     SUGGEST_ID = /^[A-Za-z0-9_.~-]{1,64}$/;
     sameProposal = (a, b) => a?.id === b?.id && a?.op === b?.op;
@@ -20395,7 +20415,7 @@ function safeHref(href) {
 }
 function hexColor(value3) {
   if (typeof value3 === "string" && Object.hasOwn(HIGHLIGHT_COLORS, value3)) return HIGHLIGHT_COLORS[value3];
-  const match = typeof value3 === "string" ? /^#?([0-9a-f]{6})$/i.exec(value3.trim()) : null;
+  const match = typeof value3 === "string" ? /^#?([0-9a-f]{6})$/i.exec(colorParts(value3).hex ?? value3.trim()) : null;
   return match ? match[1].toLowerCase() : void 0;
 }
 function exportMarkColors(marks, linked, theme) {
@@ -20404,10 +20424,10 @@ function exportMarkColors(marks, linked, theme) {
   const themedInk = THEME_INKS.find((key2) => key2 === ink2);
   const themedFill = THEME_FILLS.find((key2) => key2 === fill2);
   const palette = themedInk || themedFill ? themeSwatches(resolveDocTheme(theme, false).colors) : void 0;
-  return {
-    color: themedInk ? palette[themedInk].slice(1) : ink2 ? TEXT_COLORS[ink2] : void 0,
-    highlight: themedFill ? palette[themedFill].slice(1) : fill2 === void 0 ? void 0 : hexColor(fill2) ?? DEFAULT_HIGHLIGHT
-  };
+  const highlight = themedFill ? palette[themedFill].slice(1) : fill2 === void 0 ? void 0 : hexColor(fill2) ?? DEFAULT_HIGHLIGHT;
+  const own = colorParts(ink2).hex?.slice(1);
+  const onDeep = !linked && colorParts(fill2).hex && lightTextOn(`#${highlight}`) ? "ffffff" : void 0;
+  return { color: themedInk ? palette[themedInk].slice(1) : ink2 ? own ?? TEXT_COLORS[ink2] : onDeep, highlight };
 }
 function languageOf(tabs) {
   let han = false;
@@ -20451,6 +20471,7 @@ var init_export_source = __esm({
     init_contents();
     init_live_link();
     init_model2();
+    init_styles();
     init_theme();
     ExportRefusal = class extends Error {
       code;
@@ -22016,7 +22037,7 @@ var init_markdown = __esm({
               index += u[0].length;
               continue;
             }
-            const span = /^<span\s+data-text-color=(["']?)([A-Za-z-]+)\1\s*>([\s\S]*?)<\/span>/.exec(rest);
+            const span = /^<span\s+data-text-color=(["']?)([A-Za-z-]+(?:#[0-9A-Fa-f]{6})?)\1\s*>([\s\S]*?)<\/span>/.exec(rest);
             const color3 = span && textColorOf(span[2]);
             if (span && color3) {
               flush();
@@ -22461,7 +22482,7 @@ function restyle(word3, marks) {
 function pageOnlyColor(spec, mark) {
   const asked = colorAskedOf(spec, mark);
   const name = asked === null ? void 0 : mark === "textColor" ? textColorOf(asked.color) : highlightColorOf(asked.color);
-  return name !== void 0 && PAGE_ONLY_COLORS[mark].includes(name) ? String(asked.color) : void 0;
+  return name !== void 0 && (colorParts(name).hex !== null || PAGE_ONLY_COLORS[mark].includes(name)) ? String(asked.color) : void 0;
 }
 function refusePageOnlyColors(blocks) {
   for (const { block } of walk(blocks))
@@ -32634,7 +32655,7 @@ function usFormulaText(formulaText2, locale, utility) {
   return answer.text;
 }
 function dateOfSerial(serial) {
-  const d = new Date(EPOCH + Math.floor(serial) * DAY);
+  const d = new Date(EPOCH + Math.floor(serial) * DAY2);
   return `${pad(d.getUTCFullYear(), 4)}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 function timeOfSerial(serial) {
@@ -32829,14 +32850,14 @@ function encodeCell(cell2, pattern, reading) {
       return encodeValue(input, pattern, shown, reading);
   }
 }
-var FORMULA_LOCALE, EPOCH, DAY, pad, MARK_ORDER2, OPEN, CLOSE, MAX_LIST_LEVEL, escapeMarkdown2, runOf, shownText;
+var FORMULA_LOCALE, EPOCH, DAY2, pad, MARK_ORDER2, OPEN, CLOSE, MAX_LIST_LEVEL, escapeMarkdown2, runOf, shownText;
 var init_cells = __esm({
   "packages/sheets-core/src/agent/cells.ts"() {
     "use strict";
     init_engine2();
     FORMULA_LOCALE = "en-US";
     EPOCH = Date.UTC(1899, 11, 30);
-    DAY = 864e5;
+    DAY2 = 864e5;
     pad = (n2, width2 = 2) => String(n2).padStart(width2, "0");
     MARK_ORDER2 = ["bold", "italic", "underline", "strikethrough"];
     OPEN = { bold: "**", italic: "*", underline: "<u>", strikethrough: "~~" };

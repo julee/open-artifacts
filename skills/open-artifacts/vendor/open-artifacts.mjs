@@ -4172,8 +4172,9 @@ var init_share = __esm({
       /** `GET ?id=` → {@link WebShareFacts}: what a first share would upload and leave out, and whether it can go. */
       facts: "webshare.facts",
       /**
-       * `POST { id, allow_copy?, title?, template? }` → {@link WebShareStatusView}: shares it (uploads, commits).
-       * `template: false`: the share does not name the template it was made with.
+       * `POST { id, allow_copy?, title?, template?, expires_in? }` → {@link WebShareStatusView}: shares it (uploads,
+       * commits). `template: false`: the share does not name the template it was made with. `expires_in`: seconds until it
+       * ends by itself (`null` or absent: it does not), refused with `unsupported` where the service does not do that.
        */
       start: "webshare.start",
       /** `POST { id }` → {@link WebShareStatusView}: a new revision now (only what changed is uploaded). */
@@ -4181,8 +4182,9 @@ var init_share = __esm({
       /** `POST { id }` → {@link WebShareStatusView}: stops sharing (the link answers 404 from then on). */
       stop: "webshare.stop",
       /**
-       * `POST { id, auto?, allow_copy?, title?, template? }` → {@link WebShareStatusView}: updates by itself, the copy
-       * button, the title, whether it names its template (from its next revision on: until then it is behind).
+       * `POST { id, auto?, allow_copy?, title?, template?, expires_in? }` → {@link WebShareStatusView}: updates by itself,
+       * the copy button, the title, whether it names its template (from its next revision on: until then it is behind), and
+       * when it ends by itself (`expires_in`: seconds from now, `null`: never).
        */
       settings: "webshare.settings",
       /** `POST { id }` → {@link WebShareStatusView}: reads the share from the service again (stopped elsewhere, removed…). */
@@ -4193,6 +4195,45 @@ var init_share = __esm({
     WEB_SHARE_DISABLED = "share_disabled";
     WEB_FOLDERS_PATH = "/folders";
     WEB_FOLDER_LIMITS = { folders: 50, items: 500, subfolders: 200, depth: 8 };
+  }
+});
+
+// packages/protocol/src/share-expiry.ts
+function shareExpirySeconds(amount, unit) {
+  if (!Number.isSafeInteger(amount) || amount < 1) return null;
+  const seconds2 = amount * (unit === "days" ? DAY : HOUR);
+  return Number.isSafeInteger(seconds2) ? seconds2 : null;
+}
+function shareExpiryAmount(seconds2) {
+  return seconds2 % DAY === 0 ? { amount: seconds2 / DAY, unit: "days" } : { amount: Math.ceil(seconds2 / HOUR), unit: "hours" };
+}
+function parseShareExpiry(text9) {
+  const value = text9.trim().toLowerCase();
+  if (value === "never") return null;
+  const match = /^(\d{1,9})\s*(h|d)$/.exec(value);
+  if (!match) return void 0;
+  return shareExpirySeconds(Number(match[1]), match[2] === "d" ? "days" : "hours") ?? void 0;
+}
+function shareExpiryFits(seconds2, max = SHARE_EXPIRY_MAX) {
+  return Number.isSafeInteger(seconds2) && seconds2 >= SHARE_EXPIRY_MIN && seconds2 <= max;
+}
+function shareExpiryWords(seconds2) {
+  const { amount, unit } = shareExpiryAmount(seconds2);
+  return `${amount} ${amount === 1 ? unit.slice(0, -1) : unit}`;
+}
+function shareLapsed(expiresAt, now3 = Date.now()) {
+  const at3 = expiresAt ? Date.parse(expiresAt) : Number.NaN;
+  return Number.isFinite(at3) && at3 <= now3;
+}
+var HOUR, DAY, SHARE_EXPIRY_MIN, SHARE_EXPIRY_MAX, SHARE_EXPIRY_PRESETS;
+var init_share_expiry = __esm({
+  "packages/protocol/src/share-expiry.ts"() {
+    "use strict";
+    HOUR = 3600;
+    DAY = 24 * HOUR;
+    SHARE_EXPIRY_MIN = HOUR;
+    SHARE_EXPIRY_MAX = 3650 * DAY;
+    SHARE_EXPIRY_PRESETS = [HOUR, DAY, 7 * DAY, 30 * DAY];
   }
 });
 
@@ -4235,6 +4276,13 @@ function readFolderCaps(value) {
     ...value.sign_in === true ? { sign_in: true } : {}
   };
 }
+function readExpiryCaps(value) {
+  if (value === true) return {};
+  if (!isRecord6(value)) return void 0;
+  const max = value.max;
+  if (max === void 0 || max === null) return {};
+  return typeof max === "number" && Number.isInteger(max) && max >= SHARE_EXPIRY_MIN ? { max: Math.min(max, SHARE_EXPIRY_MAX) } : void 0;
+}
 function readSyncCaps(value) {
   if (!isRecord6(value)) return null;
   const access = pick(value.access, GENERAL_ACCESSES);
@@ -4242,13 +4290,15 @@ function readSyncCaps(value) {
   if (!access.length || !roles.length) return null;
   const people = pick(value.people, PEOPLE_KINDS);
   const folders = readFolderCaps(value.folders);
+  const expires = readExpiryCaps(value.expires);
   return {
     access,
     roles,
     ...people.length ? { people } : {},
     ...value.copy === true ? { copy: true } : {},
     ...value.guests === false ? { guests: false } : {},
-    ...folders ? { folders } : {}
+    ...folders ? { folders } : {},
+    ...expires ? { expires } : {}
   };
 }
 function readLock(value) {
@@ -4428,6 +4478,7 @@ var init_sites = __esm({
     init_network();
     init_replica();
     init_share();
+    init_share_expiry();
     LOCAL_SITE = "local";
     OFFICIAL_SITE = "official";
     OFFICIAL_SITE_URL = DEFAULT_SHARE_ENDPOINT;
@@ -9768,7 +9819,7 @@ var init_embedding_host = __esm({
 
 // packages/protocol/src/statistics.ts
 function dayStart(day) {
-  if (!DAY.test(day)) return NaN;
+  if (!DAY2.test(day)) return NaN;
   const at3 = Date.parse(`${day}T00:00:00.000Z`);
   return Number.isFinite(at3) && dayOf(at3) === day ? at3 : NaN;
 }
@@ -9832,7 +9883,7 @@ function statisticsEnvironment(env) {
   if ((env.OPEN_ARTIFACTS_GITHUB_API || env.OPEN_ARTIFACTS_GITHUB_RAW || env.OPEN_ARTIFACTS_GITHUB_GIT) && !env.OPEN_ARTIFACTS_STATISTICS_ENDPOINT) return "redirected";
   return null;
 }
-var STATISTICS_SCHEMA, STATISTICS_ENDPOINT, STATISTICS_INSTALLS_PATH, STATISTICS_USAGE_PATH, STATISTICS_TEMPLATES_PATH, STATISTICS_PAGE, STATISTICS_OTHER, STATISTICS_NO_AGENT, STATISTICS_COUNT_MAX, STATISTICS_DAYS_MAX, STATISTICS_HOLD_MS, STATISTICS_LOG_MAX, STATISTICS_PLATFORMS, STATISTICS_AGENTS, STATISTICS_PERIODS, DAY_MS, DAY, dayOf, monthOf, daysBefore, countedType, countedAgent, countedPlatform, countedVersion, clampCount, emptyDay, installStatistic, says;
+var STATISTICS_SCHEMA, STATISTICS_ENDPOINT, STATISTICS_INSTALLS_PATH, STATISTICS_USAGE_PATH, STATISTICS_TEMPLATES_PATH, STATISTICS_PAGE, STATISTICS_OTHER, STATISTICS_NO_AGENT, STATISTICS_COUNT_MAX, STATISTICS_DAYS_MAX, STATISTICS_HOLD_MS, STATISTICS_LOG_MAX, STATISTICS_PLATFORMS, STATISTICS_AGENTS, STATISTICS_PERIODS, DAY_MS, DAY2, dayOf, monthOf, daysBefore, countedType, countedAgent, countedPlatform, countedVersion, clampCount, emptyDay, installStatistic, says;
 var init_statistics = __esm({
   "packages/protocol/src/statistics.ts"() {
     "use strict";
@@ -9878,7 +9929,7 @@ var init_statistics = __esm({
     ]);
     STATISTICS_PERIODS = ["ever", "month", "week"];
     DAY_MS = 24 * 60 * 60 * 1e3;
-    DAY = /^\d{4}-\d{2}-\d{2}$/;
+    DAY2 = /^\d{4}-\d{2}-\d{2}$/;
     dayOf = (time) => new Date(time).toISOString().slice(0, 10);
     monthOf = (day) => day.slice(0, 7);
     daysBefore = (day, today) => Math.round((dayStart(today) - dayStart(day)) / DAY_MS);
@@ -10133,6 +10184,7 @@ var init_src = __esm({
     init_store_sync();
     init_store_size();
     init_share();
+    init_share_expiry();
     init_sites();
     init_claude_link();
     init_media_types();
@@ -12070,7 +12122,7 @@ var init_package = __esm({
   "packages/daemon/package.json"() {
     package_default = {
       name: "@openartifactsai/daemon",
-      version: "0.43.0",
+      version: "0.43.300",
       private: true,
       type: "module",
       description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -12084,14 +12136,14 @@ var init_package = __esm({
         "./light-launcher": "./src/light-launcher.ts"
       },
       dependencies: {
-        "@openartifactsai/design-system-core": "0.43.0",
-        "@openartifactsai/harness-kit": "0.43.0",
-        "@openartifactsai/library-page": "0.43.0",
-        "@openartifactsai/model-gateway": "0.43.0",
-        "@openartifactsai/motion-core": "0.43.0",
-        "@openartifactsai/protocol": "0.43.0",
-        "@openartifactsai/server-sdk": "0.43.0",
-        "@openartifactsai/whiteboard-core": "0.43.0"
+        "@openartifactsai/design-system-core": "0.43.300",
+        "@openartifactsai/harness-kit": "0.43.300",
+        "@openartifactsai/library-page": "0.43.300",
+        "@openartifactsai/model-gateway": "0.43.300",
+        "@openartifactsai/motion-core": "0.43.300",
+        "@openartifactsai/protocol": "0.43.300",
+        "@openartifactsai/server-sdk": "0.43.300",
+        "@openartifactsai/whiteboard-core": "0.43.300"
       },
       license: "Apache-2.0"
     };
@@ -52962,6 +53014,7 @@ var init_orca_wake = __esm({
         const cwd = this.#cwdOf(target);
         const result2 = await this.#list(run3, cwd);
         if (!result2) return { ok: false, reason: "unavailable" };
+        if (this.#options.waiting(target) === 0) return { ok: false, reason: "empty" };
         const { place: place2, row } = this.#locate(target, orcaAgentRows(result2));
         if (!place2 || !row || this.#another(target, row)) return { ok: false, reason: "gone" };
         if (row.state !== "done") return { ok: false, reason: row.state === "working" || row.state === "blocked" ? row.state : "waiting" };
@@ -53084,6 +53137,10 @@ var init_orca_wake = __esm({
         let changed = false;
         for (const entry2 of [...this.#pending.values()]) {
           if (this.#stopped) return;
+          if (this.#options.waiting(entry2.target) === 0) {
+            this.#forget(entry2, "took its messages");
+            continue;
+          }
           const { place: place2, row } = this.#locate(entry2.target, rows);
           if (place2) entry2.place = place2;
           const state = row ? String(row.state ?? "unknown") : "missing";
@@ -62971,6 +63028,7 @@ async function serviceError(response, what) {
   if (typeof e.limit === "string") detail.limit = e.limit;
   if (typeof e.value === "number") detail.value = e.value;
   if (strings2(e.missing)) detail.missing = strings2(e.missing);
+  if (typeof e.share === "string") detail.share = e.share;
   const retry = Number(response.headers.get("retry-after"));
   if (Number.isFinite(retry) && retry >= 0 && response.headers.has("retry-after")) detail.retry_after = retry;
   return new OpenArtifactsError(code, message10, { status: response.status, current: detail });
@@ -63537,6 +63595,13 @@ var init_web_share_flatten = __esm({
 // packages/daemon/src/web-share.ts
 import { watch as watch2 } from "node:fs";
 import { hostname } from "node:os";
+function readExpiresIn(value) {
+  if (value === void 0 || value === null) return value;
+  if (typeof value !== "number" || !shareExpiryFits(value)) {
+    throw new OpenArtifactsError("invalid_argument", `expires_in: whole seconds, from ${SHARE_EXPIRY_MIN} (${shareExpiryWords(SHARE_EXPIRY_MIN)}) to ${SHARE_EXPIRY_MAX} (${shareExpiryWords(SHARE_EXPIRY_MAX)}), or null for a share that does not end by itself.`);
+  }
+  return value;
+}
 function sameService(endpoint) {
   const official = [DEFAULT_SHARE_ENDPOINT, ...LEGACY_SHARE_ENDPOINTS];
   return official.includes(endpoint) ? [endpoint, ...official.filter((at3) => at3 !== endpoint)] : [endpoint];
@@ -63547,6 +63612,27 @@ function first(set2) {
 }
 function notShared(id) {
   return new OpenArtifactsError("not_found", `${id} is not shared to the web.`, { status: 404, fix: `Share it: open-artifacts share ${id}.` });
+}
+function noExpiry(endpoint) {
+  return new OpenArtifactsError("unsupported", `The share service at ${endpoint} cannot end a link by itself after a time: the link would stay open.`, {
+    status: 422,
+    fix: "Share it without a time, and stop it yourself when it is no longer needed."
+  });
+}
+function endsAsAsked(remote, seconds2) {
+  return seconds2 === null ? !remote.expires_at : !!remote.expires_at && Number.isFinite(Date.parse(remote.expires_at));
+}
+function withExpiry(share, remote) {
+  if (remote.expires_at === void 0) return share;
+  const { expires_at: _was, ...rest } = share;
+  return remote.expires_at ? { ...rest, expires_at: remote.expires_at } : rest;
+}
+function changedFor(options, remote) {
+  const change = {
+    ...options.allow_copy !== void 0 && options.allow_copy !== remote.allow_copy ? { allow_copy: options.allow_copy } : {},
+    ...options.expires_in || remote.expires_at ? { expires_in: options.expires_in ?? null } : {}
+  };
+  return Object.keys(change).length ? change : null;
 }
 function whereShared(share) {
   return share.visibility === "folder" ? `at ${share.url}, through shared folders` : `at ${share.url}`;
@@ -63565,7 +63651,8 @@ function reconcile(share, remote) {
   const visibility = remote.visibility ?? "link";
   const liveUrl = remote.live_url === void 0 ? share.live_url : remote.live_url ?? void 0;
   const preview = typeof remote.content?.preview === "boolean" ? remote.content.preview : other ? void 0 : share.preview;
-  if (!other && remote.allow_copy === share.allow_copy && title === share.title && visibility === (share.visibility ?? "link") && liveUrl === share.live_url && preview === share.preview) {
+  const expiresAt = remote.expires_at === void 0 ? share.expires_at : remote.expires_at ?? void 0;
+  if (!other && expiresAt === share.expires_at && remote.allow_copy === share.allow_copy && title === share.title && visibility === (share.visibility ?? "link") && liveUrl === share.live_url && preview === share.preview) {
     return null;
   }
   const { digest: _digest, ...kept } = share;
@@ -63574,11 +63661,13 @@ function reconcile(share, remote) {
   else delete next.visibility;
   if (liveUrl) next.live_url = liveUrl;
   else delete next.live_url;
+  if (expiresAt) next.expires_at = expiresAt;
+  else delete next.expires_at;
   if (preview === void 0) delete next.preview;
   else next.preview = preview;
   return next;
 }
-var SHARE_AUTO_DELAY_MS, SHARE_AUTO_MIN_INTERVAL_MS, AUTO_RATE_LIMITS_QUIET, AUTO_BACKOFF_MAX_MS, UPLOAD_TRIES, META_MS, PROGRESS_MS, SHARE_PREVIEW_DELAY_MS, AUTO_STOPS, NO_ROOM, UPLOAD_RETRIES, message, sharedTitle, WebShareHub;
+var SHARE_AUTO_DELAY_MS, SHARE_AUTO_MIN_INTERVAL_MS, AUTO_RATE_LIMITS_QUIET, AUTO_BACKOFF_MAX_MS, UPLOAD_TRIES, META_MS, PROGRESS_MS, SHARE_PREVIEW_DELAY_MS, EXPIRY_GRACE_MS, EXPIRY_LOOK_MS, EXPIRY_RETRY_MS, EXPIRY_RETRY_MAX_MS, AUTO_STOPS, NO_ROOM, UPLOAD_RETRIES, message, sharedTitle, WebShareHub;
 var init_web_share = __esm({
   "packages/daemon/src/web-share.ts"() {
     "use strict";
@@ -63597,6 +63686,10 @@ var init_web_share = __esm({
     META_MS = 5 * 6e4;
     PROGRESS_MS = 200;
     SHARE_PREVIEW_DELAY_MS = 1500;
+    EXPIRY_GRACE_MS = 5e3;
+    EXPIRY_LOOK_MS = 60 * 6e4;
+    EXPIRY_RETRY_MS = 6e4;
+    EXPIRY_RETRY_MAX_MS = 12 * 60 * 6e4;
     AUTO_STOPS = /* @__PURE__ */ new Set(["unauthorized", "forbidden", "suspended", "not_found", "conflict", "unsupported_type", "type_missing", "too_large", "quota_exceeded", "invalid_manifest", WEB_SHARE_DISABLED]);
     NO_ROOM = /* @__PURE__ */ new Set(["too_large", "quota_exceeded", "invalid_manifest"]);
     UPLOAD_RETRIES = /* @__PURE__ */ new Set(["connect_failed", "server_failed", "rate_limited", "checksum_mismatch", "timeout"]);
@@ -63622,6 +63715,11 @@ var init_web_share = __esm({
       previewing = false;
       /** Revisions (`<endpoint> <share> <content>`) whose preview was sent, refused or asked about in this run: not again. */
       previewTried = /* @__PURE__ */ new Set();
+      /** Waits for the next share whose time runs out ({@link watchExpiry}), once {@link start}ed. */
+      expiryTimer;
+      started = false;
+      /** Shares whose time passed here and that were read again since, by id: when the next reading is, and how many there were. */
+      lapsed = /* @__PURE__ */ new Map();
       constructor(options) {
         this.o = options;
       }
@@ -63972,10 +64070,12 @@ var init_web_share = __esm({
         const endpoint = this.endpoint(options.endpoint);
         this.requireEnabled(endpoint);
         if (this.ops.has(record6.id)) throw new OpenArtifactsError("conflict", `${record6.id} is being uploaded to the share service already.`, { status: 409 });
+        if (options.expires_in) await this.requireExpiry(endpoint, options.expires_in);
         const restored = await this.restored(record6.id, endpoint);
         if (restored?.remote.status === "live") {
           this.takeBack(record6.id, restored.ended, restored.remote);
-          if (options.allow_copy !== void 0 && options.allow_copy !== restored.remote.allow_copy) await this.settings(record6.id, { allow_copy: options.allow_copy });
+          const change = changedFor(options, restored.remote);
+          if (change) await this.settings(record6.id, change);
           try {
             await this.run(this.record(record6.id), "update", options.title !== void 0 ? { title: options.title } : {});
           } catch (error) {
@@ -63996,9 +64096,22 @@ var init_web_share = __esm({
           await this.run(record6, "update", {});
         } catch (error) {
           await this.gone(record6.id, error);
-          throw error;
+          throw this.saidExpired(record6.id, error);
         }
         return this.status(record6.id);
+      }
+      /** The refusal of a change to a share that turned out to have run out of time says so, and what to do. */
+      saidExpired(id, error) {
+        if (this.o.store.get(id)?.share || this.endedOf(id)?.status !== "expired") return error;
+        return new OpenArtifactsError("conflict", `The link of ${id} has expired: nothing was changed.`, { status: 409, fix: `Share it again, at a new link: open-artifacts share ${id}.` });
+      }
+      /** Refuses a time the service at `endpoint` cannot end a share after: it never does, or `seconds` is more than it takes. */
+      async requireExpiry(endpoint, seconds2) {
+        const caps = await this.o.expiry?.(endpoint) ?? null;
+        if (!caps) throw noExpiry(endpoint);
+        if (!shareExpiryFits(seconds2, caps.max)) {
+          throw new OpenArtifactsError("invalid_argument", `The share service at ${endpoint} ends a link by itself after ${shareExpiryWords(caps.max ?? SHARE_EXPIRY_MAX)} at most.`);
+        }
       }
       /**
        * After a refusal that may mean the share is no longer there (stopped elsewhere, taken down by the service): reads it
@@ -64060,8 +64173,9 @@ var init_web_share = __esm({
         return this.client(endpoint);
       }
       /**
-       * Changes a share: automatic updates (`auto`), the copy button (`allow_copy`), the title, and for an artifact made
-       * with a template whether the share names it (`template`).
+       * Changes a share: automatic updates (`auto`), the copy button (`allow_copy`), the title, when it ends by itself
+       * (`expires_in`: seconds from now, `null`: it does not), and for an artifact made with a template whether the share
+       * names it (`template`).
        */
       async settings(rawId, patch) {
         const record6 = this.record(rawId);
@@ -64069,19 +64183,27 @@ var init_web_share = __esm({
         const share = record6.share;
         if (!share) throw notShared(record6.id);
         let next = { ...share };
-        if (patch.allow_copy !== void 0 || patch.title !== void 0) {
+        let expires = patch.expires_in;
+        if (expires) await this.requireExpiry(share.endpoint, expires);
+        else if (expires === null && !share.expires_at && !await this.o.expiry?.(share.endpoint)) expires = void 0;
+        if (patch.allow_copy !== void 0 || patch.title !== void 0 || expires !== void 0) {
           const body = {
             ...patch.allow_copy !== void 0 ? { allow_copy: patch.allow_copy } : {},
-            ...patch.title !== void 0 ? { title: String(patch.title).slice(0, 200) } : {}
+            ...patch.title !== void 0 ? { title: String(patch.title).slice(0, 200) } : {},
+            ...expires !== void 0 ? { expires_in: expires } : {}
           };
           let answer;
           try {
             answer = await this.client(share.endpoint).patch(share.id, body);
           } catch (error) {
             await this.gone(record6.id, error);
-            throw error;
+            throw this.saidExpired(record6.id, error);
           }
-          next = { ...next, allow_copy: answer.share.allow_copy, ...body.title !== void 0 ? { title: body.title } : {} };
+          next = withExpiry({ ...next, allow_copy: answer.share.allow_copy, ...body.title !== void 0 ? { title: body.title } : {} }, answer.share);
+          if (expires !== void 0 && !endsAsAsked(answer.share, expires)) {
+            this.save(record6.id, next);
+            throw noExpiry(share.endpoint);
+          }
         }
         if (patch.auto !== void 0) next.auto = patch.auto;
         if (patch.template === false) next.template = false;
@@ -64114,7 +64236,7 @@ var init_web_share = __esm({
         if (liveUrl && answer.share.live_url !== liveUrl) {
           throw new OpenArtifactsError("unsupported", `The share service at ${share.endpoint} did not take the live artifact's address (it is older than that).`, { status: 422 });
         }
-        const next = { ...share, allow_copy: answer.share.allow_copy };
+        const next = withExpiry({ ...share, allow_copy: answer.share.allow_copy }, answer.share);
         if (liveUrl) {
           next.live_url = liveUrl;
           next.auto = false;
@@ -64125,10 +64247,10 @@ var init_web_share = __esm({
         return this.status(record6.id);
       }
       /**
-       * Reads the share from the service again. One stopped elsewhere, removed by the service or gone is no longer kept
-       * here (`ended` says which); so is one the service took down and restored `pending` since (its files were gone):
-       * `removed`, shared again at its link. The answer's `remote` is the service's view of it. Works with sharing turned
-       * off too.
+       * Reads the share from the service again. One whose time ran out, stopped elsewhere, removed by the service or gone
+       * is no longer kept here (`ended` says which); so is one the service took down and restored `pending` since (its
+       * files were gone): `removed`, shared again at its link. The answer's `remote` is the service's view of it. Works
+       * with sharing turned off too.
        */
       async refresh(rawId) {
         const record6 = this.record(rawId);
@@ -64158,7 +64280,7 @@ var init_web_share = __esm({
         if (!remote || remote.status === "revoked" || remote.status === "removed" || restoredBare) {
           this.disarm(record6.id);
           const ended3 = {
-            status: remote?.status === "removed" || restoredBare ? "removed" : remote?.status === "revoked" ? "revoked" : "gone",
+            status: remote?.status === "removed" || restoredBare ? "removed" : remote?.status === "revoked" ? remote.expired ? "expired" : "revoked" : "gone",
             url: share.url,
             ...remote?.removed_reason ? { reason: remote.removed_reason } : {},
             at: (/* @__PURE__ */ new Date()).toISOString(),
@@ -64169,7 +64291,7 @@ var init_web_share = __esm({
           };
           this.setEnded(record6.id, ended3);
           this.save(record6.id, null);
-          this.o.log(`share: ${record6.id} is no longer shared at ${share.endpoint} (${restoredBare ? "removed, and restored without its files: shared again, it goes live at its link" : remote?.status ?? "gone"})`);
+          this.o.log(`share: ${record6.id} is no longer shared at ${share.endpoint} (${restoredBare ? "removed, and restored without its files: shared again, it goes live at its link" : ended3.status})`);
           const left = this.o.shareEnded?.(record6.id, share, ended3.status);
           if (ended3.status === "removed" && left?.length) this.setEnded(record6.id, { ...ended3, folders: left });
         } else {
@@ -64193,6 +64315,42 @@ var init_web_share = __esm({
         const record6 = this.o.store.get(id);
         if (!record6) return;
         this.o.store.update(id, { share, updatedAt: record6.updatedAt });
+        if (record6.share?.expires_at !== share?.expires_at) this.watchExpiry();
+      }
+      // ---- shares that end by themselves ----------------------------------------------------------------------------------
+      /** Waits for the next share whose time runs out, to read it again then ({@link readLapsed}). */
+      watchExpiry() {
+        clearTimeout(this.expiryTimer);
+        this.expiryTimer = void 0;
+        if (!this.started || this.closed) return;
+        let next = Number.POSITIVE_INFINITY;
+        for (const record6 of this.o.store.list()) next = Math.min(next, this.expiryLook(record6.share));
+        if (next === Number.POSITIVE_INFINITY) return;
+        this.expiryTimer = setTimeout(() => void this.readLapsed(), Math.min(Math.max(next - Date.now(), 0), EXPIRY_LOOK_MS));
+        this.expiryTimer.unref?.();
+      }
+      /** When a share is next asked about because its time passed (ms); infinity: never. */
+      expiryLook(share) {
+        const at3 = share?.expires_at ? Date.parse(share.expires_at) : Number.NaN;
+        if (!share || !Number.isFinite(at3)) return Number.POSITIVE_INFINITY;
+        return Math.max(at3 + EXPIRY_GRACE_MS, this.lapsed.get(share.id)?.at ?? 0);
+      }
+      /**
+       * Reads the shares whose time passed by this computer's clock. The service's word counts: one it still has (its
+       * clock is behind, or the time was moved from another computer) stays, and one it cannot be asked about is asked
+       * about again later.
+       */
+      async readLapsed() {
+        for (const { id, share } of this.o.store.list()) {
+          if (this.closed) return;
+          if (!share || !shareLapsed(share.expires_at) || this.expiryLook(share) > Date.now() || this.ops.has(id)) continue;
+          const reads = (this.lapsed.get(share.id)?.reads ?? 0) + 1;
+          this.lapsed.set(share.id, { reads, at: Date.now() + Math.min(EXPIRY_RETRY_MAX_MS, EXPIRY_RETRY_MS * 2 ** Math.min(reads - 1, 16)) });
+          await this.refresh(id).catch((error) => this.o.log(`share: could not ask about ${id}, whose link's time is over: ${message(error)}`));
+          const kept = this.o.store.get(id)?.share;
+          if (kept?.id !== share.id || !shareLapsed(kept.expires_at)) this.lapsed.delete(share.id);
+        }
+        this.watchExpiry();
       }
       // ---- one upload ------------------------------------------------------------------------------------------------------
       setProgress(id, progress, force = true) {
@@ -64263,7 +64421,7 @@ var init_web_share = __esm({
           const manifest = { type: plan.type, type_release: plan.release, runtime: this.o.version, files: manifestFiles(listing.files) };
           const old = share?.id ?? restored;
           if (old) return client.newContent(old, { title, manifest });
-          return client.create({ title, ...options.allow_copy !== void 0 ? { allow_copy: options.allow_copy } : {}, ...options.visibility === "folder" ? { visibility: "folder" } : {}, manifest });
+          return client.create({ title, ...options.allow_copy !== void 0 ? { allow_copy: options.allow_copy } : {}, ...options.visibility === "folder" ? { visibility: "folder" } : {}, ...options.expires_in ? { expires_in: options.expires_in } : {}, manifest });
         };
         const started = await begin().catch((error) => {
           if (!pictures.length || !NO_ROOM.has(error.code)) throw error;
@@ -64282,6 +64440,7 @@ var init_web_share = __esm({
           this.pending(id, null);
         };
         try {
+          if (!share && !restored && options.expires_in && !endsAsAsked(started.share, options.expires_in)) throw noExpiry(endpoint);
           const byPath2 = new Map(listing.files.map((f) => [f.path, f]));
           const send2 = (paths) => paths.map((p) => byPath2.get(p)).filter((f) => !!f);
           let todo = send2(started.content.missing);
@@ -64309,7 +64468,11 @@ var init_web_share = __esm({
             ) : false;
             Object.assign(progress, { phase: "committing", at: (/* @__PURE__ */ new Date()).toISOString() });
             this.setProgress(id, { ...progress });
-            if (restored && options.allow_copy !== void 0 && options.allow_copy !== started.share.allow_copy) await client.patch(restored, { allow_copy: options.allow_copy });
+            const change = restored ? changedFor(options, started.share) : null;
+            if (restored && change) {
+              const { share: changed } = await client.patch(restored, change);
+              if (change.expires_in !== void 0 && !endsAsAsked(changed, change.expires_in)) throw noExpiry(endpoint);
+            }
             try {
               const { share: live } = await client.commit(started.share.id, started.content.id);
               this.pending(id, null);
@@ -64334,6 +64497,8 @@ var init_web_share = __esm({
               if (visibility === "folder") kept.visibility = "folder";
               const liveUrl = live.live_url === void 0 ? share?.live_url : live.live_url ?? void 0;
               if (share && liveUrl) kept.live_url = liveUrl;
+              const expiresAt = live.expires_at === void 0 ? share ? this.o.store.get(id)?.share?.expires_at : started.share.expires_at ?? void 0 : live.expires_at ?? void 0;
+              if (expiresAt) kept.expires_at = expiresAt;
               this.save(id, kept);
               this.setEnded(id, null);
               this.o.log(`share: ${share ? "updated" : restored ? "shared again (restored)" : "shared"} ${id} ${whereShared(kept)} (${todo.length} file(s) sent, ${progress.files_kept} kept)`);
@@ -64611,9 +64776,12 @@ var init_web_share = __esm({
       start() {
         void this.cleanUp().catch((error) => this.o.log(`share: ${message(error)}`));
         for (const record6 of this.o.store.list()) if (record6.share?.auto) this.arm(record6.id, false);
+        this.started = true;
+        this.watchExpiry();
       }
       close() {
         this.closed = true;
+        clearTimeout(this.expiryTimer);
         for (const flow of this.flows.values()) flow.abort.abort();
         this.flows.clear();
         for (const op of this.ops.values()) op.abort.abort();
@@ -65492,6 +65660,16 @@ var init_sites2 = __esm({
       endpointRefusal(endpoint) {
         const entry2 = this.siteOfEndpoint(endpoint);
         return entry2 ? this.disabled(entry2) : null;
+      }
+      /**
+       * How the share service at `endpoint` ends a share by itself after a time (its site's `caps.snapshot.expires`), or
+       * `null` when it does not. A site last known without it is read again first: it may take one since.
+       */
+      async snapshotExpiry(endpoint) {
+        const entry2 = this.siteOfEndpoint(endpoint);
+        if (!entry2) return null;
+        if (!this.caps(entry2).snapshot?.expires) await this.refresh(entry2).catch(() => void 0);
+        return this.caps(entry2).snapshot?.expires ?? null;
       }
       // ---- what each site offers ---------------------------------------------------------------------------------------
       loadOffers() {
@@ -67729,7 +67907,7 @@ var init_file_lock = __esm({
 // packages/daemon/src/statistics.ts
 import { existsSync as existsSync27, rmSync as rmSync15 } from "node:fs";
 import { join as join47 } from "node:path";
-var REQUEST_MS, COUNTS_WAIT_MS, COUNTS_EVERY_MS, ANSWER_MAX2, ANSWER_KEPT, SENDER_GONE_MS, FILES_WAIT_MS, MINUTE, HOUR, DAY2, statisticsEndpoint, isObject15, messageOf2, installCountsFile, Statistics;
+var REQUEST_MS, COUNTS_WAIT_MS, COUNTS_EVERY_MS, ANSWER_MAX2, ANSWER_KEPT, SENDER_GONE_MS, FILES_WAIT_MS, MINUTE, HOUR2, DAY3, statisticsEndpoint, isObject15, messageOf2, installCountsFile, Statistics;
 var init_statistics2 = __esm({
   "packages/daemon/src/statistics.ts"() {
     "use strict";
@@ -67745,8 +67923,8 @@ var init_statistics2 = __esm({
     SENDER_GONE_MS = 6e4;
     FILES_WAIT_MS = 2e3;
     MINUTE = 6e4;
-    HOUR = 60 * MINUTE;
-    DAY2 = 24 * HOUR;
+    HOUR2 = 60 * MINUTE;
+    DAY3 = 24 * HOUR2;
     statisticsEndpoint = (env = process.env) => (env.OPEN_ARTIFACTS_STATISTICS_ENDPOINT || STATISTICS_ENDPOINT).trim().replace(/\/+$/, "");
     isObject15 = (value) => !!value && typeof value === "object" && !Array.isArray(value);
     messageOf2 = (error) => {
@@ -68120,7 +68298,7 @@ var init_statistics2 = __esm({
                 this.setDays(days);
               });
             }
-            return { wait: HOUR };
+            return { wait: HOUR2 };
           }
         } finally {
           this.locked(() => {
@@ -68149,7 +68327,7 @@ var init_statistics2 = __esm({
       }
       async look() {
         const left = this.nextAt - this.now();
-        if (left > 0 && left <= DAY2 + HOUR) {
+        if (left > 0 && left <= DAY3 + HOUR2) {
           try {
             this.tidy(this.sending());
           } catch {
@@ -68161,10 +68339,10 @@ var init_statistics2 = __esm({
           ({ wait: wait2 } = await this.send());
         } catch (error) {
           this.o.log(`statistics: nothing was sent (${messageOf2(error)})`);
-          wait2 = HOUR;
+          wait2 = HOUR2;
         }
-        const midnight = dayStart(this.today()) + DAY2 - this.now();
-        this.plan(wait2 === null ? midnight + this.some(1, 31) : Math.min(wait2, DAY2) + this.some(1, 31));
+        const midnight = dayStart(this.today()) + DAY3 - this.now();
+        this.plan(wait2 === null ? midnight + this.some(1, 31) : Math.min(wait2, DAY3) + this.some(1, 31));
       }
       close() {
         this.closed = true;
@@ -78874,6 +79052,9 @@ function upgradeRequired(site, url) {
     current: { url: url ?? null }
   });
 }
+function onlySnapshotsEnd() {
+  return new OpenArtifactsError("unsupported", "Only the link of a snapshot can end by itself after a time.", { status: 422, fix: "Share it as a snapshot (--sync snapshot), or without a time." });
+}
 function convertFailure(error, step2, done) {
   if (!(error instanceof OpenArtifactsError) || error.current !== void 0) return error;
   return new OpenArtifactsError(error.code, error.message, { ...error.fix ? { fix: error.fix } : {}, ...error.status !== void 0 ? { status: error.status } : {}, current: { step: step2, done } });
@@ -78887,6 +79068,7 @@ var init_shares2 = __esm({
     init_replica_text();
     init_mode();
     init_wait();
+    init_web_share();
     LIVE_SHARING_MS = 15e3;
     LIVE_WAIT_MS = 1500;
     message6 = (error) => error?.message ?? String(error);
@@ -78991,7 +79173,8 @@ var init_shares2 = __esm({
             access: "link",
             role: "viewer",
             state: working && working.phase === "failed" ? "failed" : working && working.phase !== "done" ? "working" : "on",
-            ...record6.share.visibility === "folder" ? { visibility: "folder" } : {}
+            ...record6.share.visibility === "folder" ? { visibility: "folder" } : {},
+            ...record6.share.expires_at ? { expires_at: record6.share.expires_at } : {}
           });
         }
         if (record6.remote) {
@@ -79106,6 +79289,7 @@ var init_shares2 = __esm({
           behind: status.behind,
           auto: share.auto,
           allow_copy: share.allow_copy,
+          ...share.expires_at ? { expires_at: share.expires_at } : {},
           // Made with a template: whether the share names it.
           ...record6?.template ? { template: share.template !== false } : {},
           ...share.flattened ? { flattened: share.flattened } : {},
@@ -79571,10 +79755,12 @@ var init_shares2 = __esm({
         const template = bool(body.template, "template");
         const data = bool(body.data, "data");
         const withType = bool(body.withType, "withType");
+        const expiresIn = readExpiresIn(body.expires_in);
+        if (expiresIn && sync !== "snapshot") throw onlySnapshotsEnd();
         const way = this.conversion(record6, entry2, sync);
         if (way === "toSnapshot") {
           if (access !== void 0 || role !== void 0) throw new OpenArtifactsError("invalid_argument", "A snapshot is shared by its link: access and role are not set when a live artifact turns back into one.");
-          await this.toSnapshot(record6, entry2, { ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {}, ...typeof body.title === "string" ? { title: body.title } : {}, ...template !== void 0 ? { template } : {} });
+          await this.toSnapshot(record6, entry2, { ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {}, ...typeof body.title === "string" ? { title: body.title } : {}, ...template !== void 0 ? { template } : {}, ...expiresIn !== void 0 ? { expires_in: expiresIn } : {} });
           return { view: await this.view(record6.id), site: entry2.id, sync, converted: true };
         }
         let warnings = [];
@@ -79601,7 +79787,7 @@ var init_shares2 = __esm({
           if (refused4) throw refused4;
           this.starting.set(record6.id, entry2.id);
           try {
-            await this.o.webShare.share(record6.id, { endpoint: entry2.url, ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {}, ...typeof body.title === "string" ? { title: body.title } : {}, ...template !== void 0 ? { template } : {} });
+            await this.o.webShare.share(record6.id, { endpoint: entry2.url, ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {}, ...typeof body.title === "string" ? { title: body.title } : {}, ...template !== void 0 ? { template } : {}, ...expiresIn !== void 0 ? { expires_in: expiresIn } : {} });
           } finally {
             if (this.o.store.get(record6.id)?.share) this.starting.delete(record6.id);
           }
@@ -79730,8 +79916,10 @@ var init_shares2 = __esm({
         done.push(`the latest was brought from ${entry2.id}`);
         steps2.push("pull");
         try {
-          if (record6.share) await this.o.webShare.update(record6.id);
-          else {
+          if (record6.share) {
+            if (options.expires_in !== void 0) await this.o.webShare.settings(record6.id, { expires_in: options.expires_in });
+            await this.o.webShare.update(record6.id);
+          } else {
             this.starting.set(record6.id, entry2.id);
             try {
               await this.o.webShare.share(record6.id, { endpoint: entry2.url, ...options });
@@ -79791,13 +79979,14 @@ var init_shares2 = __esm({
         const allowCopy = bool(body.allow_copy, "allow_copy");
         const template = bool(body.template, "template");
         const data = bool(body.data, "data");
+        const expiresIn = readExpiresIn(body.expires_in);
         const title = typeof body.title === "string" ? body.title : void 0;
         const sharing = isRecord20(body.sharing) ? body.sharing : void 0;
         if (body.visibility !== void 0 && body.visibility !== null) {
           throw new OpenArtifactsError("invalid_argument", "visibility is not a setting: every snapshot has its own link, also in a shared folder.");
         }
         if (entry2.id === LOCAL_SITE) {
-          if (auto !== void 0 || allowCopy !== void 0 || title !== void 0 || data !== void 0 || template !== void 0) throw new OpenArtifactsError("invalid_argument", "On this network only its links, guests and access change.");
+          if (auto !== void 0 || allowCopy !== void 0 || title !== void 0 || data !== void 0 || template !== void 0 || expiresIn !== void 0) throw new OpenArtifactsError("invalid_argument", "On this network only its links, guests and access change.");
           if (sharing) {
             const change = {
               ...typeof sharing.lan === "boolean" ? { lan: sharing.lan } : {},
@@ -79814,18 +80003,21 @@ var init_shares2 = __esm({
         this.requireEnabled(entry2);
         if (!sync) throw this.notShared(record6, entry2);
         if (sync === "snapshot") {
-          if (data !== void 0 || sharing) throw new OpenArtifactsError("unsupported", `A snapshot on ${entry2.id} is shared by its link: only automatic updates, copying, naming its template and its title change.`, { status: 422 });
+          if (data !== void 0 || sharing) throw new OpenArtifactsError("unsupported", `A snapshot on ${entry2.id} is shared by its link: only automatic updates, copying, when it ends, naming its template and its title change.`, { status: 422 });
           await this.o.webShare.settings(record6.id, {
             ...auto !== void 0 ? { auto } : {},
             ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {},
             ...title !== void 0 ? { title } : {},
-            ...template !== void 0 ? { template } : {}
+            ...template !== void 0 ? { template } : {},
+            ...expiresIn !== void 0 ? { expires_in: expiresIn } : {}
           });
           if (auto !== void 0) said7.push(`automatic updates ${auto ? "on" : "off"}`);
           if (allowCopy !== void 0) said7.push(`copying ${allowCopy ? "allowed" : "not allowed"}`);
           if (template !== void 0) said7.push(`its template ${template ? "named" : "not named"} from its next update`);
           if (title !== void 0) said7.push("a new title");
+          if (expiresIn !== void 0) said7.push(expiresIn === null ? "its link does not end by itself" : `its link ends ${shareExpiryWords(expiresIn)} from now`);
         } else {
+          if (expiresIn !== void 0) throw onlySnapshotsEnd();
           if (auto !== void 0 || allowCopy !== void 0 || title !== void 0 || template !== void 0) throw new OpenArtifactsError("unsupported", `A live artifact on ${entry2.id} follows this computer's copy: there are no automatic updates, copying, template or title to set.`, { status: 422 });
           if (sharing) {
             await this.requireLiveManage(record6, entry2, "Who may open it");
@@ -79959,7 +80151,7 @@ var init_shares2 = __esm({
             const listed4 = await this.o.webShare.list({ all: true, endpoint: only.url });
             for (const share of listed4.shares) {
               if (share.artifact || share.status !== "live") continue;
-              const target = { site: only.id, sync: "snapshot", url: share.url, shared: true, access: "link", role: "viewer", state: "on" };
+              const target = { site: only.id, sync: "snapshot", url: share.url, shared: true, access: "link", role: "viewer", state: "on", ...share.expires_at ? { expires_at: share.expires_at } : {} };
               shares.push({ artifact: null, title: share.title, type: share.type, target: share.visibility === "folder" ? { ...target, visibility: "folder" } : target });
             }
           } catch (error) {
@@ -82298,6 +82490,12 @@ function copyRefusal(link) {
       return new OpenArtifactsError("not_found", `Nothing is shared at ${link.pageUrl}: the link is wrong, or its sharing stopped.`, {
         fix: "Ask the person who shared it for a current link.",
         status: 404
+      });
+    }
+    if (code === "expired") {
+      return new OpenArtifactsError("expired", `${link.pageUrl} has expired, so it cannot be copied: the person who shared it gave the link a time.`, {
+        fix: "Ask them for a new link.",
+        status: 410
       });
     }
     if (code === "removed" || !code && status === 410) {
@@ -97213,6 +97411,19 @@ var init_folder_shares2 = __esm({
         this.setProgress(id, entry2.id, failure5 ? { ...progress, phase: "failed", error: failure5.message, code: failure5.code } : { ...progress, phase: "done" });
         if (touched.size) this.o.changed([...touched]);
       }
+      /**
+       * The service refused a tree for one share in it: the artifact here shared as it, once the service, read again, says
+       * that share ended (it is forgotten here then, and the folders shared there leave it out). `null`: another refusal.
+       */
+      async endedMember(endpoint, error) {
+        const { code, current } = error;
+        const named3 = (code === "conflict" || code === "not_found") && isRecord22(current) ? current.share : null;
+        if (typeof named3 !== "string") return null;
+        const record6 = this.o.store.list().find((one) => one.share?.id === named3 && one.share.endpoint === endpoint);
+        if (!record6) return null;
+        await this.o.webShare.refresh(record6.id).catch(() => void 0);
+        return this.o.store.get(record6.id)?.share ? null : record6.id;
+      }
       /** A folder to a share service: uploads, new revisions (`update`), then the tree. */
       async send(id, entry2, client, plan, options) {
         const endpoint = entry2.url;
@@ -97248,6 +97459,10 @@ var init_folder_shares2 = __esm({
                 touched.add(artifactId);
               }
             } catch (error) {
+              if (this.o.webShare.status(artifactId).ended?.status === "expired") {
+                touched.add(artifactId);
+                continue;
+              }
               const failed2 = asError(error);
               failure5 ??= failed2;
               progress.failures.push(this.failureOf(artifactId, failed2));
@@ -97258,7 +97473,7 @@ var init_folder_shares2 = __esm({
         progress.phase = "listing";
         progress.current = null;
         this.setProgress(id, entry2.id, progress);
-        try {
+        const put2 = async () => {
           const record6 = this.require(id);
           const kept = record6.shares?.[entry2.id];
           const content = this.contentOf(record6, kept ? entry2.id : void 0);
@@ -97291,6 +97506,23 @@ var init_folder_shares2 = __esm({
               remote = await create2();
             }
           }
+          return { kept, list, tree, remote, revoked };
+        };
+        try {
+          const ended3 = [];
+          let sent = null;
+          while (!sent) {
+            try {
+              sent = await put2();
+            } catch (error) {
+              const artifact = await this.endedMember(endpoint, error);
+              if (!artifact) throw error;
+              ended3.push(artifact);
+              touched.add(artifact);
+              this.o.log(`folders: ${id} goes to ${entry2.id} without ${artifact}: its share there ended`);
+            }
+          }
+          const { kept, list, tree, remote, revoked } = sent;
           const share = this.kept(kept, {
             id: remote.id,
             url: remote.url,
@@ -97301,6 +97533,7 @@ var init_folder_shares2 = __esm({
             members: list.members,
             sent: list.sent
           });
+          if (!kept && ended3.length) share.excluded = ended3;
           const before = kept?.members ?? {};
           this.o.folders.patch(id, (r) => {
             r.shares = { ...r.shares ?? {}, [entry2.id]: share };
@@ -106530,6 +106763,7 @@ var init_daemon2 = __esm({
           pictures: (record6) => sharePictures(record6, { store: this.store, servers: this.servers, typeOf: (r) => this.typeOf(r), openPage: (r) => this.openPage(r), log }),
           defaultEndpoint: () => this.sites.defaultSnapshotEndpoint(),
           refusal: (endpoint) => this.sites.endpointRefusal(endpoint),
+          expiry: (endpoint) => this.sites.snapshotExpiry(endpoint),
           shareEnded: (id, share) => this.folderShares?.shareEnded(id, share),
           shareBack: (id, share, folders) => this.folderShares?.shareBack(id, share, folders),
           // A type with a page of its own goes to a service that does not show it as a page made with its type's page.
@@ -108341,7 +108575,7 @@ ${rows}
           } : null,
           ...record6.endedCopy && !record6.remote ? { endedCopy: record6.endedCopy } : {},
           // Where a reader opens it: its own link (also when it was shared through a shared folder).
-          webShare: record6.share ? { url: record6.share.url, endpoint: record6.share.endpoint, updated_at: record6.share.updated_at, auto: record6.share.auto, allow_copy: record6.share.allow_copy } : null,
+          webShare: record6.share ? { url: record6.share.url, endpoint: record6.share.endpoint, updated_at: record6.share.updated_at, auto: record6.share.auto, allow_copy: record6.share.allow_copy, ...record6.share.expires_at ? { expires_at: record6.share.expires_at } : {} } : null,
           ...releaseView(record6, type?.version ?? null),
           ...this.requests.has(record6.id) ? { requests: this.requests.of(record6.id) } : {},
           ...record6.type === DESIGN_SYSTEM_TYPE && this.designDefaults.chosen() === record6.id ? { designDefault: { you: true } } : {},
@@ -110077,8 +110311,9 @@ data: ${JSON.stringify({ type: "presence", id, ...this.presenceOf(record6) })}
             const record6 = this.store.require(id());
             const allowCopy = bool(body.allow_copy, "allow_copy");
             const template = bool(body.template, "template");
+            const expiresIn = readExpiresIn(body.expires_in);
             this.log(`audit: sharing ${record6.id} to the web, asked by ${this.askedBy(req, name)}`);
-            const view3 = await hub.share(record6.id, { ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {}, ...typeof body.title === "string" ? { title: body.title } : {}, ...template !== void 0 ? { template } : {} });
+            const view3 = await hub.share(record6.id, { ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {}, ...typeof body.title === "string" ? { title: body.title } : {}, ...template !== void 0 ? { template } : {}, ...expiresIn !== void 0 ? { expires_in: expiresIn } : {} });
             return sendJson(res, 200, view3);
           }
           case W.update: {
@@ -110098,12 +110333,14 @@ data: ${JSON.stringify({ type: "presence", id, ...this.presenceOf(record6) })}
             const allowCopy = bool(body.allow_copy, "allow_copy");
             const title = typeof body.title === "string" ? body.title : void 0;
             const template = bool(body.template, "template");
-            const view3 = await hub.settings(record6.id, { ...auto !== void 0 ? { auto } : {}, ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {}, ...title !== void 0 ? { title } : {}, ...template !== void 0 ? { template } : {} });
+            const expiresIn = readExpiresIn(body.expires_in);
+            const view3 = await hub.settings(record6.id, { ...auto !== void 0 ? { auto } : {}, ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {}, ...title !== void 0 ? { title } : {}, ...template !== void 0 ? { template } : {}, ...expiresIn !== void 0 ? { expires_in: expiresIn } : {} });
             const said7 = [
               ...auto !== void 0 ? [`automatic updates ${auto ? "on" : "off"}`] : [],
               ...allowCopy !== void 0 ? [`copying ${allowCopy ? "allowed" : "not allowed"}`] : [],
               ...template !== void 0 ? [`its template ${template ? "named" : "not named"}`] : [],
-              ...title !== void 0 ? ["a new title"] : []
+              ...title !== void 0 ? ["a new title"] : [],
+              ...expiresIn !== void 0 ? [expiresIn === null ? "its link does not end by itself" : `its link ends ${shareExpiryWords(expiresIn)} from now`] : []
             ];
             if (said7.length) this.log(`audit: ${said7.join(", ")} for ${record6.id} on the web, asked by ${this.askedBy(req, name)}`);
             return sendJson(res, 200, view3);
@@ -112162,6 +112399,28 @@ var valueOf2 = (args, name) => {
   return value;
 };
 var usage = (text9) => new OpenArtifactsError("invalid_argument", text9);
+var EXPIRES = "--expires <n>h|<n>d|never";
+function takeExpiry(args) {
+  if (!args.includes("--expires")) return void 0;
+  const text9 = valueOf2(args, "expires") ?? "";
+  const seconds2 = parseShareExpiry(text9);
+  if (seconds2 === void 0) throw usage(`${EXPIRES}: a number of hours (12h) or days (7d) from now, or never${text9 ? `, not ${text9}` : ""}.`);
+  if (seconds2 !== null && !shareExpiryFits(seconds2)) throw usage(`${EXPIRES}: from ${shareExpiryWords(SHARE_EXPIRY_MIN)} to ${shareExpiryWords(SHARE_EXPIRY_MAX)}, or never.`);
+  return seconds2;
+}
+function expiryOption(seconds2) {
+  if (seconds2 === void 0) return "";
+  if (seconds2 === null) return " --expires never";
+  const { amount, unit } = shareExpiryAmount(seconds2);
+  return ` --expires ${amount}${unit === "days" ? "d" : "h"}`;
+}
+function localTime(iso) {
+  const at3 = new Date(iso);
+  if (!Number.isFinite(at3.getTime())) return iso;
+  const two = (n2) => String(n2).padStart(2, "0");
+  return `${at3.getFullYear()}-${two(at3.getMonth() + 1)}-${two(at3.getDate())} ${two(at3.getHours())}:${two(at3.getMinutes())}`;
+}
+var expiryLine = (seconds2) => `  Its link ends by itself ${shareExpiryWords(seconds2)} after it is shared. Copies people made by then stay theirs.`;
 function bytesText(n2) {
   if (n2 < 1e3) return `${n2} B`;
   const units = ["kB", "MB", "GB"];
@@ -112191,7 +112450,8 @@ function shareStatusText(view3) {
 The last try failed: ${view3.progress.error}` : "";
     const ended3 = view3.ended ? view3.ended.status === "removed" ? `
 Its link ${view3.ended.url} was taken down by the share service${view3.ended.reason ? `: ${view3.ended.reason}` : ""}${/[.!?]$/.test(view3.ended.reason ?? "") ? "" : "."}${view3.remote?.status === "pending" ? `
-The share service has restored it: share it again (open-artifacts share ${view3.id}) to make the same link live.` : ""}` : `
+The share service has restored it: share it again (open-artifacts share ${view3.id}) to make the same link live.` : ""}` : view3.ended.status === "expired" ? `
+Its link ${view3.ended.url} has expired. Sharing it again gives a new link.` : `
 Its link ${view3.ended.url} was stopped at the share service.` : "";
     return `${view3.id} is not shared to the web.${ended3}${failed2}`;
   }
@@ -112201,6 +112461,7 @@ Its link ${view3.ended.url} was stopped at the share service.` : "";
     `Anyone with the link can see it (read-only)${s.allow_copy ? " and copy it into their own Open Artifacts" : ""}.`,
     `Last updated ${s.updated_at}; ${s.auto ? "updates by itself 30 s after you stop changing it" : "updated only when you update it (open-artifacts share <id> --update)"}.`
   ];
+  if (s.expires_at) lines.push(shareLapsed(s.expires_at) ? `Its link's time is over (${localTime(s.expires_at)}).` : `Its link ends by itself at ${localTime(s.expires_at)} (${EXPIRES} changes that).`);
   if (s.flattened) lines.push(`It is shared as a page made with its type ${s.flattened}'s page, as the type was at its last update.`);
   if (s.template === false) lines.push("It does not name the template it was made with.");
   if (view3.behind) lines.push("It changed since: the link shows the last update (open-artifacts share <id> --update).");
@@ -112297,9 +112558,10 @@ async function shareCommand(target, io) {
     const { endpoint: at3, shares } = await io.call(WEB_SHARE_ROUTES.list, void 0, { all: all ? "1" : void 0, endpoint });
     if (json) return out({ endpoint: at3, shares });
     if (!shares.length) return out(`No shares at ${at3}.`);
-    return out(shares.map((s) => `${s.url}	${s.status}	${s.title}	${s.artifact ?? "(not on this computer)"}`).join("\n"));
+    const state = (s) => s.expired ? "expired" : s.status === "live" && s.expires_at ? `live until ${localTime(s.expires_at)}` : s.status;
+    return out(shares.map((s) => `${s.url}	${state(s)}	${s.title}	${s.artifact ?? "(not on this computer)"}`).join("\n"));
   }
-  const usageLine = "share <artifact id | url> [--update | --stop | --refresh | --status] [--auto on|off] [--copy | --no-copy] [--template on|off] [--yes] [--json] | share list [--all]";
+  const usageLine = "share <artifact id | url> [--update | --stop | --refresh | --status] [--auto on|off] [--copy | --no-copy] [--expires <n>h|<n>d|never] [--template on|off] [--yes] [--json] | share list [--all]";
   if (!target || target.startsWith("--")) throw usage(usageLine);
   const update = has3(args, "update");
   const stop = has3(args, "stop");
@@ -112310,11 +112572,13 @@ async function shareCommand(target, io) {
   const copy = has3(args, "copy");
   const noCopy = has3(args, "no-copy");
   const template = valueOf2(args, "template");
+  const expires = takeExpiry(args);
   if (auto !== void 0 && auto !== "on" && auto !== "off") throw usage("--auto on|off");
   if (template !== void 0 && template !== "on" && template !== "off") throw usage("--template on|off");
   if (copy && noCopy) throw usage("--copy or --no-copy, not both");
   if ([update, stop, refresh, statusOnly].filter(Boolean).length > 1) throw usage(usageLine);
   if (args.length) throw usage(`What is ${args.join(" ")}? ${usageLine}`);
+  if (expires !== void 0 && (stop || refresh || statusOnly)) throw usage(usageLine);
   const allowCopy = copy ? true : noCopy ? false : void 0;
   const show = (view4, said7) => out(json ? view4 : `${said7 ? `${said7}
 ` : ""}${shareStatusText(view4)}`);
@@ -112331,15 +112595,17 @@ async function shareCommand(target, io) {
   }
   const current = await io.call(WEB_SHARE_ROUTES.status, void 0, { id: target });
   const settings3 = async (view4) => {
-    if (auto === void 0 && (allowCopy === void 0 && template === void 0 || !view4.share)) return view4;
+    if (auto === void 0 && (allowCopy === void 0 && template === void 0 && expires === void 0 || !view4.share)) return view4;
     if (auto !== void 0) io.personOnly("share-auto", `open-artifacts share ${target} --auto ${auto}`);
     if (allowCopy !== void 0) io.personOnly("share-settings", `open-artifacts share ${target} --${allowCopy ? "copy" : "no-copy"}`);
     if (template !== void 0) io.personOnly("share-settings", `open-artifacts share ${target} --template ${template}`);
+    if (expires !== void 0) io.personOnly("share-settings", `open-artifacts share ${target}${expiryOption(expires)}`);
     return io.call(WEB_SHARE_ROUTES.settings, {
       id: target,
       ...auto !== void 0 ? { auto: auto === "on" } : {},
       ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {},
-      ...template !== void 0 && view4.share ? { template: template === "on" } : {}
+      ...template !== void 0 && view4.share ? { template: template === "on" } : {},
+      ...expires !== void 0 && view4.share ? { expires_in: expires } : {}
     });
   };
   if (update) {
@@ -112349,22 +112615,24 @@ async function shareCommand(target, io) {
     return show(view4, json ? void 0 : "Updated.");
   }
   if (current.share) {
-    if (auto === void 0 && allowCopy === void 0 && template === void 0) return show(current);
+    if (auto === void 0 && allowCopy === void 0 && template === void 0 && expires === void 0) return show(current);
     return show(await settings3(current));
   }
   if (!current.enabled) throw new OpenArtifactsError("share_disabled", "Sharing to the web is turned off on this computer.", { fix: "Turn it on: open-artifacts config set share.enabled true." });
-  io.personOnly("share-start", `open-artifacts share ${target}${noCopy ? " --no-copy" : ""}${auto ? ` --auto ${auto}` : ""}${template ? ` --template ${template}` : ""}`);
+  io.personOnly("share-start", `open-artifacts share ${target}${noCopy ? " --no-copy" : ""}${expiryOption(expires)}${auto ? ` --auto ${auto}` : ""}${template ? ` --template ${template}` : ""}`);
   const facts = await io.call(WEB_SHARE_ROUTES.facts, void 0, { id: target });
   if (!facts.signedIn) throw new OpenArtifactsError("unauthorized", `This computer is not signed in to the share service (${facts.endpoint}).`, { fix: "Sign in first: open-artifacts account login." });
   if (!facts.can_share && facts.refusal) throw new OpenArtifactsError(facts.refusal.code, facts.refusal.message);
   if (!yes2) {
+    const question = `${factsText(facts)}${expires ? `
+${expiryLine(expires)}` : ""}`;
     if (!io.interactive) throw new OpenArtifactsError("invalid_argument", `Nothing was shared: there is no terminal to ask at.
-${factsText(facts)}`, { fix: `Read the above, then run open-artifacts share ${target} --yes.` });
-    io.say(factsText(facts));
+${question}`, { fix: `Read the above, then run open-artifacts share ${target}${expiryOption(expires)} --yes.` });
+    io.say(question);
     const answer = (await io.ask("Share it? [y/N] ")).trim().toLowerCase();
     if (answer !== "y" && answer !== "yes") return out("Nothing was shared.");
   }
-  const started = await withProgress(io, current.id, io.call(WEB_SHARE_ROUTES.start, { id: target, ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {}, ...template ? { template: template === "on" } : {} }));
+  const started = await withProgress(io, current.id, io.call(WEB_SHARE_ROUTES.start, { id: target, ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {}, ...template ? { template: template === "on" } : {}, ...expires !== void 0 ? { expires_in: expires } : {} }));
   const view3 = auto === "on" ? await settings3(started) : started;
   return show(view3, json ? void 0 : "Shared.");
 }
@@ -112563,6 +112831,7 @@ function cardLine(card, lingering = false, role) {
     ...(t.shared === null || t.owner) && !t.links ? [] : [t.access + (t.role && t.sync === "snapshot" ? ` ${t.role}` : "")],
     ...t.guests === false && t.access === "link" ? ["anyone signed in with the link"] : [],
     ...t.redirectedFrom ? [`was the snapshot ${t.redirectedFrom}, which redirects here`] : [],
+    ...t.expires_at && !lingering ? [shareLapsed(t.expires_at) ? "expired" : `ends ${localTime(t.expires_at)}`] : [],
     ...t.behind ? ["changed since"] : [],
     ...lingering ? ["site turned off"] : []
   ].join("	");
@@ -112584,6 +112853,7 @@ function convertText(convert, title, site) {
     ...convert.steps.map((step2) => `  ${step2}`)
   ].join("\n");
 }
+var onlySnapshots = () => new OpenArtifactsError("unsupported", "Only the link of a snapshot can end by itself after a time. Nothing was shared.", { fix: "Share it as a snapshot (--sync snapshot), or without --expires." });
 function liveFactsText(facts, title) {
   const live = facts.live;
   return [
@@ -112603,12 +112873,12 @@ async function siteShareCommand(target, rawSite, json, io) {
     if (!shares.length) return out(site ? `Nothing shared on ${site}.` : "Nothing shared.");
     const where2 = (t) => {
       if (t.site === LOCAL_SITE) return t.shared === false ? "(links off)" : "(on this network)";
-      const address3 = t.url ?? "(no link yet)";
+      const address3 = `${t.url ?? "(no link yet)"}${t.expires_at ? ` (ends ${localTime(t.expires_at)})` : ""}`;
       return t.shared === false ? `${address3} (sync only)` : t.shared === null ? `${address3} (sharing unconfirmed)` : address3;
     };
     return out(shares.map((s) => `${s.target.site}	${s.target.sync}	${where2(s.target)}	${s.title}	${s.artifact ?? "(not on this computer)"}`).join("\n"));
   }
-  const usageLine = "share <artifact id | url> --site <site> [--sync snapshot|live] [--access link|restricted|public] [--role viewer|commenter|editor] [--no-copy] [--auto on|off] [--template on|off] [--with-type] [--data] [--yes] | --update | --status | --refresh | --stop | --auto on|off | --copy | --no-copy | --template on|off [--site <site>] | share list --site <site>";
+  const usageLine = "share <artifact id | url> --site <site> [--sync snapshot|live] [--access link|restricted|public] [--role viewer|commenter|editor] [--no-copy] [--expires <n>h|<n>d|never] [--auto on|off] [--template on|off] [--with-type] [--data] [--yes] | --update | --status | --refresh | --stop | --auto on|off | --copy | --no-copy | --template on|off | --expires <n>h|<n>d|never [--site <site>] | share list --site <site>";
   if (!target || target.startsWith("--")) throw usage(usageLine);
   const update = has3(args, "update");
   const stop = has3(args, "stop");
@@ -112629,12 +112899,13 @@ async function siteShareCommand(target, rawSite, json, io) {
   const sync = valueOf2(args, "sync");
   const access = valueOf2(args, "access");
   const role = valueOf2(args, "role");
+  const expires = takeExpiry(args);
   if (sync !== void 0 && sync !== "snapshot" && sync !== "live") throw usage("--sync snapshot|live");
   if (access !== void 0 && access !== "link" && access !== "restricted" && access !== "public") throw usage("--access link|restricted|public");
   if (role !== void 0 && role !== "viewer" && role !== "commenter" && role !== "editor") throw usage("--role viewer|commenter|editor");
   if (copy && noCopy) throw usage("--copy or --no-copy, not both");
   if ([update, stop, statusOnly, refresh].filter(Boolean).length > 1) throw usage(usageLine);
-  if ((update || stop || statusOnly || refresh) && (sync || access || role || noCopy || copy || auto || template || withType || data)) throw usage(usageLine);
+  if ((update || stop || statusOnly || refresh) && (sync || access || role || noCopy || copy || auto || template || withType || data || expires !== void 0)) throw usage(usageLine);
   if (args.length) throw usage(`What is ${args.join(" ")}? ${usageLine}`);
   const at3 = site ? ` --site ${site}` : "";
   const show = (view4, said7, requested = "viewer") => out(json ? { ...view4, sites: view4.sites.map((card) => commandCard(card, requested)), lingering: view4.lingering.map((card) => commandCard(card)) } : `${said7 ? `${said7}
@@ -112667,25 +112938,28 @@ async function siteShareCommand(target, rawSite, json, io) {
     if (auto !== void 0) io.personOnly("share-auto", `open-artifacts share ${target} --auto ${auto} --site ${on}`);
     if (allowCopy !== void 0) io.personOnly("share-settings", `open-artifacts share ${target} --${allowCopy ? "copy" : "no-copy"} --site ${on}`);
     if (template !== void 0) io.personOnly("share-settings", `open-artifacts share ${target} --template ${template} --site ${on}`);
+    if (expires !== void 0) io.personOnly("share-settings", `open-artifacts share ${target}${expiryOption(expires)} --site ${on}`);
     return io.call(SHARES_ROUTES.settings, {
       id: target,
       site: on,
       ...auto !== void 0 ? { auto: auto === "on" } : {},
       ...allowCopy !== void 0 ? { allow_copy: allowCopy } : {},
-      ...template !== void 0 ? { template: template === "on" } : {}
+      ...template !== void 0 ? { template: template === "on" } : {},
+      ...expires !== void 0 ? { expires_in: expires } : {}
     });
   };
   const settingsSaid = () => [
     auto !== void 0 ? `Automatic updates ${auto}.` : "",
     allowCopy !== void 0 ? `Copying ${allowCopy ? "allowed" : "not allowed"}.` : "",
-    template !== void 0 ? `Its template ${template === "on" ? "named" : "not named"} from its next update.` : ""
+    template !== void 0 ? `Its template ${template === "on" ? "named" : "not named"} from its next update.` : "",
+    expires !== void 0 ? expires === null ? "Its link does not end by itself." : `Its link ends by itself ${shareExpiryWords(expires)} from now.` : ""
   ].filter(Boolean).join(" ");
   if (update) {
     io.personOnly("share-update", `open-artifacts share ${target} --update${at3}`);
     const view4 = await io.call(SHARES_ROUTES.update, { id: target, ...site ? { site } : {} });
     return show(view4, json ? void 0 : "Updated.");
   }
-  if ((auto !== void 0 || allowCopy !== void 0 || template !== void 0) && !sync && !access && !role && !withType && !data) {
+  if ((auto !== void 0 || allowCopy !== void 0 || template !== void 0 || expires !== void 0) && !sync && !access && !role && !withType && !data) {
     const { card } = await sharedOn();
     if (card?.target) {
       const view4 = await settings3(card.site.id);
@@ -112703,15 +112977,17 @@ async function siteShareCommand(target, rawSite, json, io) {
     }
     return show({ ...view4, sites: selected, lingering: [] }, said7, role ?? "viewer");
   };
-  const command = `open-artifacts share ${target} --site ${chosen}${sync ? ` --sync ${sync}` : ""}${access ? ` --access ${access}` : ""}${role ? ` --role ${role}` : ""}${noCopy ? " --no-copy" : ""}${auto ? ` --auto ${auto}` : ""}${template ? ` --template ${template}` : ""}${withType ? " --with-type" : ""}${data ? " --data" : ""}`;
+  const command = `open-artifacts share ${target} --site ${chosen}${sync ? ` --sync ${sync}` : ""}${access ? ` --access ${access}` : ""}${role ? ` --role ${role}` : ""}${noCopy ? " --no-copy" : ""}${expiryOption(expires)}${auto ? ` --auto ${auto}` : ""}${template ? ` --template ${template}` : ""}${withType ? " --with-type" : ""}${data ? " --data" : ""}`;
   if (withType) io.personOnly("type-publish", command);
   if (data) io.personOnly("data", command);
   if (chosen === LOCAL_SITE) {
+    if (expires) throw onlySnapshots();
     io.personOnly("share-start", command);
     const view4 = await io.call(SHARES_ROUTES.start, { id: target, site: chosen, ...access ? { access } : {}, ...role ? { role } : {} });
     return started(view4, "Shared on this network.");
   }
   const facts = await io.call(SHARES_ROUTES.facts, void 0, { id: target, site: chosen, sync });
+  if (expires && facts.sync !== "snapshot") throw onlySnapshots();
   if (facts.convert) {
     io.personOnly("share-start", command);
     if (facts.sync === "live" && !facts.live?.signedIn) throw new OpenArtifactsError("unauthorized", `This computer is not signed in to ${chosen} for live artifacts.`, { fix: `Sign in first: open-artifacts site login ${chosen} --sync live.` });
@@ -112725,7 +113001,9 @@ async function siteShareCommand(target, rawSite, json, io) {
     if (!snapshot.can_share && snapshot.refusal) throw new OpenArtifactsError(snapshot.refusal.code, snapshot.refusal.message);
   }
   if (!yes2) {
-    const question = facts.convert ? convertText(facts.convert, target, chosen) : facts.sync === "live" ? liveFactsText(facts, target) : factsText(facts.snapshot);
+    const asked2 = facts.convert ? convertText(facts.convert, target, chosen) : facts.sync === "live" ? liveFactsText(facts, target) : factsText(facts.snapshot);
+    const question = `${asked2}${expires ? `
+${expiryLine(expires)}` : ""}`;
     const nothing = facts.convert ? "Nothing was changed" : "Nothing was shared";
     if (!io.interactive) throw new OpenArtifactsError("invalid_argument", `${nothing}: there is no terminal to ask at.
 ${question}`, { fix: `Read the above, then run ${command} --yes.` });
@@ -112741,6 +113019,7 @@ ${question}`, { fix: `Read the above, then run ${command} --yes.` });
     ...role ? { role } : {},
     ...noCopy ? { allow_copy: false } : {},
     ...template ? { template: template === "on" } : {},
+    ...expires !== void 0 ? { expires_in: expires } : {},
     ...withType ? { withType: true } : {},
     ...data ? { data: true } : {}
   });
@@ -116602,6 +116881,9 @@ open-artifacts share <id|url> --update | --stop | --refresh | --status | --auto 
                                                      a new revision now (only what changed is sent), stop sharing (the
                                                      link stops working), read it again, show it, update by itself 30 s
                                                      after you stop changing it, let viewers copy it or not
+open-artifacts share <id|url> --expires <n>h|<n>d|never   when its link ends by itself, counted from now: any number of
+                                                     hours or days (also at the first share; a new revision never moves
+                                                     it). It ends like --stop: shared again, it gets a new link
 open-artifacts share <id|url> --template on|off       made with a template: whether the share names it (from its next
                                                      update; also at the first share)
 open-artifacts share list [--all] [--json]            your shares at the share service
@@ -116612,7 +116894,8 @@ open-artifacts site add <url> [--name <name>] [--no-browser] [--insecure-http]  
 open-artifacts site remove <site> [--force] | default <site>|--clear | enable <site> | disable <site> [--stop-shares]
 open-artifacts site login <site> [--sync snapshot|live] [--no-browser] | logout <site>
 open-artifacts share <id|url> --site <site> [--sync snapshot|live] [--access link|restricted|public]
-                     [--role viewer|commenter|editor] [--no-copy] [--with-type] [--data] [--yes]   share it on a site
+                     [--role viewer|commenter|editor] [--no-copy] [--expires <n>h|<n>d|never] [--with-type] [--data] [--yes]
+                                                     share it on a site
 open-artifacts share <id|url> --update | --status | --stop [--site <site>]   on a site; share list --site <site>
 open-artifacts folder list | show <id> | create <name> [--in <folder>] [--description <text>] [--project [<dir>]]
                      [--session <id> --harness <app>] [--follow off|suggest|auto] [<artifact>…]   library folders
