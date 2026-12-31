@@ -36,6 +36,8 @@
     "images_unavailable",
     /** The source cannot run page tools. */
     "tools_unavailable",
+    /** The call asks to search the web and the page does not declare it, or the source refused the search. */
+    "web_search_unavailable",
     /** Too many calls at once or this hour, or the source's own rate limit. */
     "rate_limited",
     /** The source refused the key: the person must fix it in the model settings. */

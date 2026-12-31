@@ -1,5 +1,142 @@
 "use strict";
 (() => {
+  // packages/server-sdk/src/frame/client/letter-key.ts
+  var LAST_LATIN_LETTER = 591;
+  var typesLetter = (ev, letter) => ev.key.toLowerCase() === letter.toLowerCase() || ev.keyCode === letter.toUpperCase().charCodeAt(0) && ev.key.charCodeAt(0) > LAST_LATIN_LETTER;
+
+  // packages/server-sdk/src/frame/client/shell/print.ts
+  var READY_MS = 6e4;
+  var PLAIN_READY_MS = 3e3;
+  var MAX_HEIGHT = 5e5;
+  var MAX_SHEETS = 500;
+  var PAPER_WIDTH = { portrait: 816, landscape: 1056 };
+  var PAPER_MARGIN = 32;
+  var DIALOG_MS = 500;
+  var OPENING_MS = 1e3;
+  var LOADING_MS = 6e4;
+  var LOADING_LOOK_MS = 250;
+  var finite = (value) => typeof value === "number" && Number.isFinite(value) ? value : 0;
+  var frameRule = (declarations) => `#stage iframe[data-printing]{${declarations}}`;
+  var paperWidth = (paper) => PAPER_WIDTH[paper.isLandscape ? "landscape" : "portrait"];
+  var paperWidthRule = (paper) => frameRule(`width:${paperWidth(paper)}px!important;margin-inline:auto!important`);
+  function pageRule(size, isMarginless, paper) {
+    const margin = isMarginless ? 0 : PAPER_MARGIN;
+    if (paper && size.sheet >= size.height) return `${paper.isLandscape ? "@page{size:landscape}" : ""}${isMarginless ? "@page{margin:0}" : ""}`;
+    return `@page{size:${size.width + 2 * margin}px ${Math.ceil(size.sheet) + 2 * margin}px;margin:${margin}px}`;
+  }
+  function sheetRules(answer, frameWidth, paper) {
+    const height = Math.min(Math.ceil(finite(answer.h)), MAX_HEIGHT);
+    const sheet = Math.min(Math.max(finite(answer.page), height / MAX_SHEETS), height);
+    const width = paper ? paperWidth(paper) : Math.ceil(frameWidth);
+    if (!(width > 0) || !(sheet > 0)) return null;
+    return `${pageRule({ width, height, sheet }, paper !== void 0 && answer.bleed === true, paper)}@media print{#stage iframe:not([data-printing]){display:none}${frameRule(`display:block;height:${height - 1}px!important`)}}`;
+  }
+  function printedHeight(said, frameHeight) {
+    const height = Math.round(finite(said));
+    return height > 0 ? Math.min(Math.max(height, frameHeight), MAX_HEIGHT) : 0;
+  }
+  async function untilLoaded() {
+    const giveUpAt = performance.now() + LOADING_MS;
+    while (document.readyState !== "complete" && / (Chrome|Firefox)\//.test(navigator.userAgent) && performance.now() < giveUpAt) {
+      await new Promise((resolve) => setTimeout(resolve, LOADING_LOOK_MS));
+    }
+  }
+  var FramePrint = class {
+    #host;
+    #job = null;
+    constructor(host) {
+      this.#host = host;
+    }
+    /** The page is still laying itself out: another print has to wait. */
+    get isBusy() {
+      return this.#job !== null && !this.#job.isPrinting;
+    }
+    has(request) {
+      return this.#job !== null && this.#job.request === request;
+    }
+    /** Asks the page to lay itself out for paper. `declared`: its own `print` format, with what else the command says. */
+    start(request, declared) {
+      this.end(false, "done");
+      const frame = this.#host.frame();
+      if (!frame) return this.#host.ended(request, "failed");
+      const style = document.createElement("style");
+      document.head.append(style);
+      const timer = declared ? setTimeout(() => this.end(false, "failed"), READY_MS) : setTimeout(() => void this.#print(null), PLAIN_READY_MS);
+      this.#job = { request, frame, style, timer, isReleased: false, isPrinting: false, hasOpened: false, dialog: new AbortController(), ...!declared && { paper: { isLandscape: false } } };
+      this.#host.command({ ...declared ?? { plain: true }, cmd: "export", format: "print", request, sender: "viewer" });
+    }
+    /** The page's `__frame_print_ready`: it wants a frame as wide as paper (`narrow`), or is laid out. */
+    answered(message) {
+      const job = this.#job;
+      if (!job || job.isPrinting || job.request !== message.request) return;
+      if (message.narrow !== true) return void this.#print(message);
+      if (!job.paper) return;
+      job.paper = { isLandscape: message.landscape === true };
+      job.frame.dataset.printing = "";
+      job.style.textContent = paperWidthRule(job.paper);
+    }
+    /** The print is over, or did not come to be: the page goes back to the screen. */
+    end(hasPrinted, how) {
+      const job = this.#job;
+      if (!job) return;
+      this.#job = null;
+      clearTimeout(job.timer);
+      job.dialog.abort();
+      this.#release(job, hasPrinted);
+      this.#host.ended(job.request, job.hasOpened ? "done" : how);
+    }
+    #release(job, hasPrinted) {
+      if (job.isReleased) return;
+      job.isReleased = true;
+      job.style.remove();
+      delete job.frame.dataset.printing;
+      this.#host.toPage({ __frame_print_done: true, printed: hasPrinted });
+    }
+    /** Prints the page on the sheets it answered. The shell's own print does without: the page as it stands. */
+    async #print(answer) {
+      const job = this.#job;
+      if (!job) return;
+      clearTimeout(job.timer);
+      job.isPrinting = true;
+      const { frame, paper, style } = job;
+      const mayExport = await this.#host.mayExport();
+      if (job !== this.#job) return;
+      const rules = answer && sheetRules(answer, frame.getBoundingClientRect().width, paper);
+      if (!mayExport) return this.end(false, "declined");
+      if (!(rules || paper)) return this.end(false, "failed");
+      if (rules) {
+        frame.dataset.printing = "";
+        style.textContent = rules + (paper ? paperWidthRule(paper) : "");
+      } else {
+        this.#release(job, false);
+      }
+      await untilLoaded();
+      if (job !== this.#job) return;
+      this.#openDialog(job);
+      if (rules && paper) style.textContent = `${rules}@media print{${paperWidthRule(paper)}}`;
+    }
+    /** In some apps, and in a frame that may open no dialogs, `print()` does nothing and does not say so. */
+    #openDialog(job) {
+      const { signal } = job.dialog;
+      const onOpen = () => {
+        job.hasOpened = true;
+        this.#host.opened(job.request);
+      };
+      addEventListener("beforeprint", onOpen, { signal, once: true });
+      addEventListener("afterprint", () => this.end(true, "done"), { signal });
+      const calledAt = performance.now();
+      let hasStayed = false;
+      try {
+        window.print();
+        hasStayed = performance.now() - calledAt > DIALOG_MS;
+      } catch {
+      }
+      setTimeout(() => {
+        if (job === this.#job && !job.hasOpened) this.end(hasStayed, hasStayed ? "done" : "blocked");
+      }, OPENING_MS);
+    }
+  };
+
   // packages/server-sdk/src/frame/client/shell.ts
   (() => {
     "use strict";
@@ -27,6 +164,8 @@
     const embedAsked = params.get("open_artifacts_embed") === "1";
     let embedded = embedAsked && loopbackOuter();
     const cardRead = params.get("open_artifacts_card") === "read";
+    const within = embedAsked || params.has("open_artifacts_card") || params.has("open_artifacts_card_fit");
+    const openPath = pageAt(params.get("path"));
     const cardHeight = () => !cardRead && !embedAsked && !session?.snapshot && loopbackOuter() && params.get("open_artifacts_card_fit") === "1";
     const client = randomId(16);
     const api = (name) => {
@@ -43,9 +182,13 @@
     const SNAPSHOT_HOLD_MS = 5e3;
     const RELOAD_CAPTURE_MS = 250;
     const HOT_SNAPSHOT_MS = 1500;
+    const COMPOSING_MS = 1750;
+    const LAST_SHOWN_MS = 6e3;
     const HOT_VERDICT_MS = 2e3;
     const BLOCKED_NOTICE_MS = 5e3;
     const COMMENT_SHORTCUT = { id: "toggle_comment_mode", key: "KeyC", alt: true, skipInEditable: true };
+    const isMac = /^(?:Mac|iP)/.test(navigator.platform);
+    const PRINT_SHORTCUT = { id: "print", key: "p", ...isMac ? { meta: true } : { ctrl: true } };
     const MAX_EMBED_INPUT_BYTES = 262144;
     const MAX_EMBED_EMIT_BYTES = 65536;
     const MAX_EMBED_HEIGHT = 1e5;
@@ -55,6 +198,8 @@
     let session = null;
     let frame = null;
     let leaving = null;
+    let drawn = false;
+    let shownTimer;
     let pageWin = null;
     let contentOrigin = "";
     let ver = "";
@@ -107,6 +252,10 @@
         answer = await fetch(api("session"), { credentials: "same-origin", cache: "no-store" });
       } catch {
         return false;
+      }
+      if (session?.guest && (answer.status === 401 || answer.status === 403)) {
+        location.reload();
+        return true;
       }
       refusals = answer.status === 401 || answer.status === 403 ? refusals + 1 : 0;
       const now = answer.ok ? await answer.json().catch(() => null) : null;
@@ -165,6 +314,10 @@
         read = permissionRead;
         next = await read;
       }
+      if (next && session.guest && (next.me.id !== session.me.id || next.grants.join() !== session.grants.join())) {
+        location.reload();
+        return false;
+      }
       if (!next || next.id !== session.id || next.me.id !== session.me.id) {
         if (forExport) toast("Could not confirm export permission. Try again.");
         return false;
@@ -201,7 +354,7 @@
         scheduleRerun();
         refreshSharing();
         if (typeof m.brokerGen === "number" && m.brokerGen !== gen) void rewired({ t: "rewired", brokerGen: m.brokerGen, caps: session?.grants ?? [], reason: "type" });
-        else if (m.ver && ver && m.ver !== ver && m.ver !== deferredVer) updatePage(m.ver, null);
+        else if (m.ver && ver && m.ver !== ver && m.ver !== deferredVer) void filesChanged(m.ver, null);
       } else if (m.t === "db") {
         const paths = Array.isArray(m.paths) ? m.paths : [];
         for (const [id, s] of subs) if (!paths.length || paths.some((p) => touches(s, p))) rerun.add(id);
@@ -216,7 +369,7 @@
           ver = m.ver;
           return;
         }
-        updatePage(m.ver, m.paths);
+        void filesChanged(m.ver, m.paths);
       } else if (m.t === "permissions") {
         refreshSharing();
       } else if (m.t === "comments") {
@@ -237,6 +390,16 @@
       if (m.reason !== "type") return;
       await syncDevices();
       reloadPage(session?.ver ?? ver);
+    }
+    let filesChanges = 0;
+    async function filesChanged(v, paths) {
+      const n = ++filesChanges;
+      if (!frameDevices.length) return updatePage(v, paths);
+      const had = deviceAllow(frameDevices);
+      await syncDevices();
+      if (n !== filesChanges) return;
+      if (deviceAllow(Object.keys(devices).filter((name) => deviceState(name) === "granted")) === had) return updatePage(v, null);
+      reloadPage(v, true);
     }
     function touches(sub, docPath) {
       if (sub.kind === "doc") return sub.path === docPath;
@@ -281,7 +444,13 @@
       } catch {
       }
     }
-    const pageUrl = (v) => `${contentOrigin}/_f/${encodeURIComponent(v)}/${location.hash}`;
+    const pageUrl = (v) => `${contentOrigin}/_f/${encodeURIComponent(v)}/${openPath}${location.hash}`;
+    function pageAt(path) {
+      if (!path || path.length > 2e3 || /[\s#\\]/.test(path)) return "";
+      const folder = "http://page.invalid/folder/";
+      const { href } = new URL(path.replace(/^\/+/, "./"), folder);
+      return href.startsWith(folder) ? href.slice(folder.length) : "";
+    }
     let devices = {};
     let deviceStates = {};
     let frameDevices = [];
@@ -403,14 +572,14 @@
       f.referrerPolicy = "origin";
       if (session?.sandbox) f.setAttribute("sandbox", session.sandbox);
       const own = !session?.snapshot && !embedAsked && !params.has("open_artifacts_card") && window.parent === window.top;
-      f.name = JSON.stringify({ tab: pageTab, ...own ? { keep: true } : {} });
+      f.name = JSON.stringify({ tab: pageTab, ...own ? { keep: true } : {}, ...within ? { within: true } : {}, ...openPath ? { path: openPath } : {} });
       f.src = pageUrl(v);
       f.addEventListener("load", () => {
         if (f !== frame) return;
         const spoke = pageSpoke;
         if (!pageSpoke) forgetOverlays();
         pageSpoke = false;
-        takeOver();
+        if (!spoke || !revealHeld) takeOver();
         dropSamples(spoke ? pageDoc : void 0);
         pageWin = f.contentWindow;
         chrome.answered = 0;
@@ -460,7 +629,7 @@
       ver = nextVer;
       deferredVer = null;
       const n = ++reloads;
-      if (fresh || !ready || !pageWin) return loadPageAgain(n);
+      if (fresh || leaving || !pageWin || !(ready || drawn)) return loadPageAgain(n);
       let went = false;
       const go = () => {
         if (went) return;
@@ -469,12 +638,17 @@
         loadPageAgain(n);
       };
       const waiting = new Set(hotWants.snapshot ? ["state", "snapshot"] : ["state"]);
+      let timer = setTimeout(go, hotWants.snapshot ? HOT_SNAPSHOT_MS : RELOAD_CAPTURE_MS);
       captures.set(n, (part) => {
+        if (part === "held") {
+          clearTimeout(timer);
+          timer = setTimeout(go, COMPOSING_MS);
+          return;
+        }
         waiting.delete(part);
         if (!waiting.size) go();
       });
       toPage({ __frame_hot_capture: true, gen: n, timeoutMs: HOT_SNAPSHOT_MS - 250 });
-      setTimeout(go, hotWants.snapshot ? HOT_SNAPSHOT_MS : RELOAD_CAPTURE_MS);
     }
     function loadPageAgain(n) {
       if (!frame || n !== reloads) return;
@@ -482,6 +656,8 @@
       ready = false;
       revealed = false;
       revealHeld = false;
+      drawn = false;
+      clearTimeout(shownTimer);
       hotWants = { snapshot: false, accept: false };
       updates++;
       shows(null);
@@ -497,7 +673,7 @@
       views?.setMovable(false);
       chrome.snapshot = null;
       lastSnapshotText = "";
-      endPrint(false, "failed");
+      printer.end(false, "failed");
       chrome.pendingExport = null;
       const last = frame;
       frame = pageFrame(nextVer);
@@ -510,11 +686,13 @@
       sendReport();
     }
     function takeOver() {
+      clearTimeout(shownTimer);
       if (!leaving || !frame) return;
       const focused = document.activeElement === leaving;
       leaving.remove();
       leaving = null;
       if (focused) frame.focus();
+      toPage({ __frame_in_front: true });
     }
     function armReadyTimer() {
       if (readyTimer) clearTimeout(readyTimer);
@@ -530,12 +708,17 @@
     function reveal() {
       if (revealed) return;
       revealed = true;
+      takeOver();
       shows("revealed");
       toPage({ __frame_revealed: true });
+      askForSelection();
+      tellHostKeys(true);
       toPage({ __frame_size_poke: true });
     }
     const theme = () => matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    const hostVisible = () => document.visibilityState !== "hidden";
+    const hostShown = () => outerHello?.shown !== false;
+    const hostVisible = () => document.visibilityState !== "hidden" && hostShown();
+    const tellVisible = () => toPage({ __frame_host_visible: { visible: hostVisible(), shown: hostShown() } });
     function initMessage() {
       const s = session;
       const capabilities = {};
@@ -551,17 +734,19 @@
           usable: [...s.grants, ...Object.keys(s.stubs)],
           theme: theme(),
           hostVisible: hostVisible(),
+          hostShown: hostShown(),
+          inFront: !leaving,
+          ...asked(),
           hostOverlays: [],
           hostSides: {},
-          // Alt+C for comment mode, also while the page has focus.
-          hostKeys: s.comments?.available ? [COMMENT_SHORTCUT] : [],
+          hostKeys: hostKeys(),
           hot: { gen: 0, phase: "final", from: null },
           capBudgets: DEFAULT_CAP_BUDGETS,
           capWants: true,
           brokerGen: gen,
           client,
           // Shown inside another page artifact: the input it gave so far (changes follow as `__frame_embed_input`).
-          ...embedded ? { embed: { embedded: true, input: embedInput.value } } : {},
+          ...embedded ? { embed: { embedded: true, input: embedInput.value, ...embedder ? { host: embedder } : {} } } : {},
           ...cardHeight() ? { measureCard: true } : {}
         }
       };
@@ -587,7 +772,6 @@
       }
       if (frame && ev.source === frame.contentWindow && ev.origin === contentOrigin) {
         pageWin = ev.source;
-        takeOver();
         void fromPage(m, ev.userActivation?.isActive === true);
         return;
       }
@@ -598,9 +782,12 @@
       if (m.__frame_connect === true) {
         forgetOverlays();
         pageSpoke = true;
+        clearTimeout(shownTimer);
+        if (leaving) shownTimer = setTimeout(takeOver, LAST_SHOWN_MS);
         toPage(initMessage());
         toPage(viewportMessage());
-        toPage({ __frame_host_visible: { visible: hostVisible() } });
+        tellVisible();
+        selectionAsked = false;
         sendRoomState();
         sendCommentsState();
         if (comments.on) reportMode();
@@ -611,6 +798,15 @@
       if (m.__frame_cap_want === true) return answerWant(m);
       if (m.__frame_hot_state === true) {
         if (typeof m.gen === "number") captures.get(m.gen)?.("state");
+        return;
+      }
+      if (m.__frame_hot_held === true) {
+        if (typeof m.gen === "number") captures.get(m.gen)?.("held");
+        return;
+      }
+      if (m.__frame_drawn === true) {
+        drawn = true;
+        if (!revealHeld) takeOver();
         return;
       }
       if (m.__frame_hot_snapshot === true) {
@@ -650,6 +846,7 @@
       if (m.__frame_reveal_ready === true) {
         revealHeld = false;
         if (ready) reveal();
+        else if (drawn) takeOver();
         return;
       }
       if (m.__frame_flags_ask === true) return toPage({ __frame_flags: true, values: session?.flags ?? {} });
@@ -659,8 +856,9 @@
       }
       if (m.__frame_chrome_hello === true) return chromeHello();
       if (m.__frame_chrome_report === true) return chromeReport(m.snapshot);
-      if (m.__frame_chrome_decline === true) return printing?.request === m.request ? endPrint(false, "declined") : exportEnded(m.request, "declined");
-      if (m.__frame_print_ready === true) return printReady(m);
+      if (m.__frame_chrome_decline === true) return printer.has(m.request) ? printer.end(false, "declined") : exportEnded(m.request, "declined");
+      if (m.__frame_print_ready === true) return printer.answered(m);
+      if (isObj(m.__frame_markdown)) return saveMarkdown(m.__frame_markdown);
       if (isObj(m.__fr)) return reviewHeard(m.__fr);
       if (isObj(m.__ft_status)) return toOuter({ openArtifacts: "translate_status", status: m.__ft_status });
       if (isObj(m.__ft_xl)) {
@@ -708,18 +906,26 @@
         frame?.toggleAttribute("data-page-ring", m.__frame_page_ring);
         return;
       }
-      if (m.__frame_embed_size === true) return embedSize(m.height);
+      if (m.__frame_embed_size === true) return embedSize(m.height, m.fills === true);
+      if (typeof m.__frame_embed_part === "boolean") return void (within && toOuter({ openArtifacts: "embed_part", found: m.__frame_embed_part }));
+      if (m.__frame_page_height !== void 0) return pageHeight(m.__frame_page_height);
       if (m.__frame_embed_emit === true) return embedEmit(m.data);
       if (m.__frame_embed_escape === true) return passEscape();
+      if (m.__frame_card_hello === true) return tellCardTakes();
+      if (m.__frame_card_key !== void 0) return void (frameHasKeys() && toOuter({ openArtifacts: "card_key", key: m.__frame_card_key }));
+      if (m.__frame_card_gesture !== void 0) return toOuter({ openArtifacts: "card_gesture", gesture: m.__frame_card_gesture });
+      if (m.__frame_selected !== void 0) return offerComment(m.__frame_selected);
       if (m.__frame_embed_show === true) return showOverlay(m);
       if (m.__frame_embed_place === true) return placeOverlay(m);
       if (m.__frame_embed_drop === true) return dropOverlay(m.key);
       if (m.__frame_embed_open === true) {
         const held = overlays.get(m.key);
-        if (held) openFromPage({ url: new URL(`/a/${encodeURIComponent(held.id)}${held.part}`, outerOrigin).href, newTab: true });
+        if (held) openFromPage({ url: artifactAt(held.id, held.part, held.path).href, newTab: true });
         return;
       }
     }
+    const askedEmbedder = params.get("open_artifacts_host") ?? "";
+    const embedder = ARTIFACT_ID.test(askedEmbedder) ? askedEmbedder : "";
     const embedInput = { value: null, text: "null" };
     function jsonOf(value, max) {
       let text;
@@ -739,19 +945,34 @@
       embedInput.text = next.text;
       toPage({ __frame_embed_input: true, input: next.value });
     }
-    function embedSize(height) {
+    function embedSize(height, fills) {
       if (!embedded && !cardHeight()) return;
       if (height !== null && (typeof height !== "number" || !Number.isFinite(height) || height < 0 || height > MAX_EMBED_HEIGHT)) return;
-      toOuter({ openArtifacts: "embed_size", height });
+      toOuter({ openArtifacts: "embed_size", height, ...height === null && fills ? { fills: true } : {} });
     }
     function embedEmit(data) {
       const json = embedded ? jsonOf(data, MAX_EMBED_EMIT_BYTES) : null;
       if (json) toOuter({ openArtifacts: "embed_emit", data: json.value });
     }
     function passEscape() {
-      if (frame && document.activeElement === frame && document.hasFocus()) toOuter({ openArtifacts: "embed_escape" });
+      if (comments.on || comments.listOpen || views?.open()) return;
+      if (frameHasKeys()) toOuter({ openArtifacts: "embed_escape" });
     }
-    const EMBED_PART = /^#[^\s#]{1,512}$/;
+    const frameHasKeys = () => frame !== null && document.activeElement === frame && document.hasFocus();
+    let cardTakes = null;
+    function tellCardTakes() {
+      if (cardTakes) toPage({ __frame_card_takes: cardTakes });
+    }
+    function passFocus() {
+      if (!cardTakes) return;
+      setTimeout(() => {
+        if (!frame || !document.hasFocus() || document.activeElement !== document.body && document.activeElement !== frame) return;
+        frame.blur();
+        frame.focus({ preventScroll: true });
+      });
+    }
+    window.addEventListener("focus", passFocus);
+    const EMBED_PART = /^#(?:[^\s#]{1,512}|\/[^\s#]{0,1023})$/;
     async function resolveEmbed(a) {
       if (session?.snapshot) throw { code: "snapshot", message: "A snapshot shows no embedded artifacts." };
       if (embedded) throw { code: "nested", message: "An embedded page cannot embed another artifact." };
@@ -762,11 +983,18 @@
       if (typeof found?.id !== "string" || !found.id || part && !EMBED_PART.test(part)) {
         throw { code: "upstream_error", message: "The artifact could not be found." };
       }
-      const path = `/a/${encodeURIComponent(found.id)}`;
-      const url = new URL(path, outerOrigin);
+      const open = artifactAt(found.id, part, found.path);
+      const url = new URL(open);
       url.search = `toolbar=0&ask=0&open_artifacts_embed=1${a.editable === false ? "&open_artifacts_card=read" : ""}`;
+      if (session) url.searchParams.set("open_artifacts_host", session.id);
+      if (found.path) url.searchParams.set("path", found.path);
+      return { id: found.id, type: String(found.type ?? ""), title: String(found.title ?? ""), url: url.href, open: open.href };
+    }
+    function artifactAt(id, part, path) {
+      const url = new URL(`/a/${encodeURIComponent(id)}`, outerOrigin);
+      if (path) url.searchParams.set("path", path);
       url.hash = part;
-      return { id: found.id, type: String(found.type ?? ""), title: String(found.title ?? ""), url: url.href, open: `${outerOrigin}${path}${part}` };
+      return url;
     }
     const overlays = /* @__PURE__ */ new Map();
     let pageDoc = 0;
@@ -796,6 +1024,7 @@
         type: typeof found.type === "string" ? found.type : "",
         title: typeof found.title === "string" ? found.title : "",
         part,
+        path: typeof found.path === "string" ? found.path : void 0,
         editable: a.editable !== false,
         shown: null,
         place: null
@@ -817,7 +1046,7 @@
     }
     function sendFrame(key, o) {
       if (!o.shown) return;
-      toOuter({ openArtifacts: "embed_frame", key, id: o.id, type: o.type, title: o.title, part: o.part, editable: o.editable, scheme: o.shown.scheme, input: o.shown.input });
+      toOuter({ openArtifacts: "embed_frame", key, id: o.id, type: o.type, title: o.title, part: o.part, ...o.path ? { path: o.path } : {}, editable: o.editable, scheme: o.shown.scheme, input: o.shown.input });
     }
     function resendOverlays() {
       overlayBox = "";
@@ -862,8 +1091,10 @@
     }
     function coverChanged() {
       const now = shellCovers();
+      askForSelection();
       if (now === covering) return;
       covering = now;
+      if (!now) keyboardToPage();
       for (const [key, o] of overlays) if (o.place) sendPlace(key, o.place);
     }
     function replaceOverlays() {
@@ -898,7 +1129,7 @@
       if (m.event === "hello") out = { ...base, event: "hello" };
       else if (m.event === "size") {
         if (m.height !== null && (typeof m.height !== "number" || !Number.isFinite(m.height) || m.height < 0 || m.height > MAX_EMBED_HEIGHT)) return;
-        out = { ...base, event: "size", height: m.height };
+        out = { ...base, event: "size", height: m.height, ...m.height === null && m.fills === true ? { fills: true } : {} };
       } else if (m.event === "emit") {
         const json = jsonOf(m.data, MAX_EMBED_EMIT_BYTES);
         if (!json) return;
@@ -928,13 +1159,24 @@
       lastBlockedNotice = now;
       toast(text);
     }
+    function hostKeys() {
+      return [...session?.comments?.available ? [COMMENT_SHORTCUT] : [], ...takesPrintKey() ? [PRINT_SHORTCUT] : []];
+    }
+    let toldHostKeys = "";
+    function tellHostKeys(again = false) {
+      const keys = hostKeys();
+      if (!again && JSON.stringify(keys) === toldHostKeys) return;
+      toldHostKeys = JSON.stringify(keys);
+      toPage({ __frame_host_keys: keys });
+    }
     let lastHostKey = 0;
     function hostKey(id) {
-      if (id !== COMMENT_SHORTCUT.id || !frame || document.activeElement !== frame || !document.hasFocus() || document.fullscreenElement) return;
+      if (id !== COMMENT_SHORTCUT.id && id !== PRINT_SHORTCUT.id || !frame || document.activeElement !== frame || !document.hasFocus() || document.fullscreenElement) return;
       const now = performance.now();
       if (now - lastHostKey < 50) return;
       lastHostKey = now;
-      toggleCommentsByKey(true);
+      if (id !== PRINT_SHORTCUT.id) toggleCommentsByKey(true);
+      else if (navigator.userActivation?.isActive !== false) printByKey();
     }
     function toggleCommentsByKey(fromPage2) {
       if (!session?.comments?.available) return;
@@ -953,6 +1195,7 @@
     function openFromPage(m) {
       const activation = navigator.userActivation;
       if (comments.on || activation?.isActive === false) return;
+      if (m.windowOpen === true && !session?.sandbox) return;
       let url;
       try {
         url = new URL(m.url);
@@ -1589,6 +1832,12 @@
     function toPageCmd(cmd) {
       toPage({ __frame_chrome_cmd: true, ...cmd, ...hostDrawsSave() ? {} : { rows: false } });
     }
+    function sendAsked() {
+      if (outerHello) toPage({ __frame_asked: true, id: asked().asked });
+    }
+    function asked() {
+      return outerHello ? { asked: typeof outerHello.asked === "string" ? outerHello.asked : null } : {};
+    }
     function chromeHello() {
       if (chrome.answered >= 8) return;
       chrome.answered++;
@@ -1729,15 +1978,18 @@
     const REQUEST = /^[A-Za-z0-9_-]{16,64}$/;
     function startExport(format, variant, request, fromOuter2) {
       if (format === SHELL_PRINT && variant === void 0 && shellPrints()) return startPrint(request, fromOuter2);
+      if (format === SHELL_MARKDOWN && variant === void 0 && shellPrints()) return startMarkdown(request, fromOuter2);
       const x = chrome.snapshot?.exports?.find((e) => e.format === format);
       if (!x || x.disabled) return "unsupported";
       if (variant !== void 0 && !(x.variants ?? []).some((v) => v.id === variant && !v.disabled)) return "unsupported";
       const now = Date.now();
-      if (now - chrome.lastExportAt < 250) return "busy";
+      if (now - chrome.lastExportAt < 250 || printer.isBusy) return "busy";
+      printer.end(false, "done");
       if (chrome.pendingExport && now - chrome.pendingExport.at < 5e3) return "busy";
       chrome.lastExportAt = now;
       chrome.pendingExport = { request, at: now, outer: fromOuter2 };
-      toPageCmd({ cmd: "export", format, request, interactive: true, ...variant ? { variant } : {}, sender: "viewer" });
+      if (format === SHELL_PRINT) printer.start(request, { interactive: true, ...variant ? { variant } : {} });
+      else toPageCmd({ cmd: "export", format, request, interactive: true, ...variant ? { variant } : {}, sender: "viewer" });
       return "started";
     }
     async function runExport(label) {
@@ -1760,51 +2012,77 @@
       if (pending.outer) toOuter({ openArtifacts: "chrome_export", request: pending.request, state });
     }
     const SHELL_PRINT = "print";
-    const PRINT_READY_MS = 6e4;
-    const PRINT_MAX_HEIGHT = 5e5;
     const shellPrints = () => !!frame && !chrome.snapshot?.exports?.length;
-    let printing = null;
+    const printer = new FramePrint({
+      frame: () => frame,
+      toPage,
+      command: toPageCmd,
+      mayExport: () => refreshPermissions(true),
+      opened: (request) => {
+        const pending = chrome.pendingExport;
+        if (!pending?.outer || pending.request !== request) return;
+        pending.outer = false;
+        toOuter({ openArtifacts: "chrome_export", request, state: "done" });
+      },
+      ended: (request, how) => {
+        if (how === "blocked") dialogsOpen = false;
+        if (!chrome.pendingExport?.outer && (how === "blocked" || how === "failed")) toast(PRINT_TROUBLE[how]);
+        exportEnded(request, how);
+        if (how === "blocked") sendReport();
+      }
+    });
     function startPrint(request, fromOuter2) {
       const now = Date.now();
-      if (now - chrome.lastExportAt < 250) return "busy";
-      if (printing?.sheet) endPrint(false, "done");
-      if (printing || chrome.pendingExport && now - chrome.pendingExport.at < 5e3) return "busy";
+      if (now - chrome.lastExportAt < 250 || printer.isBusy) return "busy";
+      printer.end(false, "done");
+      if (chrome.pendingExport && now - chrome.pendingExport.at < 5e3) return "busy";
       chrome.lastExportAt = now;
       chrome.pendingExport = { request, at: now, outer: fromOuter2 };
-      printing = { request, timer: setTimeout(() => endPrint(false, "failed"), PRINT_READY_MS), sheet: null };
-      toPageCmd({ cmd: "export", format: SHELL_PRINT, request, sender: "viewer" });
+      printer.start(request);
       return "started";
     }
-    const printNumber = (v) => typeof v === "number" && Number.isFinite(v) ? v : 0;
-    async function printReady(m) {
-      const job = printing;
-      if (!job || job.sheet || m.request !== job.request || !frame) return;
-      const allowed = await refreshPermissions(true);
-      if (job !== printing || !frame) return;
-      if (!allowed) return endPrint(false, "failed");
-      if (job.timer) clearTimeout(job.timer);
-      job.timer = null;
-      const height = Math.min(Math.ceil(printNumber(m.h)), PRINT_MAX_HEIGHT);
-      const sheet = Math.min(Math.max(printNumber(m.page), height / 500), height);
-      const width = Math.ceil(frame.getBoundingClientRect().width);
-      if (!(width > 0) || !(sheet > 0)) return endPrint(false, "failed");
-      frame.dataset.printing = "";
-      const style = document.createElement("style");
-      style.textContent = `@page{size:${width + 64}px ${Math.ceil(sheet) + 64}px;margin:32px}@media print{html,body{height:auto;overflow:visible;background:none}body>:not(#stage){display:none!important}#stage{position:static}#stage iframe:not([data-printing]){display:none}#stage iframe[data-printing]{position:static;display:block;outline:none;height:${height - 1}px!important}}`;
-      document.head.append(style);
-      job.sheet = style;
-      addEventListener("afterprint", () => endPrint(true, "done"), { once: true });
-      window.print();
+    function pageHeight(said) {
+      const height = printedHeight(said, frame?.clientHeight ?? 0);
+      if (height === 0) return;
+      document.documentElement.style.setProperty("--page-height", `${height}px`);
+      toOuter({ openArtifacts: "page_height", height });
     }
-    function endPrint(printed, state) {
-      const job = printing;
-      if (!job) return;
-      printing = null;
-      if (job.timer) clearTimeout(job.timer);
-      job.sheet?.remove();
-      if (frame) delete frame.dataset.printing;
-      toPage({ __frame_print_done: true, printed });
-      exportEnded(job.request, state);
+    const PRINT_TROUBLE = {
+      blocked: "Couldn’t open the print dialog here. Try again from a regular browser tab.",
+      failed: "The page wasn’t ready to print. Try again."
+    };
+    let dialogsOpen = true;
+    const takesPrintKey = () => dialogsOpen && !!frame && !!session?.canExport && !session.snapshot && !embedded && !cardRead && !document.fullscreenElement;
+    function printByKey() {
+      if (takesPrintKey()) startPrint(randomId(24), false);
+    }
+    const isPrintShortcut = (ev) => ev.metaKey === isMac && ev.ctrlKey !== isMac && !ev.shiftKey && !ev.altKey && !ev.isComposing && typesLetter(ev, PRINT_SHORTCUT.key);
+    const SHELL_MARKDOWN = "md";
+    const MARKDOWN_READY_MS = 2e4;
+    function startMarkdown(request, fromOuter2) {
+      const now = Date.now();
+      if (now - chrome.lastExportAt < 250 || printer.isBusy) return "busy";
+      printer.end(false, "done");
+      if (chrome.pendingExport && now - chrome.pendingExport.at < 5e3) return "busy";
+      chrome.lastExportAt = now;
+      chrome.pendingExport = { request, at: now, outer: fromOuter2 };
+      setTimeout(() => exportEnded(request, "failed"), MARKDOWN_READY_MS);
+      toPage({ __frame_markdown_ask: true, request });
+      return "started";
+    }
+    async function saveMarkdown({ request, text }) {
+      const waiting = () => chrome.pendingExport?.request === request;
+      if (typeof text !== "string" || !waiting()) return;
+      const allowed = await refreshPermissions(true);
+      if (!waiting()) return;
+      if (!allowed) return exportEnded(request, "failed");
+      const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(session?.title || "Artifact").replace(/[\\/:*?"<>|\n]+/g, " ").trim() || "Artifact"}.md`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 6e4);
+      exportEnded(request, "done");
     }
     const REVIEW_ANSWER_MS = 5e3;
     let reviewSeq = 0;
@@ -1887,24 +2165,29 @@
         shareOn: false,
         // Older Shells list these by label (`exports` / `export`); newer ones use `formats`.
         exports: exportItems().length > 0,
+        prints: takesPrintKey(),
         ...snapshotChrome(snap)
       };
-      if (shellPrints()) report.formats = [{ format: SHELL_PRINT }];
+      if (shellPrints()) report.formats = [{ format: SHELL_PRINT }, { format: SHELL_MARKDOWN }];
       if (!session?.canExport) {
         report.exports = false;
         report.formats = [];
       }
       toOuter({ openArtifacts: "chrome_report", protocol: CHROME_PROTOCOL, report });
+      tellHostKeys();
     }
     function fromOuter(m) {
       if (m.openArtifacts === "agent_target_r" || m.openArtifacts === "agent_target_ev") return views?.fromShell(m);
       if (m.openArtifacts === "chrome_hello") {
+        const wasShown = hostShown();
         outerHello = m;
+        if (hostShown() !== wasShown) tellVisible();
         views?.fromShell(m);
         const draws = new Set(Array.isArray(m.draws) ? m.draws.filter((d) => typeof d === "string") : []);
         const before = hostDrawsSave();
         chrome.outerDraws = draws;
         resendOverlays();
+        sendAsked();
         if (hostDrawsSave() !== before && chrome.snapshot) {
           chrome.sent = Math.min(chrome.sent, 7);
           sendChromeAnswer();
@@ -1923,6 +2206,10 @@
       if (m.openArtifacts === "translate") return toPage({ __ft_cmd: { action: m.action, target: m.target, engineHost: m.engineHost === true } });
       if (m.openArtifacts === "translate_text_r") return toPage({ __ft_xlr: { id: m.id, texts: m.texts, error: m.error } });
       if (m.openArtifacts === "embed_input") return takeEmbedInput(m.input);
+      if (m.openArtifacts === "card_takes") {
+        cardTakes = m.takes;
+        return tellCardTakes();
+      }
       if (m.openArtifacts === "embed_event") return overlayEvent(m);
       if (m.openArtifacts !== "chrome_cmd") return;
       const c = m;
@@ -1931,6 +2218,7 @@
       else if (c.cmd === "exports") toOuter({ openArtifacts: "chrome_exports", id: c.id, items: exportItems().map((x) => x.item) });
       else if (c.cmd === "export") void runExport(c.label);
       else if (c.cmd === "export_format") void runExportFormat(c);
+      else if (c.cmd === "print") printByKey();
       else if (c.cmd === "action") runAction(c.id);
       else if (c.cmd === "goto_anchor") gotoAnchor(c.hash);
     }
@@ -1951,7 +2239,11 @@
       if (session?.agent?.available) activity.timer = setTimeout(pollActivity, 1e4);
     }
     const RESERVED_FRAGMENT = /^(sidebar|settings|customize|upgrade|downloads)$/;
-    const validFragment = (f) => typeof f === "string" && /^[A-Za-z0-9._~-]{1,128}$/.test(f) && !f.startsWith("comment-") && !RESERVED_FRAGMENT.test(f) ? f : "";
+    const validFragment = (f) => {
+      if (typeof f !== "string") return "";
+      if (/^\/[^#\\]{0,1023}$/.test(f)) return f;
+      return /^[A-Za-z0-9._~-]{1,128}$/.test(f) && !f.startsWith("comment-") && !RESERVED_FRAGMENT.test(f) ? f : "";
+    };
     let anchorTimer = null;
     let anchored = false;
     let earlyAnchor = "";
@@ -1975,6 +2267,28 @@
       history.replaceState(history.state, "", `${location.pathname}${location.search}#${frag}`);
       if (!anchored) earlyAnchor = frag;
       toPage({ __frame_anchor_goto: { fragment: frag } });
+    }
+    let pressedHere = false;
+    for (const type of ["pointerdown", "pointerup", "pointercancel"]) {
+      window.addEventListener(type, () => pressedHere = type === "pointerdown", true);
+    }
+    let keyboardHere = false;
+    window.addEventListener("blur", () => keyboardHere = false);
+    window.addEventListener("focus", () => {
+      keyboardHere = true;
+      keyboardToPage();
+    });
+    function keyboardToPage() {
+      setTimeout(() => {
+        const active = document.activeElement;
+        if (!frame || !keyboardHere || pressedHere || shellCovers() || active && active !== document.body && active !== frame) return;
+        focusPage();
+      }, 0);
+    }
+    function focusPage() {
+      frame?.blur();
+      frame?.focus();
+      toPage({ __frame_return_focus: true });
     }
     function onEscape() {
       if (views?.open()) closeCard();
@@ -2034,7 +2348,9 @@
           move: (id, at) => movePin(id, at),
           toast,
           shellHello: () => outerHello,
-          toShell: (message) => toOuter(message)
+          toShell: (message) => toOuter(message),
+          commentOnSelection,
+          leaveOffer: focusPage
         },
         { launcher: !outer }
       );
@@ -2192,6 +2508,7 @@
         comments.customPins = !!a.on && !!a.pins;
         comments.movable = !!a.on && !!a.move;
         views?.setMovable(comments.movable);
+        askForSelection();
         setPlaced({});
         if (a.on && comments.on) reportMode();
         if (a.on) {
@@ -2230,6 +2547,26 @@
         return { opened: !!display?.openThread(id, at) };
       }
       return {};
+    }
+    let selectionAsked = false;
+    function askForSelection() {
+      const plain = revealed && session?.key === "page" && session.comments.available && !session.snapshot && !embedded && !cardRead;
+      const asks = plain && !comments.custom && !shellCovers();
+      if (asks === selectionAsked) return;
+      selectionAsked = asks;
+      toPage({ __frame_selected_ask: asks });
+      if (!asks) views?.offer(null);
+    }
+    function offerComment(raw) {
+      const at = isObj(raw) ? raw : {};
+      const all = [at.x, at.y, at.w, at.end];
+      const known = selectionAsked && all.every(Number.isInteger) && at.w > 0 && at.end > at.y;
+      if (known) ui()?.offer({ x: at.x, y: at.y, w: at.w, end: at.end });
+      else views?.offer(null);
+    }
+    function commentOnSelection() {
+      setMode(true);
+      toPage({ __open_artifacts_comments: true, op: "words" });
     }
     function closeCard() {
       views?.close();
@@ -2280,7 +2617,7 @@
         throw { code: "forbidden", message: "Sending to the agent is unavailable. You can still post a comment." };
       }
       const ticket = randomId(10);
-      const asked = new Promise((resolve) => {
+      const asked2 = new Promise((resolve) => {
         let timer = setTimeout(() => {
           if (sendTickets.delete(ticket)) resolve({ handled: false });
         }, 1500);
@@ -2297,7 +2634,7 @@
         });
       });
       toPage({ __open_artifacts_comments: true, op: "send", ticket, payload: a });
-      const r = await asked;
+      const r = await asked2;
       const reply = boundedCommentText(r?.reply, 500);
       if (r?.handled === true) return { status: "handled", ...reply && { reply } };
       const operation = typeof a.operation === "string" ? a.operation : randomId(24);
@@ -2381,9 +2718,13 @@
       else if (session?.comments?.available && !document.fullscreenElement && isCommentShortcut(ev)) {
         ev.preventDefault();
         if (!ev.repeat) toggleCommentsByKey(false);
+      } else if (isPrintShortcut(ev) && takesPrintKey()) {
+        ev.preventDefault();
+        if (!ev.repeat) printByKey();
       }
     });
-    document.addEventListener("visibilitychange", () => toPage({ __frame_host_visible: { visible: hostVisible() } }));
+    document.addEventListener("fullscreenchange", sendReport);
+    document.addEventListener("visibilitychange", tellVisible);
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => toPage({ __frame_theme: { theme: theme() } }));
     window.addEventListener("resize", () => {
       toPage(viewportMessage());

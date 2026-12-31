@@ -1,5 +1,21 @@
 # Looking at your film
 
+Check the entire cut as well as individual scenes. When either inspection or offline stills
+report `too fast to read`, follow [timing.md](timing.md) before trying to repair the warning.
+With a connected editor, use its completed reply. Give an offline analysis time to finish its
+reading pass, which can take another 2.5 seconds. Offline stills keep drawing when
+extra checks would crowd out the flash scan. If a slow run produces no warnings
+for the last few scenes, check those moments in a shorter batch.
+
+Compare the visible artwork to each intended source. Restore a missing logo, an obscured control
+or an accidental crop. Respect redactions and deliberate omissions. In a product demo, a short
+chip can occupy clear space inside the window as described in [product.md](product.md).
+
+Check that natural surfaces keep their own colors when brand colors are present. Correct
+unintended tints unless the brief, a flat or high-energy treatment, a house style or a design
+system specifically calls for them. Source and color corrections can cover every affected scene,
+independently of the three-scene review limit.
+
 Use the stills command or a host snapshot by default. The owner page can answer sheet requests only when enabled. If the page returns `off`, continue with stills.
 
 You arrive here from finalize.md §5 once the last batch of a film made this turn has gone out, or from [Rebuild](rebuild.md), [Controls](controls.md) or [Aspect ratios](ratios.md). You look at the whole
@@ -141,6 +157,15 @@ failed, and needs mending); a substitute face for a web font; a clip, picture or
 text`, `words stacked`, `words touch an edge`, `a picture didn't load` and `an empty card`, each with its second and
 scene. Take them as pointers, not orders: look up that second in the scene's code, and change only what a still or
 the code confirms.
+
+`stills` reads the score too, and prints at most five `sound · …` lines, such as `sound · Check the sustained interval
+at 7.0s between keys and another part.`, `Check the pitch of <effect> against the chord at <t>`, `The final chord
+enters with <t> left to ring`, `Music ends abruptly …` or `Music drops below −30 dB between <t> and <t>`. Each is a
+hint, not a fault, and `check` does not count it. The first is a semitone or a tritone held for 0.4 s or more, the
+second an effect that clashes with the chord under it: read the notes at that second in `score.js`, move one to a note
+of the chord if the clash was not meant, and leave a tension you wrote on purpose. For the others, look at the numbers
+(`levels`, above) and mend only what they confirm, with a small edit to `score.js`. One such line is a fault: `No
+instrument plays <name>` means those notes are silent, so give them a patch that exists.
 
 Asked for more than one moment, `stills` also spends up to five seconds scanning the film for flashing, its cuts and
 short scenes first. When it finds some, the first error is `flashes too fast from <t> s, in scene <id>: more than three

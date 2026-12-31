@@ -12,6 +12,7 @@
   var SAMPLE_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
   var SAMPLE_IMAGES_MAX_TOTAL_BYTES = 5 * 1024 * 1024;
   var SAMPLE_IMAGE_MEDIA_TYPES = Object.freeze(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+  var SAMPLE_SEARCH_WITH_TOOLS = "a call can't have both tools and webSearch, so search in a separate call";
   var SAMPLE_MAX_TOOLS = 16;
   var SAMPLE_TOOL_NAME_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
   var SAMPLE_MAX_TOOL_DESCRIPTION_BYTES = 1024;
@@ -54,6 +55,8 @@
     "images_unavailable",
     /** The source cannot run page tools. */
     "tools_unavailable",
+    /** The call asks to search the web and the page does not declare it, or the source refused the search. */
+    "web_search_unavailable",
     /** Too many calls at once or this hour, or the source's own rate limit. */
     "rate_limited",
     /** The source refused the key: the person must fix it in the model settings. */
@@ -387,12 +390,13 @@
     "use strict";
     const register = window.__openArtifactsSample;
     if (typeof register !== "function") return;
-    const OPTIONS = /* @__PURE__ */ new Set(["onText", "signal", "tools", "images", "modelTier", "model", "effort", "fast", "cache"]);
+    const OPTIONS = /* @__PURE__ */ new Set(["onText", "signal", "tools", "images", "modelTier", "model", "effort", "fast", "cache", "webSearch"]);
     const TIERS = /* @__PURE__ */ new Set([...MODEL_TIERS, "inherit"]);
     const EFFORTS = /* @__PURE__ */ new Set(["low", "medium", "high"]);
     const CODES = new Set(SAMPLE_ERROR_CODES);
     const MEDIA_TYPES = new Set(SAMPLE_IMAGE_MEDIA_TYPES);
     const LIMITS_MS = 2e4;
+    const NO_SEARCH = 'option "webSearch" ignored: not available in this view';
     const utf82 = new TextEncoder();
     const noted = /* @__PURE__ */ new Set();
     const isRecord2 = (v) => typeof v === "object" && v !== null;
@@ -412,7 +416,7 @@
     };
     const isSignal = (v) => typeof AbortSignal !== "undefined" && v instanceof AbortSignal;
     const isBlob = (v) => typeof Blob !== "undefined" && v instanceof Blob;
-    function prepare(input, given, json, aborted, images, refused) {
+    function prepare(input, given, json, aborted, images, webSearch, refused) {
       if (given !== void 0 && given !== null && !isPlain(given)) {
         return failure("invalid_request", "options: a plain object such as {onText, signal, modelTier}.");
       }
@@ -469,6 +473,12 @@
         else note('options.fast: "auto" or false; ignored.');
       }
       if (json) wire.format = "json";
+      if (options.webSearch) {
+        if (!webSearch) note(NO_SEARCH);
+        else if (options.webSearch !== true) note('option "webSearch" ignored: use true or false');
+        else if (tools.size) return failure("invalid_request", SAMPLE_SEARCH_WITH_TOOLS);
+        else wire.webSearch = true;
+      }
       let blobs = [];
       if (options.images !== void 0) {
         const given2 = options.images;
@@ -543,13 +553,16 @@
       while (bytesOf(content) > SAMPLE_MAX_TOOL_RESULT_BYTES) content = content.slice(0, Math.floor(content.length * 0.9));
       return { content, isError: true };
     }
+    function sourcesOf(given) {
+      return given.flatMap((s) => isRecord2(s) && typeof s.title === "string" && typeof s.url === "string" && /^https?:\/\//i.test(s.url) ? [{ url: s.url, title: s.title }] : []);
+    }
     register((host) => {
       const running = /* @__PURE__ */ new Set();
       function call(input, options, json, aborted) {
         return new Promise((resolve, reject) => {
           if (!host.framed) return reject(failure("capability_disabled", "This page is not inside its frame shell."));
-          const imagesOn = host.config().images === true;
-          const ready = prepare(input, options, json, aborted, imagesOn, (count) => host.send(host.id(), "imagesRefused", [count], false));
+          const { images, webSearch } = host.config();
+          const ready = prepare(input, options, json, aborted, images === true, webSearch === true, (count) => host.send(host.id(), "imagesRefused", [count], false));
           if ("code" in ready) return reject(ready);
           const { signal, onText, tools } = ready;
           let id = null;
@@ -666,9 +679,11 @@
               if (settled) return;
             }
             const truncated = result.truncated === true;
+            if (ready.options.webSearch && !Array.isArray(result.sources)) note(NO_SEARCH);
             if (json) {
               if (truncated) return fail(failure("invalid_json", "The reply was cut short before its JSON was complete.", final));
-              const parsed = parseSampleJson(lastRound > 0 && lastRound <= final.length ? final.slice(lastRound) : final);
+              const from = typeof result.jsonFrom === "number" ? result.jsonFrom : lastRound;
+              const parsed = parseSampleJson(from > 0 && from <= final.length ? final.slice(from) : final);
               if (!parsed.ok) return fail(failure("invalid_json", "The reply holds no JSON value.", final));
               if (settle()) resolve(parsed.value);
               return;
@@ -676,6 +691,7 @@
             const tier = typeof result.modelTierApplied === "string" && MODEL_TIERS.includes(result.modelTierApplied) ? result.modelTierApplied : "default";
             const out = { text: final, truncated, modelTierApplied: tier };
             if (typeof result.modelApplied === "string") out.modelApplied = result.modelApplied;
+            if (ready.options.webSearch && Array.isArray(result.sources)) out.sources = sourcesOf(result.sources);
             if (settle()) resolve(out);
           };
           const failed = (error) => {
@@ -716,7 +732,7 @@
             return;
           }
           wireImages(ready.images).then(
-            (images) => Array.isArray(images) ? send({ ...ready.options, images }) : fail(images),
+            (images2) => Array.isArray(images2) ? send({ ...ready.options, images: images2 }) : fail(images2),
             (error) => fail(failure("image_rejected", `An image could not be read (${error?.message ?? error}).`))
           );
         });
@@ -738,6 +754,7 @@
               return reject(failure(typeof e.code === "string" && CODES.has(e.code) ? e.code : "upstream_error", typeof e.message === "string" ? e.message : "The limits could not be read."));
             }
             const out = { ...d.result };
+            if (host.config().webSearch !== true) delete out.webSearch;
             if (host.config().images !== true) delete out.images;
             else if (isRecord2(out.images)) out.images = { ...out.images, maxSide: SAMPLE_IMAGE_MAX_SIDE, maxBytes: SAMPLE_IMAGE_MAX_BYTES, maxTotalBytes: SAMPLE_IMAGES_MAX_TOTAL_BYTES };
             resolve(out);

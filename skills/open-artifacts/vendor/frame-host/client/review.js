@@ -18,6 +18,10 @@
     const TEXT_HOLDERS = "h1,h2,h3,h4,p,a,button,li,td,th,label";
     const EDITABLE = "textarea,[contenteditable]";
     const NOT_MEASURED = "svg,script,style,textarea,select,[role=img],[aria-hidden=true],[inert],[contenteditable]:not([contenteditable=false])";
+    const BOTTOM_MARGIN = 24;
+    const INTO_BOTTOM_MARGIN = 0.4;
+    const FAINT = 0.35;
+    const MAX_DEPTH = 64;
     const MOVES = /transform|translate|rotate|scale|height|width|top|left|right|bottom|margin|inset|grid|font/i;
     const squash = (text) => (text ?? "").replace(/\s+/g, " ").trim();
     const clip = (text, max) => {
@@ -71,19 +75,35 @@
     function outline(part) {
       const inView = (el) => {
         const box = el.getBoundingClientRect();
-        return box.bottom > 0 && box.top < innerHeight;
+        return box.bottom > 0 && box.top < innerHeight && el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false;
       };
       const els = part ? [part, ...part.querySelectorAll(":not(svg *)")].filter(shown).slice(0, PART_LINES) : [...document.querySelectorAll(LANDMARKS)].filter((el) => shown(el) && inView(el)).slice(0, VIEW_LINES);
       const head = `Scrolled to ${Math.round(scrollY)} of ${document.documentElement.scrollHeight}`;
       return [head, ...els.map(describe)].join("\n").slice(0, MAX_OUTLINE_CHARS);
     }
-    function clippersOf(el, moving, known) {
+    function isMoved(style) {
+      if (isSet(style.translate) || isSet(style.rotate)) return true;
+      if (!isSet(style.transform)) return false;
+      const { is2D, a, b, c, d, e, f } = new DOMMatrixReadOnly(style.transform);
+      return !is2D || b !== 0 || c !== 0 || e !== 0 || f !== 0 || a <= 0 || d <= 0;
+    }
+    function inkOf(style) {
+      if (style.backgroundClip === "text") return 1;
+      const alpha = style.webkitTextFillColor.match(/(?:^rgba\(.*,|\/)\s*([\d.]+)\)$/);
+      return alpha ? Number(alpha[1]) : 1;
+    }
+    function surroundingsOf(el, moving, known) {
       if (known.has(el)) return known.get(el);
       const root = document.documentElement;
       const rootStyle = getComputedStyle(root);
       const bodyIsViewport = rootStyle.overflowX === "visible" && rootStyle.overflowY === "visible";
-      const out = [];
-      let opacity = 1;
+      const out = { clippers: [], margins: [], foot: Infinity };
+      const page = root.getBoundingClientRect();
+      let opacity = inkOf(getComputedStyle(el));
+      let depth = 0;
+      let nearest = true;
+      let shifted = false;
+      let parks = false;
       let freeX = true;
       let freeY = true;
       let placed = false;
@@ -91,30 +111,39 @@
       for (let at = el; at; at = at.parentElement) {
         const style = getComputedStyle(at);
         opacity *= Number(style.opacity || 1);
-        if (moving.has(at) || style.display === "none" || opacity < 0.35) {
+        if (moving.has(at) || style.display === "none" || opacity < FAINT || ++depth > MAX_DEPTH) {
           result = null;
           break;
         }
-        const transformed = isSet(style.transform) || isSet(style.translate) || isSet(style.rotate);
-        const containing = style.position !== "static" || transformed;
+        const moved = isMoved(style);
+        const containing = style.position !== "static" || moved || isSet(style.transform);
         if (at === root) {
           const x = freeX && hides(bodyIsViewport && document.body ? getComputedStyle(document.body).overflowX : rootStyle.overflowX);
-          if (x) out.push({ el: at, box: new DOMRect(-scrollX, -scrollY, root.clientWidth, innerHeight), room: innerHeight, padBottom: 0, x, y: false, trims: scrollX !== 0, capped: true });
-        } else if (!(placed && !containing) && !(at === document.body && bodyIsViewport)) {
+          if (x) out.clippers.push({ el: at, box: new DOMRect(-scrollX, -scrollY, root.clientWidth, innerHeight), room: innerHeight, x, y: false, trims: scrollX !== 0, capped: true, parks });
+        } else if (!(placed && !containing) && !/^(?:inline|contents)$/.test(style.display) && !(at === document.body && bodyIsViewport)) {
           const box = at.getBoundingClientRect();
           const scale = box.height / (at.offsetHeight || box.height || 1) || 1;
+          const evenly = Math.abs(box.width / (at.offsetWidth || box.width || 1) - scale) < 0.02;
           const padBottom = px(style.paddingBottom) * scale;
+          const isMargin = px(style.paddingBottom) >= BOTTOM_MARGIN;
+          if (nearest) out.foot = isMargin && at.scrollHeight > at.clientHeight + 2 ? Infinity : box.bottom - padBottom;
+          nearest = false;
+          if (isMargin && evenly && !shifted) out.margins.push({ bottom: box.bottom, limit: box.bottom - padBottom * (1 - INTO_BOTTOM_MARGIN) });
           const x = freeX && hides(style.overflowX);
           const y = freeY && hides(style.overflowY);
+          if ((x || y) && (box.right <= page.left || box.left >= page.right)) {
+            result = null;
+            break;
+          }
           if (x || y) {
             const masked = isSet(style.maskImage) || isSet(style.scrollSnapType);
-            out.push({
+            out.clippers.push({
               el: at,
               box,
               room: box.height - px(style.paddingTop) * scale - padBottom,
-              padBottom,
               x,
               y,
+              parks,
               trims: masked || at.scrollLeft !== 0 || style.textOverflow === "ellipsis",
               capped: masked || at.scrollTop > 0 || isSet(style.maxHeight) || isSet(style.webkitLineClamp)
             });
@@ -123,25 +152,27 @@
           if (scrolls(style.overflowY) && at.scrollHeight > at.clientHeight) freeY = false;
         }
         if (containing) placed = false;
-        if (style.position === "absolute") placed = true;
-        if (style.position === "fixed" || transformed) break;
+        if (style.position === "absolute") placed = parks = shifted = true;
+        if (px(style.marginBottom) < 0 || px(style.top) || px(style.bottom)) shifted = true;
+        if (style.position === "fixed" || moved) break;
       }
       known.set(el, result);
       return result;
     }
-    function cutBy(line, clippers) {
+    function cutBy(line, { clippers, margins, foot }) {
       const slack = line.height * 0.3;
       for (const c of clippers) {
         const { box } = c;
         const pastX = c.x && (line.right - slack > box.right || line.left + slack < box.left);
         const pastY = c.y && (line.bottom - slack > box.bottom || line.top + slack < box.top);
         const besideX = box.width < line.height || line.right <= box.left + slack || line.left >= box.right - slack;
-        const besideY = line.top >= box.bottom - slack || line.bottom <= box.top + slack;
+        const besideY = c.el !== document.documentElement && (line.top >= box.bottom - slack || line.bottom <= box.top + slack);
         const roomy = c.room > line.height * 3;
-        if (pastY && !c.capped && !besideX && (besideY ? roomy : c.room > line.height / 2)) return [c.el, CUT_OFF];
+        if (pastY && !c.capped && !besideX && (besideY ? roomy && !c.parks : c.room > line.height / 2)) return [c.el, CUT_OFF];
         if (pastX && !besideX && !besideY && !c.trims) return [c.el, CUT_OFF];
         if (pastX || pastY) return null;
-        if (c.y && !c.capped && roomy && c.padBottom >= 24 && line.bottom > box.bottom - c.padBottom * 0.6) return [c.el, INTO_MARGIN];
+        const reach = Math.min(line.bottom, foot);
+        if (c.y && !c.capped && !besideX && roomy && margins.some(({ bottom, limit }) => Math.abs(bottom - box.bottom) < slack && reach > limit)) return [c.el, INTO_MARGIN];
       }
       return null;
     }
@@ -163,12 +194,12 @@
         const holder = node.parentElement;
         if (!holder || text.length > 2e4 || !/[\p{L}\p{N}]/u.test(text) || holder.closest(NOT_MEASURED)) continue;
         if (holder.checkVisibility?.({ visibilityProperty: true, contentVisibilityAuto: true }) === false) continue;
-        const clippers = clippersOf(holder, moving, known);
-        if (!clippers?.length) continue;
+        const round = surroundingsOf(holder, moving, known);
+        if (!round?.clippers.length) continue;
         range.setStart(node, 0);
         range.setEnd(node, text.trimEnd().length);
         for (const line of range.getClientRects()) {
-          const cut = line.width > 0 ? cutBy(line, clippers) : null;
+          const cut = line.width > 0 ? cutBy(line, round) : null;
           if (cut && found.get(cut[0]) !== CUT_OFF) found.set(cut[0], cut[1]);
         }
       }

@@ -1,0 +1,1 @@
+import{A as o}from"./browser-storage-BAY80tZg.js";import"./tokens-qcW66CqO.js";import"./main-D3uB_KyR.js";function n(e){return new Proxy({},{get(i,t){if(typeof t!="symbol")throw new o(`\`${e}.${t}\` is not available in this environment; it needs a Node.js-compatible runtime`)}})}const m=n("fs"),f=n("path");export{m as fs,f as path};

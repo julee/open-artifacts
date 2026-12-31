@@ -1,5 +1,20 @@
 "use strict";
 (() => {
+  // packages/server-sdk/src/frame/client/page/translator-codes.ts
+  var TRADITIONAL_CHINESE = /* @__PURE__ */ new Set(["tw", "hk", "mo"]);
+  var languageOf = (tag) => (tag ?? "").toLowerCase().split("-")[0];
+  function translatorName(tag) {
+    const [language, place = ""] = tag.toLowerCase().split("-");
+    if (language === "nb") return "no";
+    return language === "zh" && TRADITIONAL_CHINESE.has(place) ? "zh-Hant" : tag;
+  }
+  var comparable = (tag) => translatorName(languageOf(tag));
+  function pairsToAsk(source, target) {
+    const written = { sourceLanguage: source, targetLanguage: target };
+    const known = { sourceLanguage: translatorName(source), targetLanguage: translatorName(target) };
+    return known.sourceLanguage === source && known.targetLanguage === target ? [written] : [known, written];
+  }
+
   // packages/server-sdk/src/frame/client/translate.ts
   (() => {
     "use strict";
@@ -20,7 +35,6 @@
     const RIGHT_TO_LEFT_SCRIPTS = /* @__PURE__ */ new Set(["adlm", "arab", "aran", "hebr", "nkoo", "rohg", "syrc", "thaa"]);
     const WRITES_IN = { Jpan: ["Hani", "Hira", "Kana"], Kore: ["Hang"], Hans: ["Hani"], Hant: ["Hani"] };
     const LATIN_OR_COMMON = /[\p{scx=Latn}\p{scx=Zyyy}]/u;
-    const base = (tag) => (tag ?? "").toLowerCase().split("-")[0];
     const squash = (text) => text.replace(/\s+/g, " ").trim();
     function directionOf(tag) {
       let script = tag.split("-")[1];
@@ -87,7 +101,7 @@
     function declaredFor(node) {
       const holder = node.parentElement?.closest("body [lang]");
       if (!holder) return null;
-      return base(attrsBefore.lang.has(holder) ? attrsBefore.lang.get(holder) : holder.getAttribute("lang"));
+      return comparable(attrsBefore.lang.has(holder) ? attrsBefore.lang.get(holder) : holder.getAttribute("lang"));
     }
     function scriptLetters(tag) {
       try {
@@ -100,11 +114,11 @@
     }
     function letterCount(source, target) {
       const targetLetters = scriptLetters(target);
-      const fromEnglish = base(source) === "en";
-      const intoEnglish = base(target) === "en";
+      const fromEnglish = comparable(source) === "en";
+      const intoEnglish = comparable(target) === "en";
       return (node) => {
         const letters = ownWords(node).slice(0, NODE_CHARS).match(/\p{L}/gu) ?? [];
-        if (!intoEnglish && declaredFor(node) === base(target)) return { own: 0, readers: letters.length, rest: 0 };
+        if (!intoEnglish && declaredFor(node) === comparable(target)) return { own: 0, readers: letters.length, rest: 0 };
         let readers = 0;
         let rest = 0;
         if (fromEnglish) {
@@ -124,7 +138,7 @@
     }
     async function inTargetAlready(source, target) {
       const count = letterCount(source, target);
-      const bodySaysOther = base(document.body?.lang || source) !== base(source);
+      const bodySaysOther = comparable(document.body?.lang || source) !== comparable(source);
       let room = VISIBLE_LETTERS;
       const seen = [];
       for (const node of words(void 0, SAMPLE_NODES)) {
@@ -135,12 +149,12 @@
         seen.push({ node, ...count(node) });
       }
       const sum = (list, key) => list.reduce((n, e) => n + e[key], 0);
-      const marked = seen.filter((e) => declaredFor(e.node) === base(source));
+      const marked = seen.filter((e) => declaredFor(e.node) === comparable(source));
       if (sum(seen, "readers") > sum(seen, "own") || sum(marked, "readers") > sum(marked, "own")) return true;
       if (sum(marked, "rest") > 0 && !marked.some(worthIt)) return true;
       const judged = marked.length ? marked : seen;
-      if (base(document.documentElement.lang) !== "en" || !scriptLetters(target)?.test("a") || sum(judged, "own") < DETECT_MIN_LETTERS) return false;
-      return base(await detect(judged.map((e) => e.node), 0.9)) === base(target);
+      if (comparable(document.documentElement.lang) !== "en" || !scriptLetters(target)?.test("a") || sum(judged, "own") < DETECT_MIN_LETTERS) return false;
+      return comparable(await detect(judged.map((e) => e.node), 0.9)) === comparable(target);
     }
     function setAttr(name, elements, value) {
       for (const el of elements) {
@@ -207,13 +221,15 @@
       return detected.lang;
     }
     const pageLanguage = async () => document.documentElement.lang || detect(words(void 0, SAMPLE_NODES));
-    async function canTranslate(source, target) {
+    async function firstUsable(translator, pairs) {
+      for (const pair of pairs) if (/^(?:available|download)/.test(await translator.availability(pair))) return pair;
+      return "unusable";
+    }
+    async function usablePair(source, target) {
       const translator = w.Translator;
       if (!translator) return "unusable";
       try {
-        const said = await within(translator.availability({ sourceLanguage: source, targetLanguage: target }), AVAILABILITY_MS);
-        if (said === "timeout") return "timeout";
-        return said === "available" || said === "downloadable" || said === "downloading" ? "usable" : "unusable";
+        return await within(firstUsable(translator, pairsToAsk(source, target)), AVAILABILITY_MS);
       } catch {
         return "unusable";
       }
@@ -251,14 +267,13 @@
       };
       async function browserEngine(source, target, lang) {
         const translator = w.Translator;
-        const can = translator ? await canTranslate(source, target) : "unusable";
-        if (!translator || can !== "usable") return can === "timeout" ? "engine-timeout" : "engine-unavailable";
+        const pair = translator ? await usablePair(source, target) : "unusable";
+        if (!translator || typeof pair === "string") return pair === "timeout" ? "engine-timeout" : "engine-unavailable";
         let over = false;
         let lastPercent;
         let wait = null;
         const making = translator.create({
-          sourceLanguage: source,
-          targetLanguage: target,
+          ...pair,
           monitor(monitor) {
             const onProgress = (ev) => {
               if (over) return monitor.removeEventListener("downloadprogress", onProgress);
@@ -280,11 +295,11 @@
       async function probe(target) {
         if (busy) return status({ state: "translating", lang: from, usable: true });
         let lang = translated ? from : await pageLanguage();
-        const other = lang !== null && base(lang) !== base(target);
+        const other = lang !== null && comparable(lang) !== comparable(target);
         if ("Translator" in w && !translated && other && await inTargetAlready(lang, target)) lang = target;
         let usable = before.size > 0;
-        if (!usable && lang !== null && base(lang) !== base(target) && toTranslate(lang, target, 1).length > 0) {
-          usable = await canTranslate(base(lang), target) === "usable";
+        if (!usable && lang !== null && comparable(lang) !== comparable(target) && toTranslate(lang, target, 1).length > 0) {
+          usable = typeof await usablePair(languageOf(lang), target) !== "string";
         }
         status({ state: before.size ? "translated" : "idle", lang, usable });
       }
@@ -302,8 +317,8 @@
         busy = true;
         try {
           const lang = translated ? from : await pageLanguage();
-          const source = lang ? base(lang) : "";
-          if (!source || source === base(target)) return status({ state: "error", error: "no-source-lang" });
+          const source = languageOf(lang);
+          if (!source || comparable(source) === comparable(target)) return status({ state: "error", error: "no-source-lang" });
           if (!translated) from = lang;
           let engine;
           if (withHost) {

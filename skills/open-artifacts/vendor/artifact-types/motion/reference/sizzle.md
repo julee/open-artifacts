@@ -1,5 +1,7 @@
 # A sections reel
 
+For a release video built around a real product, keep the response to each gesture legible. Apply [product-ui.md](product-ui.md) inside the software window.
+
 Read this for a hype video or sizzle reel that is built from the player's sections (`hype.md`, card 0), whether they
 asked for it or picked it on the form; use their word for it. Such a reel lasts 15 to 45 seconds and is about something
 real of theirs (a moment inside their product, an event, the year they had). It wears their brand, hits hard from the
@@ -107,7 +109,7 @@ decides, and on how to look at stills, `look.md` does.
    most, and finish on `belt`. At 117, a chapter takes 2 bars, 4.1 seconds, or 3 bars, 6.15 seconds, only where its line
    needs the time; so 20 seconds makes four chapters and a close of 3.6 seconds, 25 seconds five, and 30 seconds six.
    Once there is already a line every five seconds, the next chapter has none.
-4. **First batch, which is your next write** after the uploads: `film/meta`, `modules/scenes.json` with
+4. **First batch, which is your next write** after the uploads: `film/meta` (an `update`, as in `rough-cut.md`), `modules/scenes.json` with
    `"stage": "rough"`, `base.css`, one `assets/<file>` document per upload, and last `film/script` holding only
    `{"code": "window.CUT = kit.scenes();"}`. No drawing, no `shared.js` and no chapter go in yet. Ahead of it think only
    about step 3's lines and this batch's contents. The shapes of a set and the code of a chapter get worked out in the

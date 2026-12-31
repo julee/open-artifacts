@@ -5,6 +5,8 @@ written here; a screen may show them in another language or in another place. Ke
 ⌘ is Ctrl and ⌥ is Alt. Someone who can only view the board has few of these. This list is not complete: a feature
 missing from it may still exist.
 
+The page in another language: `?lang=zh-CN` on the view URL (their writing stays as written).
+
 **Exporting.** The Export page of the Share panel (in the board's title menu) saves a PNG image of the open board (a web
 embed in it may come out as a plain card carrying its title), an animated GIF or an MP4 video while the board has
 flowing arrows, and the portable board file. There is no PDF export: print or convert the PNG.
@@ -36,8 +38,9 @@ turns into a request to you about that spot. Comment (C) pins a comment to a pla
 Artifacts shell, the Comments button starts comment mode and its menu opens the thread list. The Shared timer counts
 down on everyone's screen. To vote, people put Vote with your face, their own face sticker at the top of Stickers, on
 the thing they choose. Votes dropped on table cells travel with their row. A screen reader
-can announce how many votes a cell has without naming the voters. With an agent available, choose
-**Make your own sticker** in Stickers and describe one. Escape returns to the picker.
+can announce how many votes a cell has without naming the voters. Stickers has two packs, Icons and Emoji, switched
+with the button beside its search field. With an agent available, choose **Make your own sticker** in Stickers and
+describe one; it is drawn in the style of the pack that is open. Escape returns to the picker.
 Stickers with eyes look at the nearest cursor, unless the person's system asks for less motion: emoji (🙂, 👀, 🐱, 🤖 and
 others), icon stickers with a face or an eye (`icon-smile`, `icon-ghost`, `icon-bot`, `icon-cat`, `icon-eye` and others),
 and a drawn sticker whose eyes are two dark dots side by side. Icon stickers and drawn stickers also make a move of their

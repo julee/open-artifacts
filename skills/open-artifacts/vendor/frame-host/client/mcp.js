@@ -1,5 +1,172 @@
 "use strict";
 (() => {
+  // packages/server-sdk/src/frame/client/mcp-app.ts
+  var fieldsOf = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {};
+  var APP_START_MS = 3e4;
+  var APP_LINK_MS = 1e4;
+  var APP_PROTOCOL = "2026-01-26";
+  var SECURE_ORIGIN = /^(?:https|wss):\/\/(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d{1,5})?$/i;
+  function appPolicy(csp) {
+    const { connectDomains, resourceDomains } = fieldsOf(csp);
+    const origins = (list) => Array.isArray(list) ? list.filter((origin) => typeof origin === "string" && SECURE_ORIGIN.test(origin)) : [];
+    const from = origins(resourceDomains);
+    const own = { script: ["'unsafe-inline'", "blob:"], style: ["'unsafe-inline'"], img: ["data:", "blob:"], font: ["data:"], media: ["data:", "blob:"], worker: ["blob:"] };
+    const connect = origins(connectDomains);
+    return [
+      "default-src 'none'",
+      ...Object.entries(own).map(([kind, sources]) => `${kind}-src ${[...sources, ...from].join(" ")}`),
+      `connect-src ${connect.length ? connect.join(" ") : "'none'"}`,
+      "base-uri 'none'",
+      "form-action 'none'"
+    ].join("; ");
+  }
+  var APP_TYPES = ["text/html;profile=mcp-app", "text/html+mcp"];
+  function appDocument(contents) {
+    const [page] = contents;
+    if (!page || contents.length !== 1 || !APP_TYPES.includes(String(page.mimeType).replaceAll(" ", ""))) return null;
+    let html = page.text;
+    if (typeof html !== "string") {
+      try {
+        html = new TextDecoder().decode(Uint8Array.from(atob(String(page.blob)), (char) => char.charCodeAt(0)));
+      } catch {
+        return null;
+      }
+    }
+    const policy = appPolicy(fieldsOf(fieldsOf(page._meta).ui).csp);
+    return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}"><base target="_blank">${String(html)}`;
+  }
+  var Refused = class extends Error {
+    code;
+    constructor(message, code = -32e3) {
+      super(message);
+      this.code = code;
+    }
+  };
+  var codeOf = (error) => typeof error === "object" && error !== null && "code" in error ? error.code : void 0;
+  function runApp(tool, input, connector, view) {
+    let frame = null;
+    let timer;
+    let closed = false;
+    let greeted = false;
+    let started = false;
+    let notForApps = [];
+    let linkAt = -Infinity;
+    const close = () => {
+      closed = true;
+      clearTimeout(timer);
+      window.removeEventListener("message", hear);
+    };
+    const fail = (error) => {
+      if (closed) return;
+      close();
+      view.failed(error);
+    };
+    const say = (message) => frame?.contentWindow?.postMessage({ jsonrpc: "2.0", ...message }, "*");
+    const answers = /* @__PURE__ */ new Map([
+      ["ping", () => ({})],
+      [
+        "ui/initialize",
+        () => {
+          greeted = true;
+          return {
+            protocolVersion: APP_PROTOCOL,
+            hostInfo: { name: "Open Artifacts", version: "1.0.0" },
+            hostCapabilities: { openLinks: {}, serverTools: {}, serverResources: {} },
+            hostContext: {
+              theme: view.scheme(),
+              displayMode: "inline",
+              availableDisplayModes: ["inline"],
+              platform: "web",
+              locale: navigator.language,
+              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+            }
+          };
+        }
+      ],
+      ["ui/request-display-mode", () => ({ mode: "inline" })],
+      [
+        "ui/open-link",
+        ({ url }) => {
+          const now = Date.now();
+          if (typeof url === "string" && /^https?:\/\//i.test(url) && now - linkAt >= APP_LINK_MS) {
+            linkAt = now;
+            view.open(url);
+          }
+          return {};
+        }
+      ],
+      [
+        "tools/call",
+        ({ name, arguments: input2 }) => {
+          if (typeof name !== "string" || notForApps.includes(name)) throw new Refused("apps can't call this tool");
+          return connector.call(name, fieldsOf(input2));
+        }
+      ],
+      ["resources/read", ({ uri }) => connector.resource(String(uri)).then(({ contents }) => ({ contents }))]
+    ]);
+    async function answer(id, method, params) {
+      let reply;
+      try {
+        const make = answers.get(method);
+        if (!make) throw new Refused("Method not found", -32601);
+        reply = { result: await make(params) };
+      } catch (error) {
+        reply = { error: { code: error instanceof Refused ? error.code : -32e3, message: error instanceof Error ? error.message : String(error) } };
+      }
+      if (!closed) say({ id, ...reply });
+    }
+    const first = connector.call(tool, input);
+    first.catch(() => void 0);
+    async function start() {
+      clearTimeout(timer);
+      try {
+        const result = await first;
+        if (closed) return;
+        view.live();
+        say({ method: "ui/notifications/tool-input", params: { arguments: input } });
+        say({ method: "ui/notifications/tool-result", params: result });
+      } catch (error) {
+        fail(error);
+      }
+    }
+    function hear(ev) {
+      if (!frame || ev.source !== frame.contentWindow) return;
+      const { id, method, params } = fieldsOf(ev.data);
+      if (typeof method !== "string") return;
+      if (id !== void 0 && id !== null) return void answer(id, method, fieldsOf(params));
+      if (method === "ui/notifications/size-changed") {
+        const { height } = fieldsOf(params);
+        if (typeof height === "number" && Number.isFinite(height)) view.height(height);
+      } else if (method === "ui/notifications/initialized" && !started) {
+        started = true;
+        void start();
+      }
+    }
+    async function open() {
+      const page = await connector.resource().catch(async (error) => {
+        if (codeOf(error) !== "consent_required") throw error;
+        await first;
+        return connector.resource();
+      });
+      if (closed) return;
+      const html = appDocument(page.contents);
+      if (html === null) throw new Error(`${tool} has no app that a page can show.`);
+      notForApps = page.notForApps;
+      window.addEventListener("message", hear);
+      frame = view.draw(html);
+      let loads = 0;
+      frame.addEventListener("load", () => void (loads++ && fail(new Error(`The app of ${tool} went to another page.`))));
+      timer = setTimeout(() => fail(new Error(`The app of ${tool} did not start in ${APP_START_MS / 1e3} seconds.`)), APP_START_MS);
+    }
+    void open().catch(fail);
+    return {
+      schemeChanged: () => {
+        if (greeted && !closed) say({ method: "ui/notifications/host-context-changed", params: { theme: view.scheme() } });
+      },
+      close
+    };
+  }
+
   // packages/server-sdk/src/frame/client/mcp.ts
   (() => {
     "use strict";
@@ -154,6 +321,25 @@
         if ("code" in p) return Promise.reject(p);
         return ask("describeTool", [p.server, p.tool], p.server, p.tool);
       }
+      function app(server, tool, input, view) {
+        const p = parts(server, tool, input);
+        if ("code" in p) {
+          view.failed(p);
+          return null;
+        }
+        const envelope = ({ payload: _p, cache: _c, ...result }) => result;
+        return runApp(p.tool, p.input, {
+          call: async (name, args) => {
+            try {
+              return envelope(await callTool(p.server, name, args));
+            } catch (error) {
+              if (isRecord(error) && error.code === "tool_error" && isRecord(error.result)) return error.result;
+              throw error;
+            }
+          },
+          resource: (uri) => ask("app", [p.server, p.tool, uri ?? null], p.server, p.tool)
+        }, view);
+      }
       const watches = /* @__PURE__ */ new Map();
       const deliver = (w, event) => {
         try {
@@ -212,6 +398,7 @@
         describeTool,
         watchTool,
         invalidate,
+        app,
         watchEvent: (m) => {
           const id = typeof m.watch === "string" ? m.watch : "";
           const w = watches.get(id);

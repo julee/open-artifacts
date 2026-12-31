@@ -314,6 +314,8 @@ ${key}`, w.server, w.tool, w.input, true, true).promise;
                 if (isRecord(out.result)) learnFrom(args[0], [out.result]);
                 reply(out);
               });
+            case "app":
+              return void read("mcp/app", { server: args[0], tool: args[1], ...typeof args[2] === "string" ? { uri: args[2] } : {} }).then(reply);
             case "state":
               return void read("mcp/state", null).then(reply);
             case "watch":
