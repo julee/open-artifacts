@@ -424,7 +424,7 @@ var SEND_PROVIDERS = Object.freeze([
       { name: "author", label: "Author", type: "text", maxLength: 16 },
       { name: "digest", label: "Summary", type: "textarea", maxLength: 120 },
       { name: "cover", label: "Cover", type: "picture", help: "The first picture of the text when none is chosen." },
-      { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3 },
+      { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3, format: "url" },
       { name: "comments", label: "Open comments", type: "switch", default: true },
       { name: "fansOnly", label: "Only followers can comment", type: "switch", help: "Counts only while comments are open." }
     ],
@@ -1130,7 +1130,7 @@ var DEFAULT_SETTINGS = {
 var USUAL_HERE = { origin: `http://127.0.0.1:${DEFAULT_SETTINGS.serverPort}`, key: "" };
 
 // packages/protocol/src/page-capabilities.ts
-var FRAME_BACKED_CAPABILITIES = Object.freeze(["db", "artifact", "assets", "downloads", "comments", "user", "room", "permissions", "network", "sample", "mcp", "media"]);
+var FRAME_BACKED_CAPABILITIES = Object.freeze(["db", "artifact", "assets", "downloads", "comments", "user", "room", "permissions", "network", "sample", "mcp", "media", "artifacts"]);
 var FRAME_UNDECLARED_CAPABILITIES = Object.freeze(["embed"]);
 var FRAME_STUBBED_CAPABILITIES = Object.freeze({
   tts: "capability_disabled",
@@ -4920,7 +4920,7 @@ import { join as join6, resolve as resolve3 } from "node:path";
 // packages/harness-kit/package.json
 var package_default = {
   name: "@openartifactsai/harness-kit",
-  version: "0.43.300",
+  version: "0.43.400",
   private: true,
   type: "module",
   description: "The SDK an agent app uses to integrate Open Artifacts: find or start the local daemon, hold a Harness API connection that reconnects, register the tools, take comment wakes and page opens, and follow the artifacts its sessions make.",
@@ -4931,7 +4931,7 @@ var package_default = {
     "./legacy": "./src/legacy.ts"
   },
   dependencies: {
-    "@openartifactsai/protocol": "0.43.300"
+    "@openartifactsai/protocol": "0.43.400"
   },
   sideEffects: false,
   engines: {

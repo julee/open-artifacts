@@ -790,7 +790,7 @@ var init_manifest = __esm({
 });
 
 // packages/protocol/src/send.ts
-var SEND_FORMATS, ARTICLE_PICTURE_SCHEME, ARTICLE_VIDEO_SCHEME, SEND_PROVIDERS, SEND_COMMAND, SEND_SITE_PROPERTIES, SEND_ERROR_CODES, SEND_LIBRARY_ROUTES;
+var SEND_FORMATS, ARTICLE_PICTURE_SCHEME, ARTICLE_VIDEO_SCHEME, SEND_PROVIDERS, SEND_COMMAND, SEND_SITE_PROPERTIES, SEND_ERROR_CODES, SEND_LIBRARY_ROUTES, isSendAddress;
 var init_send = __esm({
   "packages/protocol/src/send.ts"() {
     "use strict";
@@ -814,7 +814,7 @@ var init_send = __esm({
           { name: "author", label: "Author", type: "text", maxLength: 16 },
           { name: "digest", label: "Summary", type: "textarea", maxLength: 120 },
           { name: "cover", label: "Cover", type: "picture", help: "The first picture of the text when none is chosen." },
-          { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3 },
+          { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3, format: "url" },
           { name: "comments", label: "Open comments", type: "switch", default: true },
           { name: "fansOnly", label: "Only followers can comment", type: "switch", help: "Counts only while comments are open." }
         ],
@@ -938,6 +938,7 @@ var init_send = __esm({
       /** `POST` {@link SendCancelRequest} → {@link SendRun}. */
       sendCancel: "send.cancel"
     });
+    isSendAddress = (text) => /^https?:\/\/[^\s/?#]/i.test(text) && URL.canParse(text);
   }
 });
 
@@ -1414,6 +1415,12 @@ var init_type_server = __esm({
        * the asking artifact point at (link cards show them; a page's `embed` opens them).
        */
       artifactInfo: "artifact.info",
+      /**
+       * `POST` `TypeApiArtifactOutlineRequest` → `TypeApiArtifactOutline`: what a page that declares `artifacts` reads of
+       * the artifact a link names, without showing it: its id, type and title, a version that moves with every write, and
+       * for a doc its tabs with each one's words.
+       */
+      artifactOutline: "artifact.outline",
       /**
        * `POST` `TypeApiArtifactSearchRequest` → `ArtifactMatches` (artifact-search.ts): the artifacts on this computer by
        * title, for the picker of a built-in editor. An artifact of any other type is refused.
@@ -2415,7 +2422,7 @@ var FRAME_BACKED_CAPABILITIES, FRAME_UNDECLARED_CAPABILITIES, FRAME_STUBBED_CAPA
 var init_page_capabilities = __esm({
   "packages/protocol/src/page-capabilities.ts"() {
     "use strict";
-    FRAME_BACKED_CAPABILITIES = Object.freeze(["db", "artifact", "assets", "downloads", "comments", "user", "room", "permissions", "network", "sample", "mcp", "media"]);
+    FRAME_BACKED_CAPABILITIES = Object.freeze(["db", "artifact", "assets", "downloads", "comments", "user", "room", "permissions", "network", "sample", "mcp", "media", "artifacts"]);
     FRAME_UNDECLARED_CAPABILITIES = Object.freeze(["embed"]);
     FRAME_STUBBED_CAPABILITIES = Object.freeze({
       tts: "capability_disabled",
@@ -4517,6 +4524,10 @@ var init_daemon = __esm({
       artifactInfo(id, links) {
         return this.call(TYPE_API_ROUTES.artifactInfo, { body: { id, links } });
       }
+      /** What is read of the artifact `link` names without showing it, for artifact `id`'s page; `outline` is null when it names none. */
+      artifactOutline(id, link2) {
+        return this.call(TYPE_API_ROUTES.artifactOutline, { body: { id, link: link2 } });
+      }
       /** The artifacts on this computer by title, but `id`, the built-in editor's artifact that asks. */
       artifactSearch(id, query, cursor) {
         return this.call(TYPE_API_ROUTES.artifactSearch, { body: { id, query, ...cursor ? { cursor } : {} } });
@@ -6486,8 +6497,8 @@ var init_store = __esm({
         for (const path25 of Object.keys(listing).sort()) {
           const inner = path25.slice(PROJECT_DIR.length + 1);
           const type = mimeOf(path25);
-          const isText6 = /^text\/|json|svg|javascript/.test(type) || /\.(dc\.html|jsx|tsx|mdx)$/.test(path25);
-          files.set(inner, isText6 ? await readFile3(this.resolve(path25), "utf8") : "");
+          const isText7 = /^text\/|json|svg|javascript/.test(type) || /\.(dc\.html|jsx|tsx|mdx)$/.test(path25);
+          files.set(inner, isText7 ? await readFile3(this.resolve(path25), "utf8") : "");
         }
         return files;
       }
@@ -16218,7 +16229,7 @@ function normalizeTokens(input) {
   };
   if (typeof raw2.name === "string") out.name = raw2.name;
   const taken = /* @__PURE__ */ new Set();
-  const listOf2 = (key2) => {
+  const listOf3 = (key2) => {
     const family = raw2[key2];
     if (family === void 0) return null;
     const tokens = storedTokenList(key2, family);
@@ -16263,7 +16274,7 @@ function normalizeTokens(input) {
     if (!declared[firstTheme]) declared[firstTheme] = declared[themeIds.find((id) => declared[id] !== void 0)];
     return declared;
   };
-  const colorTokens = listOf2("color") ?? [];
+  const colorTokens = listOf3("color") ?? [];
   const declaredColors = [];
   for (const entry2 of colorTokens) {
     const e = entry2;
@@ -16319,7 +16330,7 @@ function normalizeTokens(input) {
     out.colors.push({ name: token2.name, usage: token2.usage, declared: token2.declared, resolved });
   }
   const readPlain = (key2, validate, max) => {
-    const list2 = listOf2(key2);
+    const list2 = listOf3(key2);
     const tokens = [];
     for (const entry2 of list2 ?? []) {
       const e = entry2;
@@ -16342,7 +16353,7 @@ function normalizeTokens(input) {
     }
     return tokens;
   };
-  for (const entry2 of listOf2("shadow") ?? []) {
+  for (const entry2 of listOf3("shadow") ?? []) {
     const e = entry2;
     const name = cleanName2(e?.name);
     if (!name || taken.has(name)) {
@@ -26653,6 +26664,237 @@ var init_plain_text = __esm({
   }
 });
 
+// packages/docs-core/src/properties.ts
+function scalarOf(text) {
+  const quoted3 = /^"((?:[^"\\]|\\.)*)"|^'((?:[^']|'')*)'/.exec(text);
+  if (quoted3) return quoted3[1] !== void 0 ? quoted3[1].replace(/\\(["\\])/g, "$1") : quoted3[2].replaceAll("''", "'");
+  return text.replace(/(?:^|\s)#.*$/, "").trim();
+}
+function frontMatterProperties(yaml) {
+  const out = {};
+  const put2 = (name, value3) => {
+    if (name.toLowerCase() !== "title" && isPropertyName(name) && isPropertyValue(value3) && Object.keys(out).length < PROPERTY_LIMITS.count) out[name] = value3;
+  };
+  const lines = yaml.split("\n");
+  for (let at2 = 0; at2 < lines.length; at2++) {
+    const [, name, rest] = /^([^\s#:][^:]*?)\s*:(?:\s+(.*))?$/.exec(lines[at2].trimEnd()) ?? [];
+    if (!name) continue;
+    const value3 = (rest ?? "").trim();
+    const under = [];
+    while (at2 + 1 < lines.length && /^(?:\s+\S|- |\s*$)/.test(lines[at2 + 1])) under.push(lines[++at2].trim());
+    const said = under.filter(Boolean);
+    const list2 = /^\[(.*)\]\s*(?:#.*)?$/.exec(value3);
+    if (list2) put2(name, listOf2(list2[1]));
+    else if (/^[|>][+-]?$/.test(value3)) put2(name, said.join(value3[0] === "|" ? "\n" : " "));
+    else if (value3 && !/^[{&*!]/.test(value3)) put2(name, scalarOf(value3));
+    else if (!value3 && said.length && said.every((line2) => line2.startsWith("- "))) put2(name, said.map((line2) => scalarOf(line2.slice(2).trim())).filter(Boolean));
+    else if (!value3) {
+      for (const line2 of said) {
+        const [, inner, text] = /^([\w-]+)\s*:\s+(.+)$/.exec(line2) ?? [];
+        if (inner && !/^[[{&*!|>]/.test(text)) put2(`${name}-${inner}`, scalarOf(text));
+      }
+    }
+  }
+  return out;
+}
+function creditIn(block) {
+  const line2 = lineOf2(block);
+  const text = line2.map(({ ch }) => ch.length === 1 ? ch : "\uFFFC").join("");
+  for (const label3 of text.matchAll(LABEL)) {
+    const from2 = label3.index + label3[0].length;
+    let at2 = from2;
+    while (at2 < line2.length && line2[at2].link === void 0 && !BETWEEN_PARTS.test(line2[at2].ch)) at2++;
+    const words4 = (start, end2) => line2.slice(start, end2).map(({ ch }) => ch).join("").replaceAll("\uFFFC", "").replace(/\s+/g, " ").trim();
+    const before = words4(from2, at2);
+    const url = line2[at2]?.link;
+    if (url === void 0) {
+      const bare = /https?:\/\/[^\s<>"'（）「」《》，。；]+/i.exec(before)?.[0];
+      if (bare && isSendAddress(bare)) return { "source-url": bare };
+      continue;
+    }
+    if (!isSendAddress(url)) continue;
+    let end = at2;
+    while (end < line2.length && line2[end].link === url) end++;
+    const title = before.replace(/^[\s《「“"'(（[【]+|[\s》」”"'(（[【:：,，-]+$/gu, "") || words4(at2, end);
+    return { "source-url": url, ...isText5(title) && !/^https?:\/\//i.test(title) ? { "source-title": title } : {} };
+  }
+  return null;
+}
+function creditedSource(blocks) {
+  const lines = [];
+  const visit = (list2) => {
+    for (const block of list2) {
+      if (block.type === "paragraph" && block.inline?.length) lines.push(block);
+      else if (block.type === "blockquote" || block.type === "list" || block.type === "listItem") visit(block.children ?? []);
+    }
+  };
+  visit(blocks);
+  for (const line2 of [...lines.slice(0, OPENING), ...lines.slice(OPENING).slice(-CLOSING)]) {
+    const credit = creditIn(line2);
+    if (credit) return credit;
+  }
+  return null;
+}
+function sentProperties(own, blocks) {
+  const said = Object.fromEntries(Object.entries(own ?? {}).map(([name, value3]) => [name, Array.isArray(value3) ? value3.join(", ") : value3]));
+  const named = Object.keys(said).some((name) => /^(?:source|original)[\s_-]?(?:url|title)$/i.test(name));
+  return { ...named ? {} : creditedSource(blocks), ...said };
+}
+var PROPERTY_LIMITS, PROPERTY_NAME, isPropertyName, isText5, isPropertyValue, arePropertiesOf, listOf2, LABEL, BETWEEN_PARTS, OPENING, CLOSING, lineOf2;
+var init_properties = __esm({
+  "packages/docs-core/src/properties.ts"() {
+    "use strict";
+    init_send();
+    init_model2();
+    PROPERTY_LIMITS = { count: 50, text: 2e3, list: 50 };
+    PROPERTY_NAME = /^[\p{L}_][\p{L}\p{N}_ -]{0,63}$/u;
+    isPropertyName = (name) => PROPERTY_NAME.test(name) && name.trim() === name;
+    isText5 = (value3) => typeof value3 === "string" && value3.trim() !== "" && value3.length <= PROPERTY_LIMITS.text;
+    isPropertyValue = (value3) => isText5(value3) || Array.isArray(value3) && value3.length > 0 && value3.length <= PROPERTY_LIMITS.list && value3.every(isText5);
+    arePropertiesOf = (value3) => Object.keys(value3).length <= PROPERTY_LIMITS.count && Object.entries(value3).every(([name, one]) => isPropertyName(name) && isPropertyValue(one));
+    listOf2 = (text) => (text.match(/\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^,]+)/g) ?? []).map((one) => scalarOf(one.trim())).filter(Boolean);
+    LABEL = /(?:^|[\n·•|｜,，;；])\s*(?:原文(?:链接|連結|鏈接|地址|網址|网址)?|원문(?: ?링크)?|original(?: article| post| link)?|(?:artigo|texto|post) original)\s*[:：]\s*/giu;
+    BETWEEN_PARTS = /[\n·•|｜]/;
+    OPENING = 8;
+    CLOSING = 3;
+    lineOf2 = (block) => (block.inline ?? []).flatMap((item) => {
+      if (isAtom(item)) return [{ ch: item.atom === "hardBreak" ? "\n" : "\uFFFC" }];
+      const link2 = item.marks?.link;
+      return [...item.ch].map((ch) => typeof link2 === "string" ? { ch, link: link2 } : { ch });
+    });
+  }
+});
+
+// packages/docs-core/src/word-count.ts
+function segmenter(granularity) {
+  if (!segmenters.has(granularity)) segmenters.set(granularity, typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity }) : null);
+  return segmenters.get(granularity) ?? null;
+}
+function wordsWithoutSpaces(run4) {
+  const words4 = segmenter("word");
+  if (!words4) return [...run4].filter((ch) => HAS_LETTER.test(ch)).length;
+  let count2 = 0;
+  for (const part of words4.segment(run4)) if (part.isWordLike || HAS_LETTER.test(part.segment)) count2++;
+  return count2;
+}
+function countSegmentedWords(text) {
+  let count2 = 0;
+  for (const piece of spaced(text).split(BETWEEN_WORDS)) {
+    if (!HAS_NO_SPACE_SCRIPT.test(piece)) {
+      if (HAS_LETTER.test(piece)) count2++;
+      continue;
+    }
+    piece.split(NO_SPACE_RUN).forEach((part, index) => {
+      if (index % 2) count2 += wordsWithoutSpaces(part);
+      else if (HAS_LETTER.test(part)) count2++;
+    });
+  }
+  return count2;
+}
+function byCharacter(stretch) {
+  const chars = [...stretch];
+  let count2 = 0;
+  let run4 = "";
+  const endRun = () => {
+    if (run4) count2 += countSegmentedWords(run4);
+    run4 = "";
+  };
+  chars.forEach((ch, index) => {
+    const counted = BY_ITSELF.test(ch) || isMark(ch) && !(inWord(chars[index - 1]) && inWord(chars[index + 1]));
+    if (!counted) run4 += ch;
+    else {
+      endRun();
+      count2++;
+    }
+  });
+  endRun();
+  return count2;
+}
+function countWords(text) {
+  let count2 = 0;
+  for (const stretch of spaced(text).split(/\s+/u)) {
+    if (stretch) count2 += BY_ITSELF.test(stretch) ? byCharacter(stretch) : countSegmentedWords(stretch);
+  }
+  return count2;
+}
+function drawnFormulaChars(inline) {
+  const drawn = /* @__PURE__ */ new Set();
+  let group3 = [];
+  const close = () => {
+    const [first, second] = group3;
+    if (!first) return;
+    const a = first.chars[0].suggest;
+    const b = second?.chars[0].suggest;
+    const replaces = group3.length === 2 && !!a && !!b && a.id === b.id && (/* @__PURE__ */ new Set([a.op, b.op])).size === 2 && [a.op, b.op].every((op) => op === "ins" || op === "del");
+    if (group3.length === 1 || replaces) {
+      for (const piece of group3) if (drawsAsFormula(piece.chars.map((each) => each.ch).join(""))) for (const each of piece.chars) drawn.add(each);
+    }
+    group3 = [];
+  };
+  inline.forEach((item, index) => {
+    if (isAtom(item) || !isFormulaMarks(item.marks)) return close();
+    const last = group3.at(-1);
+    if (last && last.from + last.chars.length === index && sameProposal(last.chars[0].suggest, item.suggest)) last.chars.push(item);
+    else {
+      if (last && last.from + last.chars.length !== index) close();
+      group3.push({ chars: [item], from: index });
+    }
+  });
+  close();
+  return drawn;
+}
+function tabText(doc, chips2) {
+  let text = "";
+  const read2 = (blocks) => {
+    for (const block of blocks) {
+      if (block.suggest?.op === "ins" && !isBreak(block)) continue;
+      if (!isText4(block)) {
+        if (block.children) read2(block.children);
+        else text += "\n";
+        continue;
+      }
+      text += "\n";
+      if (block.type === "codeBlock" && liveKind(block.attrs?.language) !== null) continue;
+      const inline = block.inline ?? [];
+      const formulas = drawnFormulaChars(inline);
+      for (const item of inline) {
+        if (item.suggest?.op === "ins") continue;
+        if (!isAtom(item)) {
+          if (!formulas.has(item)) text += item.ch;
+          continue;
+        }
+        const words4 = !isChipKind(item.atom) ? null : item.atom === "date" && !chips2.dates ? chipText("date", item.attrs ?? {}, chips2.lookup) === null ? null : DATE_AS_WORD : chipText(item.atom, item.attrs ?? {}, chips2.lookup, chips2.dates);
+        text += words4 ?? "\n";
+      }
+    }
+  };
+  read2(doc.blocks);
+  return text;
+}
+var NO_SPACES, HAS_NO_SPACE_SCRIPT, NO_SPACE_RUN, HAS_LETTER, BETWEEN_WORDS, ZERO_WIDTH, segmenters, spaced, BY_ITSELF, isMark, inWord, DATE_AS_WORD, tabWords;
+var init_word_count = __esm({
+  "packages/docs-core/src/word-count.ts"() {
+    "use strict";
+    init_chip_text();
+    init_drawn_code();
+    init_inline_math();
+    init_model2();
+    NO_SPACES = String.raw`\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}`;
+    HAS_NO_SPACE_SCRIPT = new RegExp(`[${NO_SPACES}]`, "u");
+    NO_SPACE_RUN = new RegExp(String.raw`([${NO_SPACES}][${NO_SPACES}\p{M}ー々〆]*)`, "u");
+    HAS_LETTER = /[\p{L}\p{N}]/u;
+    BETWEEN_WORDS = /[\s—]+/u;
+    ZERO_WIDTH = /[\u200B\u2060\uFEFF]/gu;
+    segmenters = /* @__PURE__ */ new Map();
+    spaced = (text) => text.replace(/\u200B/gu, " ").replace(ZERO_WIDTH, "");
+    BY_ITSELF = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}ー]/u;
+    isMark = (ch) => new RegExp("\\p{P}", "u").test(ch) || /[\u3001-\u303F\uFF01-\uFFEF]/u.test(ch) && !/[\p{L}\p{N}\p{M}]/u.test(ch);
+    inWord = (ch) => ch !== void 0 && HAS_LETTER.test(ch) && !BY_ITSELF.test(ch);
+    DATE_AS_WORD = "1";
+    tabWords = (doc, lookup2) => countWords(tabText(doc, { lookup: lookup2 }));
+  }
+});
+
 // packages/docs-core/src/visual-definition.ts
 function check(ok2, issue) {
   if (!ok2) throw new Error(issue);
@@ -27918,7 +28160,9 @@ var init_src8 = __esm({
     init_export_source();
     init_article();
     init_plain_text();
+    init_properties();
     init_chip_text();
+    init_word_count();
     init_contents();
     init_styles();
     init_web_fonts();
@@ -29548,6 +29792,14 @@ var init_store3 = __esm({
           if (Object.keys(display).length) this.manifest.display = display;
           else delete this.manifest.display;
         }
+        this.touch();
+      }
+      setProperty(name, value3) {
+        this.assertUnlocked();
+        const { [name ?? ""]: _was, ...others } = name === void 0 ? {} : this.manifest.properties ?? {};
+        const properties = name === void 0 ? { ...value3 } : { ...others, ...value3 === void 0 ? {} : { [name]: value3 } };
+        if (Object.keys(properties).length) this.manifest.properties = properties;
+        else delete this.manifest.properties;
         this.touch();
       }
       addEnum(def) {
@@ -55940,7 +56192,7 @@ function isTextPicture(src) {
 function isCssProperty(name) {
   return PROPERTY_SET.has(name);
 }
-function isText5(ctx) {
+function isText6(ctx) {
   return TEXTUAL.has(ctx.element);
 }
 function isContainer2(ctx) {
@@ -56175,7 +56427,7 @@ function backgroundFor(raw2, ctx) {
     const takes = ctx.element === "shape" && ctx.shape !== "line" ? "a gradient that does not repeat" : "a flat fill";
     return done("background", color3, { warning: `${tagName(ctx)} takes ${takes}; the gradient became ${color3}` });
   }
-  if (bg.image && !isText5(ctx)) return fail2("url() backgrounds fill text only (background-clip:text); use an <img>");
+  if (bg.image && !isText6(ctx)) return fail2("url() backgrounds fill text only (background-clip:text); use an <img>");
   if (bg.image) {
     if (/^_blob\//.test(bg.image.url)) bg.image.url = "/" + bg.image.url;
     if (!isTextPicture(bg.image.url)) return fail2("a picture fill needs an uploaded image or a local design image");
@@ -56193,7 +56445,7 @@ function parseDeclaration(name, raw2, ctx) {
   if (/\bvar\(/i.test(value3)) return fail2(`${property2}: var() is not supported; write the value`);
   const tag = tagName(ctx);
   const notHere = () => fail2(`${property2} does not apply to ${tag}`);
-  const text = isText5(ctx);
+  const text = isText6(ctx);
   const container = isContainer2(ctx);
   if (ctx.element === "chart" && NOT_ON_CHARTS.has(property2)) return { ok: false, reason: `${property2} changes nothing on a chart`, noop: true };
   switch (property2) {
@@ -56879,7 +57131,7 @@ function splitStyle(style) {
   return parts3;
 }
 var CSS_PROPERTIES, PROPERTY_SET, TEXTUAL, CONTAINERS2, ALIGN, ALIGN_ALIASES, NOT_ON_CHARTS, chartFont, LIST_MARKER_TEXT, ITEM_MARGIN_SIDES, LIST_COLUMN;
-var init_properties = __esm({
+var init_properties2 = __esm({
   "packages/slides-core/src/css/properties.ts"() {
     "use strict";
     init_deck_pictures();
@@ -57066,7 +57318,7 @@ var PICTURE_TAGS, WORDLESS_TAGS, WRAPPER_TAGS, isBlank2;
 var init_cell_pictures = __esm({
   "packages/slides-core/src/cell-pictures.ts"() {
     "use strict";
-    init_properties();
+    init_properties2();
     init_model3();
     PICTURE_TAGS = /* @__PURE__ */ new Set(["img", "svg", "x-icon"]);
     WORDLESS_TAGS = /* @__PURE__ */ new Set([...PICTURE_TAGS, "x-shape", "x-connector", "x-chart", "x-embed", "video", "hr"]);
@@ -57764,7 +58016,7 @@ var init_edit4 = __esm({
     init_cell_pictures();
     init_markup2();
     init_connectors4();
-    init_properties();
+    init_properties2();
     init_values();
     init_ids();
     init_locks2();
@@ -57873,7 +58125,7 @@ var init_note_edits = __esm({
 });
 
 // packages/slides-core/src/unicode-math.ts
-var FUNCTIONS2, ROOTS, BARS, JOINER, MATRICES, BUILDERS, OPENING, CLOSING;
+var FUNCTIONS2, ROOTS, BARS, JOINER, MATRICES, BUILDERS, OPENING2, CLOSING2;
 var init_unicode_math = __esm({
   "packages/slides-core/src/unicode-math.ts"() {
     "use strict";
@@ -57883,8 +58135,8 @@ var init_unicode_math = __esm({
     JOINER = "\u2592";
     MATRICES = "\u25A0\u2588";
     BUILDERS = /* @__PURE__ */ new Set(["/", "\xA6", "_", "^", "\u252C", "\u2534", "&", "@", " ", "\xA0", JOINER, ...MATRICES, ...ROOTS.keys(), ...BARS.keys()]);
-    OPENING = new RegExp("^\\p{Ps}$", "u");
-    CLOSING = new RegExp("^\\p{Pe}$", "u");
+    OPENING2 = new RegExp("^\\p{Ps}$", "u");
+    CLOSING2 = new RegExp("^\\p{Pe}$", "u");
   }
 });
 
@@ -57986,7 +58238,7 @@ var init_kept_markup = __esm({
   "packages/slides-core/src/kept-markup.ts"() {
     "use strict";
     init_html();
-    init_properties();
+    init_properties2();
     init_limits2();
     init_model3();
     WORDLESS_TAGS2 = /* @__PURE__ */ new Set([
@@ -59062,7 +59314,7 @@ var init_compile = __esm({
     init_cell_pictures();
     init_markup2();
     init_html();
-    init_properties();
+    init_properties2();
     init_color2();
     init_values();
     init_kinds();
@@ -61026,7 +61278,7 @@ var init_serialize = __esm({
     init_html();
     init_markup2();
     init_connectors4();
-    init_properties();
+    init_properties2();
     init_kept_markup();
     init_list_markers();
     init_line_looks();
@@ -62359,7 +62611,7 @@ var init_source = __esm({
     init_color2();
     init_edit4();
     init_selectors();
-    init_properties();
+    init_properties2();
     init_sheet2();
     init_values();
     init_kept_markup();
@@ -63261,7 +63513,7 @@ var init_templates = __esm({
     "use strict";
     init_html();
     init_compile();
-    init_properties();
+    init_properties2();
     init_edit4();
     init_limits2();
     init_model3();
@@ -63564,7 +63816,7 @@ var init_src13 = __esm({
     init_values();
     init_html();
     init_clip_path();
-    init_properties();
+    init_properties2();
     init_compile();
     init_serialize();
     init_ids();
@@ -71991,7 +72243,7 @@ function magnitudeRatio(values) {
 }
 function readNumberSeries(cells, parse6) {
   const readings = cells.map((cell2) => {
-    const text = cell2.replace(spaced, (match) => match.replace(/[^0-9]/g, ""));
+    const text = cell2.replace(spaced2, (match) => match.replace(/[^0-9]/g, ""));
     const digits = sample(text);
     return {
       digits,
@@ -72010,11 +72262,11 @@ function readNumberSeries(cells, parse6) {
   if (!matches2(/^\d{3,}(?![.0-9])|\.[0-9]00/) || matches2(/\.[0-9]+\s?[a-z%]/i)) return dot2;
   return readings.some((item) => item.money) || magnitudeRatio(comma) < magnitudeRatio(dot2) ? comma : dot2;
 }
-var spaced;
+var spaced2;
 var init_number_series = __esm({
   "packages/whiteboard-core/src/number-series.ts"() {
     "use strict";
-    spaced = /(?<![\d.,\p{L}])\d{1,3}(?:[' \u2019\u2009\u00a0\u202f]\d{3})+(?!\d)/gu;
+    spaced2 = /(?<![\d.,\p{L}])\d{1,3}(?:[' \u2019\u2009\u00a0\u202f]\d{3})+(?!\d)/gu;
   }
 });
 
@@ -72674,7 +72926,7 @@ function joinSetAside(stored) {
   if (versions.length === 0) return rest;
   return { ...rest, text: joinedBranches(String(stored.text ?? ""), versions) };
 }
-var MAX_JOINED_LINES, sizeOf2, isSpace, BETWEEN_WORDS, wordsOf4, isLong;
+var MAX_JOINED_LINES, sizeOf2, isSpace, BETWEEN_WORDS2, wordsOf4, isLong;
 var init_offline_merge = __esm({
   "packages/whiteboard-core/src/text/offline-merge.ts"() {
     "use strict";
@@ -72682,8 +72934,8 @@ var init_offline_merge = __esm({
     MAX_JOINED_LINES = 400;
     sizeOf2 = (change2) => change2.to - change2.from + change2.put.length;
     isSpace = (char) => char !== void 0 && char.trim() === "";
-    BETWEEN_WORDS = /[^\p{L}\p{N}\p{M}]+/u;
-    wordsOf4 = (line2) => line2.split(BETWEEN_WORDS).filter((word3) => word3 !== "");
+    BETWEEN_WORDS2 = /[^\p{L}\p{N}\p{M}]+/u;
+    wordsOf4 = (line2) => line2.split(BETWEEN_WORDS2).filter((word3) => word3 !== "");
     isLong = (text) => text.split("\n", MAX_JOINED_LINES + 1).length > MAX_JOINED_LINES;
   }
 });
@@ -76226,7 +76478,7 @@ var init_split3 = __esm({
 });
 
 // packages/type-server/src/sheets/merge-ops.ts
-function lineOf2(id) {
+function lineOf3(id) {
   const dot2 = id.lastIndexOf(".");
   return { base: id.slice(0, dot2), n: Number(id.slice(dot2 + 1)) };
 }
@@ -76534,7 +76786,7 @@ var init_merge_ops = __esm({
   "packages/type-server/src/sheets/merge-ops.ts"() {
     "use strict";
     runOf4 = (id) => {
-      const { base, n: n2 } = lineOf2(id);
+      const { base, n: n2 } = lineOf3(id);
       return { base, first: n2, count: 1 };
     };
     idsOf = ({ base, first, count: count2 }) => Array.from({ length: count2 }, (_, k) => `${base}.${first + k}`);
@@ -76567,7 +76819,7 @@ var init_merge_ops = __esm({
         return [...this.bases.values()].every((ranges) => !ranges.length);
       }
       has(id) {
-        const { base, n: n2 } = lineOf2(id);
+        const { base, n: n2 } = lineOf3(id);
         const ranges = this.bases.get(base);
         if (!ranges) return false;
         let [low, high] = [0, ranges.length - 1];
@@ -76637,7 +76889,7 @@ var init_merge_ops = __esm({
       }
       /** The line's place from 0, or -1 when it is not there. */
       position(id) {
-        const { base, n: n2 } = lineOf2(id);
+        const { base, n: n2 } = lineOf3(id);
         const list2 = this.places.get(base);
         if (!list2) return -1;
         let [low, high] = [0, list2.length - 1];
@@ -80874,6 +81126,30 @@ var init_people2 = __esm({
   }
 });
 
+// packages/type-server/src/docs/word-count.ts
+function docChips(store, person) {
+  const { enums, tabs } = store.manifest;
+  return {
+    option: (list2, index) => Object.hasOwn(enums, list2) ? enums[list2].options[index]?.name ?? null : null,
+    tab: (id) => Object.hasOwn(tabs, id) ? tabs[id].name : null,
+    person
+  };
+}
+function docLength(store, chips2) {
+  const tabs = store.tabIds().map((id) => {
+    const tab = store.tab(id);
+    const doc = store.doc(id);
+    return { id, name: tab.name, ...tab.subtabOf ? { subtabOf: tab.subtabOf } : {}, rev: doc.rev, words: tabWords(doc, chips2) };
+  });
+  return { head: store.manifest.head, updated: store.manifest.updated, words: tabs.reduce((sum3, tab) => sum3 + tab.words, 0), tabs };
+}
+var init_word_count2 = __esm({
+  "packages/type-server/src/docs/word-count.ts"() {
+    "use strict";
+    init_src8();
+  }
+});
+
 // packages/type-server/src/docs/export-visuals.ts
 function publishedVisuals(store) {
   const cache = /* @__PURE__ */ new Map();
@@ -81273,6 +81549,8 @@ var init_calls = __esm({
     init_visuals();
     init_blobs2();
     init_export_visuals();
+    init_people2();
+    init_word_count2();
     init_store3();
     isRecord20 = (value3) => typeof value3 === "object" && value3 !== null && !Array.isArray(value3);
     isId2 = (value3) => typeof value3 === "string" && value3 !== "";
@@ -81433,6 +81711,7 @@ ${blocks.map((block) => blockXml(block, { hashes: true, form: "agent" })).join("
           files: this.store.tabIds().map((id) => this.fileValue(id)),
           ...Object.keys(manifest.enums).length ? { enums: Object.entries(manifest.enums).map(([id, def]) => ({ id, name: def.name, options: def.options.map((option) => option.name) })) } : {},
           ...manifest.display ? { display: manifest.display } : {},
+          ...manifest.properties ? { properties: manifest.properties } : {},
           ...deleted ? { deletedTabs: deleted } : {},
           ...manifest.locked ? { locked: manifest.locked } : {}
         };
@@ -81564,6 +81843,11 @@ ${blocks.map((block) => blockXml(block, { hashes: true, form: "agent" })).join("
       readProject(payload) {
         if (payload.kind === "deleted") return payload.id === void 0 ? { deleted: this.store.deletedTabs() } : this.deletedTab(payload.id, payload.since);
         if (this.fromPage && payload.kind === "restored") return { restored: isId2(payload.id) ? this.store.manifest.restored?.[payload.id] ?? null : null };
+        if (payload.kind === "count") {
+          let people;
+          const length2 = docLength(this.store, docChips(this.store, (id) => (people ??= DocPeople.open(this.store)).nameOf(id) ?? null));
+          return { id: this.store.id, name: this.store.manifest.name, ...length2 };
+        }
         return this.projectValue();
       }
       /**
@@ -81735,7 +82019,11 @@ ${blocks.map((block) => blockXml(block, { hashes: true, form: "agent" })).join("
             else throw new CallRefusal("bad_patch", `patch ${index}: display takes set {key: value}, set display.<key>, or delete`, { patch: index }, 400);
             continue;
           }
-          if (head !== "tabs" || !tabKey || rest.length) throw new CallRefusal("bad_patch", `patch ${index}: a doc patch sets name, display[.<key>] or tabs.<tab id>[.name|.order|.subtabOf]`, { patch: index }, 400);
+          if (head === "properties" && raw2.path.length <= 2) {
+            this.setProperty(op, raw2.path.length === 2 ? tabKey : void 0, raw2.value, index);
+            continue;
+          }
+          if (head !== "tabs" || !tabKey || rest.length) throw new CallRefusal("bad_patch", `patch ${index}: a doc patch sets name, display[.<key>], properties[.<name>] or tabs.<tab id>[.name|.order|.subtabOf]`, { patch: index }, 400);
           if (op === "delete" && field2 === void 0) {
             continue;
           }
@@ -81774,6 +82062,23 @@ ${blocks.map((block) => blockXml(block, { hashes: true, form: "agent" })).join("
         if (value3 !== void 0 && value3 !== null && !isRecord20(value3)) throw new CallRefusal("bad_patch", `patch ${index}: a lock's value is {note?}`, { patch: index }, 400);
         const note = isRecord20(value3) && typeof value3.note === "string" ? value3.note.trim().slice(0, 1024) : "";
         this.store.lock({ id: this.user.id, name: this.user.name }, note || void 0);
+        this.changedProject = true;
+      }
+      setProperty(op, name, value3, index) {
+        const { count: count2, text, list: list2 } = PROPERTY_LIMITS;
+        const wrong = (why) => new CallRefusal("bad_patch", `patch ${index}: ${why}`, { patch: index }, 400);
+        if (op !== "set" && op !== "delete") throw wrong("properties takes set or delete");
+        if (name === void 0) {
+          if (op === "set" && (!isRecord20(value3) || !arePropertiesOf(value3))) throw wrong(`properties is {name: value}, up to ${count2}, each value a text of up to ${text} characters or a list of up to ${list2}`);
+          this.store.setProperty(void 0, op === "set" ? value3 : void 0);
+        } else if (op === "delete") this.store.setProperty(name, void 0);
+        else {
+          if (!isPropertyName(name)) throw wrong("a property is named with letters, digits, spaces, - and _, up to 64");
+          if (!isPropertyValue(value3)) throw wrong(`a property is a text of up to ${text} characters or a list of up to ${list2} (delete takes one out)`);
+          const has = this.store.manifest.properties ?? {};
+          if (!Object.hasOwn(has, name) && Object.keys(has).length >= count2) throw wrong(`a doc has up to ${count2} properties`);
+          this.store.setProperty(name, value3);
+        }
         this.changedProject = true;
       }
       rename(name) {
@@ -82189,6 +82494,7 @@ var init_host = __esm({
     init_workspace_files();
     init_capabilities2();
     init_people2();
+    init_word_count2();
     init_calls();
     init_store3();
     init_visuals();
@@ -82462,6 +82768,7 @@ var init_host = __esm({
             edit: canEdit(viewer.role),
             now: Date.now()
           };
+        if (member.verb === "read" && object2 === "project" && payload.kind === "count") return { verdict: "allow", ...docLength(this.store, this.chipLookup()) };
         if (member.verb === "update" && object2 === "project" && payload.kind === "delete-file") {
           if (!canEdit(viewer.role)) return deny("not_writer", "This link cannot edit the doc.");
           const result = deleteUpload(this.store, this.files(), typeof payload.file === "string" ? payload.file : "", { id: viewer.id, owner: viewer.role === "owner" });
@@ -82518,12 +82825,7 @@ var init_host = __esm({
       }
       /** What the doc's chips name: its dropdown options, its tabs, and the people it knows (the names its pages get too). */
       chipLookup() {
-        const { enums, tabs } = this.store.manifest;
-        return {
-          option: (list2, index) => Object.hasOwn(enums, list2) ? enums[list2].options[index]?.name ?? null : null,
-          tab: (id) => Object.hasOwn(tabs, id) ? tabs[id].name : null,
-          person: (id) => this.people.nameOf(id) ?? null
-        };
+        return docChips(this.store, (id) => this.people.nameOf(id) ?? null);
       }
       /** The page's edit of a tab's prose: ops on the rev it holds, no hash guards, with its decisions kept for undo. */
       writeNode(node, payload, sess, client, viewer, opId) {
@@ -84856,12 +85158,14 @@ async function makeArticlePictures(store, person, tab, folder2, options = {}) {
 function docFacts(store, person, tab) {
   const { source: source2, names } = articleSourceOf(store, person, tab);
   const ids = store.tabIds();
+  const properties = sentProperties(store.manifest.properties, source2.tabs[0]?.blocks ?? []);
   return {
     title: source2.title,
     digest: articleDigest(source2, names),
     tabs: ids.length > 1 ? ids.map((id) => ({ id, name: store.tab(id).name })) : [],
     ...ids.length === 1 ? { only: ids[0] } : {},
-    pictures: articleUploads(source2)
+    pictures: articleUploads(source2),
+    ...Object.keys(properties).length ? { properties } : {}
   };
 }
 var PICTURE_TYPES, VIDEO_TYPES, positive;
@@ -85126,7 +85430,8 @@ function frontMatter(text) {
   const match = /^---[ \t]*\n([\s\S]*?)\n(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(text);
   if (!match || !/^[A-Za-z_][\w -]*:/m.test(match[1])) return { body: text };
   const title = /^title:\s*["']?(.*?)["']?\s*$/m.exec(match[1])?.[1];
-  return { body: text.slice(match[0].length), title: title || void 0 };
+  const properties = frontMatterProperties(match[1]);
+  return { body: text.slice(match[0].length), title: title || void 0, ...Object.keys(properties).length ? { properties } : {} };
 }
 function tidied(text) {
   const lines = withoutComments(text).split("\n");
@@ -85146,7 +85451,7 @@ function splitTabs(text) {
 }
 function readMarkdown(bytes, images, notes2) {
   const text = decodeText4(bytes).replace(/^﻿/, "").replace(/\r\n?/g, "\n");
-  const { body, title } = frontMatter(text);
+  const { body, title, properties } = frontMatter(text);
   const image2 = (alt, src) => {
     const data2 = /^data:(image\/[\w.+-]+)?(;[^,]*)?,(.*)$/is.exec(src);
     if (data2) {
@@ -85167,7 +85472,7 @@ function readMarkdown(bytes, images, notes2) {
     };
   });
   const heading = /^#\s+(.+?)\s*#*\s*$/m.exec(tidied(body))?.[1];
-  return { title: title ?? heading?.replace(/[*_`~]/g, ""), tabs: tabs.length ? tabs : [{ make: () => [] }] };
+  return { title: title ?? heading?.replace(/[*_`~]/g, ""), ...properties ? { properties } : {}, tabs: tabs.length ? tabs : [{ make: () => [] }] };
 }
 function inlineLocalImages(bytes, file) {
   const text = decodeText4(bytes);
@@ -87133,6 +87438,7 @@ function docFromImport(root, imported, options) {
     fs20.rmSync(path21.join(root, MANIFEST_FILE), { force: true });
     throw error;
   }
+  if (imported.properties) store.setProperty(void 0, imported.properties);
   store.rename(docNameOf2(imported, tabs, options.name));
   for (const bytes of imported.images.blobs.values()) putDocBlob(path21.dirname(root), bytes);
   return {
@@ -87544,7 +87850,7 @@ var init_actions = __esm({
             look: { type: "string", enum: ["styled", "plain"], description: "For article: plain is tags without styles, for a site with a look of its own; default styled." },
             markdown: { type: "boolean", description: "For article: also the text as Markdown." },
             videos: { type: "object", description: "For article: the uploaded videos that go along as files: {types, maxBytes?}. Without it none does." },
-            facts: { type: "boolean", description: "Answer {facts: {title, digest, tabs, only?, pictures}} and write nothing." }
+            facts: { type: "boolean", description: "Answer {facts: {title, digest, tabs, only?, pictures, properties?}} and write nothing." }
           }
         }
       },

@@ -349,7 +349,7 @@ var SEND_PROVIDERS = Object.freeze([
       { name: "author", label: "Author", type: "text", maxLength: 16 },
       { name: "digest", label: "Summary", type: "textarea", maxLength: 120 },
       { name: "cover", label: "Cover", type: "picture", help: "The first picture of the text when none is chosen." },
-      { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3 },
+      { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3, format: "url" },
       { name: "comments", label: "Open comments", type: "switch", default: true },
       { name: "fansOnly", label: "Only followers can comment", type: "switch", help: "Counts only while comments are open." }
     ],
@@ -968,7 +968,7 @@ var DEFAULT_SETTINGS = {
 var USUAL_HERE = { origin: `http://127.0.0.1:${DEFAULT_SETTINGS.serverPort}`, key: "" };
 
 // packages/protocol/src/page-capabilities.ts
-var FRAME_BACKED_CAPABILITIES = Object.freeze(["db", "artifact", "assets", "downloads", "comments", "user", "room", "permissions", "network", "sample", "mcp", "media"]);
+var FRAME_BACKED_CAPABILITIES = Object.freeze(["db", "artifact", "assets", "downloads", "comments", "user", "room", "permissions", "network", "sample", "mcp", "media", "artifacts"]);
 var FRAME_UNDECLARED_CAPABILITIES = Object.freeze(["embed"]);
 var FRAME_STUBBED_CAPABILITIES = Object.freeze({
   tts: "capability_disabled",
@@ -2992,7 +2992,7 @@ function pluginOff(env = process.env) {
 // packages/daemon/package.json
 var package_default = {
   name: "@openartifactsai/daemon",
-  version: "0.43.300",
+  version: "0.43.400",
   private: true,
   type: "module",
   description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -3006,14 +3006,14 @@ var package_default = {
     "./light-launcher": "./src/light-launcher.ts"
   },
   dependencies: {
-    "@openartifactsai/design-system-core": "0.43.300",
-    "@openartifactsai/harness-kit": "0.43.300",
-    "@openartifactsai/library-page": "0.43.300",
-    "@openartifactsai/model-gateway": "0.43.300",
-    "@openartifactsai/motion-core": "0.43.300",
-    "@openartifactsai/protocol": "0.43.300",
-    "@openartifactsai/server-sdk": "0.43.300",
-    "@openartifactsai/whiteboard-core": "0.43.300"
+    "@openartifactsai/design-system-core": "0.43.400",
+    "@openartifactsai/harness-kit": "0.43.400",
+    "@openartifactsai/library-page": "0.43.400",
+    "@openartifactsai/model-gateway": "0.43.400",
+    "@openartifactsai/motion-core": "0.43.400",
+    "@openartifactsai/protocol": "0.43.400",
+    "@openartifactsai/server-sdk": "0.43.400",
+    "@openartifactsai/whiteboard-core": "0.43.400"
   },
   license: "Apache-2.0"
 };

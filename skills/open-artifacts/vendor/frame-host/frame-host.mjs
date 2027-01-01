@@ -750,7 +750,7 @@ var SEND_PROVIDERS = Object.freeze([
       { name: "author", label: "Author", type: "text", maxLength: 16 },
       { name: "digest", label: "Summary", type: "textarea", maxLength: 120 },
       { name: "cover", label: "Cover", type: "picture", help: "The first picture of the text when none is chosen." },
-      { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3 },
+      { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3, format: "url" },
       { name: "comments", label: "Open comments", type: "switch", default: true },
       { name: "fansOnly", label: "Only followers can comment", type: "switch", help: "Counts only while comments are open." }
     ],
@@ -1307,6 +1307,12 @@ var TYPE_API_ROUTES = {
    */
   artifactInfo: "artifact.info",
   /**
+   * `POST` `TypeApiArtifactOutlineRequest` → `TypeApiArtifactOutline`: what a page that declares `artifacts` reads of
+   * the artifact a link names, without showing it: its id, type and title, a version that moves with every write, and
+   * for a doc its tabs with each one's words.
+   */
+  artifactOutline: "artifact.outline",
+  /**
    * `POST` `TypeApiArtifactSearchRequest` → `ArtifactMatches` (artifact-search.ts): the artifacts on this computer by
    * title, for the picker of a built-in editor. An artifact of any other type is refused.
    */
@@ -1723,7 +1729,7 @@ var DEFAULT_SETTINGS = {
 var USUAL_HERE = { origin: `http://127.0.0.1:${DEFAULT_SETTINGS.serverPort}`, key: "" };
 
 // packages/protocol/src/page-capabilities.ts
-var FRAME_BACKED_CAPABILITIES = Object.freeze(["db", "artifact", "assets", "downloads", "comments", "user", "room", "permissions", "network", "sample", "mcp", "media"]);
+var FRAME_BACKED_CAPABILITIES = Object.freeze(["db", "artifact", "assets", "downloads", "comments", "user", "room", "permissions", "network", "sample", "mcp", "media", "artifacts"]);
 var FRAME_UNDECLARED_CAPABILITIES = Object.freeze(["embed"]);
 var FRAME_STUBBED_CAPABILITIES = Object.freeze({
   tts: "capability_disabled",
@@ -5642,7 +5648,7 @@ function wireUser(viewer, scopes = { profile: true, email: true }) {
     canEdit: atLeast(viewer.level, "admin")
   };
 }
-var OWNERS_CAPABILITIES = /* @__PURE__ */ new Set(["sample", "mcp", "media", "embed"]);
+var OWNERS_CAPABILITIES = /* @__PURE__ */ new Set(["sample", "mcp", "media", "embed", "artifacts"]);
 var NOT_ADMITTED = "This page is not open to you.";
 var isObject7 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 function pageDeclaration(root) {
@@ -5695,8 +5701,8 @@ var FrameCore = class _FrameCore {
     return this.announced.ver;
   }
   /**
-   * What the declaration grants, and `embed` on a page where the environment looks artifacts up (each viewer gets those
-   * of these its level allows: {@link grantsFor}).
+   * What the declaration grants, and `embed` where the environment looks artifacts up: on every page, and on a type's
+   * page whose type declares it (each viewer gets those of these its level allows: {@link grantsFor}).
    */
   grants = [];
   stubs = {};
@@ -5775,8 +5781,10 @@ var FrameCore = class _FrameCore {
     const declaration = limit ? { ...declared, capabilities: Object.fromEntries(Object.entries(declared.capabilities ?? {}).filter(([name]) => limit.includes(name))) } : declared;
     this.declaration = declaration;
     const caps = declaration.capabilities ?? {};
-    const served = (c) => BACKED.has(c) && (c !== "sample" || !!this.env.sample || this.env.sampleBy === "shell") && (c !== "mcp" || mcpServed(this.env.mcp, caps)) && (c !== "media" || !!this.env.media || this.env.mediaBy === "shell");
-    const embeds = this.pageMode && this.env.embeds ? ["embed"] : [];
+    const served = (c) => BACKED.has(c) && (c !== "sample" || !!this.env.sample || this.env.sampleBy === "shell") && (c !== "mcp" || mcpServed(this.env.mcp, caps)) && (c !== "media" || !!this.env.media || this.env.mediaBy === "shell") && // `artifacts` only where something reads the person's other artifacts (this computer's daemon), and never for a
+    // restricted page: somebody else's code would read their titles and lengths with nobody asked.
+    (c !== "artifacts" || !!this.env.artifacts && !this.restricted);
+    const embeds = this.env.embeds && (this.pageMode || Object.hasOwn(caps, "embed")) ? ["embed"] : [];
     this.grants = [.../* @__PURE__ */ new Set([...Object.keys(caps).filter(served), "artifact", "permissions", ...embeds])];
     this.stubs = Object.fromEntries(
       Object.keys(caps).flatMap((c) => STUBBED[c] ? [[c, STUBBED[c]]] : c === "sample" && !served(c) ? [[c, SAMPLE_UNSERVED]] : c === "mcp" && !served(c) ? [[c, MCP_UNSERVED]] : [])
@@ -6880,6 +6888,8 @@ var FrameCore = class _FrameCore {
         return _FrameCore.reachesAgent(viewer) && this.canSendSession();
       case "embed.resolve":
         return this.resolveEmbed(a, req);
+      case "artifacts.info":
+        return this.artifactOutline(a, req);
       default:
         throw new FrameError("invalid_request", `${cap}.${method} is not supported here.`);
     }
@@ -6911,6 +6921,25 @@ var FrameCore = class _FrameCore {
     if (!found) throw new FrameError("not_found", "The link names no artifact here.");
     if (found.id === this.id) throw new FrameError("self", "A page does not embed itself.");
     return { id: found.id, type: found.type, title: found.title, part, ...path && found.type === "page" ? { path } : {} };
+  }
+  /**
+   * `artifacts.info({link})`: what the page may know of another artifact of the person's without showing it: its id,
+   * type and title, a version that moves with every write, and a doc's tabs with each one's words. The link is any
+   * address of it (or its bare id); a part after `#` and a query are not read. The errors: `invalid_argument` (no
+   * link), `unsupported` (nothing here reads artifacts) and `not_found` (it names none).
+   */
+  async artifactOutline(a, req) {
+    const link = a.link;
+    if (typeof link !== "string" || !link.length || link.length > EMBED_LINK_MAX) {
+      throw new FrameError("invalid_argument", `artifacts.info: a link of 1 to ${EMBED_LINK_MAX} characters.`);
+    }
+    const [bare = ""] = link.split("#", 1)[0].trim().split(/\?(.*)/s);
+    if (!bare) throw new FrameError("invalid_argument", "artifacts.info: the link has no address.");
+    const artifacts = this.env.artifacts;
+    if (!artifacts) throw new FrameError("unsupported", "Other artifacts are not read here.");
+    const found = await artifacts.outline(ARTIFACT_ID.test(bare) ? artifactUrl(bare) : bare, req);
+    if (!found) throw new FrameError("not_found", "The link names no artifact here.");
+    return found;
   }
   /** The page's publish: its wire form (`{text}` | `{b64}` | null | `{delete:true}`, each with an optional ifMatch). */
   publish(files, client, viewer) {
@@ -8855,6 +8884,10 @@ function daemonEmbeds(daemon, id) {
     }
   };
 }
+function daemonArtifacts(daemon, id) {
+  if (!daemon?.available) return void 0;
+  return { outline: async (link) => (await daemon.artifactOutline(id, link)).outline ?? null };
+}
 function localFrameEnv(root, ctx, options, type = localTypeSource(options.typeDir), sharing = null) {
   if (!ctx.contentOrigin) throw new FrameError("no_content_origin", "frame-host needs serve({contentHosts: true}) and an art_ artifact id.", 500);
   const contentOrigin = ctx.contentOrigin;
@@ -8994,6 +9027,7 @@ function localFrameEnv(root, ctx, options, type = localTypeSource(options.typeDi
     mcp: daemonMcp(ctx.daemon),
     media: daemonMedia(ctx.daemon),
     embeds: daemonEmbeds(ctx.daemon, ctx.id),
+    artifacts: daemonArtifacts(ctx.daemon, ctx.id),
     agentHook: ctx.agentHook,
     ...ctx.agentName !== void 0 ? { agentName: ctx.agentName } : {},
     ...ctx.agentWakesIdle !== void 0 ? { agentWakesIdle: ctx.agentWakesIdle } : {}
@@ -12134,6 +12168,10 @@ var TypeApi = class {
   /** The id, title and type of the artifacts that `links` on artifact `id` point at; a link that names none is left out. */
   artifactInfo(id, links) {
     return this.call(TYPE_API_ROUTES.artifactInfo, { body: { id, links } });
+  }
+  /** What is read of the artifact `link` names without showing it, for artifact `id`'s page; `outline` is null when it names none. */
+  artifactOutline(id, link) {
+    return this.call(TYPE_API_ROUTES.artifactOutline, { body: { id, link } });
   }
   /** The artifacts on this computer by title, but `id`, the built-in editor's artifact that asks. */
   artifactSearch(id, query, cursor) {

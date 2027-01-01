@@ -98,6 +98,10 @@ in `read <root>` (or `$lid:p`).
   `sans`, `serif` or `mono`, or one most computers have: `arial`, `courier`, `georgia`, `helvetica`, `times`,
   `verdana`. `headingFont` sets headings 1 to 3; headings 4 to 6 and the body use `textFont`, on the page and in Word,
   PDF and HTML exports alike.
+- `["properties", "<name>"]` sets what the doc says of itself beside its text, a text or a list of texts (`tags`,
+  `summary`, `section`, `source-url`, …); `["properties"]` sets all at once; `delete` takes one or all out. `read <root>`
+  shows them. They are not on the page: a send fills the fields of the same name with them. Set them when the person
+  asks, or says how the doc is to be filed or sent.
 - `["locked"]` set (to `{}`, or `{"note": "<why>"}`) locks the doc, and `delete` unlocks it. Only an owner may:
   you act for the owner; a page whose person isn't one is refused with `not_owner`. While it is locked, a patch of
   `["locked"]` alone is the only write that lands; anything else, a lock patch mixed with other entries included,
@@ -124,3 +128,20 @@ The chip that shows a list's option in the text (`SKILL.md`, Chips):
   red, 🟠 orange, Pass green once the list has Fail). It is one of `gray`, `sky`, `mineral`, `olive`, `pencil`,
   `orange`, `poppy`, `fig`, `plum`, or a plain name such as `green` or `red`. People add and edit options from a
   chip's picker too, so read the list right before you write it.
+
+## A doc in another artifact's page
+
+A page, or the page of a type people made, can show a doc live in one of its elements (`embed`, in the Page type's
+capabilities reference) and be the place its text is written. When you build such a page:
+
+- Name a tab by its id: the link `art_…#<tab id>` opens the doc at it, and `input: {"tab": "<tab id>", "tools":
+  "writing"}` has the doc show that tab, change tab without loading again when the page names another, leave its own
+  tab list out, and keep its toolbar, its mode and the save state in sight.
+- The doc tells the page `{"doc": {"tab", "words", "documentWords", "rev", "saved", "state"}}` when it opens and as
+  the person types. A link in the text can change the tab: have the page set its input's `tab` to the one told.
+- The page reads the tabs without showing the doc through `artifacts.info(<the doc's address>)`: `parts` holds each
+  tab's `id`, `name`, `rev` and `words`, in the doc's order.
+
+You read the same lengths with `read` on the doc and `"payload": {"kind": "count"}`: `{id, name, head, updated, words,
+tabs: [{id, name, subtabOf?, rev, words}]}`. A length counts each Chinese or Japanese character and punctuation mark as one
+and each Western word or number as one; a date chip is one word, and text suggested for insertion is not counted.

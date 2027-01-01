@@ -1054,9 +1054,11 @@
       // `resolve`: the inner shell asks frame-host which artifact a link names.
       embed: [2e4, "upstream_error", 0],
       // A call is acked at once (it may wait for the person, and run ten minutes); its progress keeps it alive.
-      media: [13e4, "upstream_error", ACKED_MS]
+      media: [13e4, "upstream_error", ACKED_MS],
+      // `info`: frame-host asks the daemon, which asks the artifact's own type.
+      artifacts: [2e4, "upstream_error", 0]
     };
-    const PREFIX = { media: "g", mcp: "c", sample: "a", downloads: "d", assets: "e", permissions: "p", user: "u", artifact: "s", room: "r", comments: "k", db: "b", embed: "m" };
+    const PREFIX = { media: "g", mcp: "c", sample: "a", downloads: "d", assets: "e", permissions: "p", user: "u", artifact: "s", room: "r", comments: "k", db: "b", embed: "m", artifacts: "o" };
     const ACTIVATED = { "permissions.request": true, "sample.request": true, "sample.manage": true, "room.sendToAgentSession": true };
     let seq = 0;
     const salt = new Uint32Array(1);
@@ -3946,7 +3948,56 @@ ${e.shown.inputText}`;
         mediaFailure
       )
     };
-    const namespaces = { db, artifact: self, assets, downloads, user, permissions, room, comments, network, embed, media };
+    const ARTIFACTS_WATCH_MS = 3e3;
+    const ARTIFACTS_WATCH_MIN_MS = 1e3;
+    const artifacts = {
+      info: (link) => call("artifacts", "info", { link: typeof link === "string" ? link : "" }, "ArtifactsError"),
+      watch(link, handler, options) {
+        if (typeof handler !== "function") throw frameError("invalid_argument", "watch(link, handler, options?): handler is a function.", null, "ArtifactsError");
+        const listener = handler;
+        const asked = isRecord(options) ? Number(options.every) : NaN;
+        const every = Math.max(ARTIFACTS_WATCH_MIN_MS, Number.isFinite(asked) ? asked : ARTIFACTS_WATCH_MS);
+        let stopped = false;
+        let last = null;
+        let timer;
+        let looking = false;
+        const look = async () => {
+          timer = void 0;
+          if (stopped || looking) return;
+          if (document.visibilityState !== "hidden") {
+            looking = true;
+            try {
+              const info = await artifacts.info(link);
+              const seen = JSON.stringify(info);
+              if (!stopped && seen !== last) {
+                last = seen;
+                try {
+                  listener(info);
+                } catch (e) {
+                  console.error("openArtifacts.artifacts watch handler threw:", e);
+                }
+              }
+            } catch {
+            }
+            looking = false;
+          }
+          if (!stopped) timer = setTimeout(() => void look(), every);
+        };
+        const back = () => {
+          if (stopped || document.visibilityState === "hidden") return;
+          clearTimeout(timer);
+          void look();
+        };
+        document.addEventListener("visibilitychange", back);
+        void look();
+        return () => {
+          stopped = true;
+          clearTimeout(timer);
+          document.removeEventListener("visibilitychange", back);
+        };
+      }
+    };
+    const namespaces = { db, artifact: self, assets, downloads, user, permissions, room, comments, network, embed, media, artifacts };
     const mounted = /* @__PURE__ */ Object.create(null);
     function namespaceOf(key) {
       if (stubs.indexOf(key) >= 0) return mounted[key] ||= stub(key);

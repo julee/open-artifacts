@@ -1938,32 +1938,42 @@ function sendTargetProblem(value) {
   }
   return null;
 }
+function sendFieldProblem(field, value) {
+  const data = { field: field.name };
+  if (value === void 0 || value === "") return field.required ? { code: "missing_field", message: `${field.label} is needed.`, data } : null;
+  if (field.type === "switch" ? typeof value !== "boolean" : typeof value !== "string") return { code: "invalid_request", message: `${field.label}: ${field.type === "switch" ? "true or false" : "a text"}.`, data };
+  if (typeof value !== "string") return null;
+  if (field.maxLength && sendLength(value) > field.maxLength) return tooLong(field.name, field.label, field.maxLength, sendLength(value));
+  if (field.type === "choice" && !field.choices?.some((choice) => choice.id === value)) return { code: "invalid_request", message: `${field.label}: ${(field.choices ?? []).map((choice) => choice.id).join(", ")}.`, data };
+  if (field.format === "url" && value.trim() && !isSendAddress(value.trim())) {
+    return { code: "invalid_request", message: `${field.label} is not a web address.`, fix: `Give it as https://…${field.required ? "" : ", or leave it empty"}.`, data: { ...data, expected: "url" } };
+  }
+  return null;
+}
+function sendFieldFrom(field, facts) {
+  if (field.type === "switch" || !facts.properties) return void 0;
+  const own2 = plainName(field.name);
+  const properties = new Map(Object.entries(facts.properties).map(([name, value]) => [plainName(name), value]));
+  const said7 = [own2, ...Object.hasOwn(ALSO_CALLED, own2) ? ALSO_CALLED[own2] : [], plainName(field.label)].map((name) => properties.get(name)?.trim()).find(Boolean);
+  if (!said7) return void 0;
+  if (field.type === "picture") return facts.pictures.some(({ ref }) => ref === said7) ? said7 : void 0;
+  if (field.type === "choice") return (field.choices?.find(({ id }) => id === said7) ?? field.choices?.find(({ id, label }) => [id, label].some((name) => plainName(name) === plainName(said7))))?.id;
+  const text9 = field.type === "text" ? said7.replace(/\s+/g, " ") : said7;
+  return sendFieldProblem(field, text9) ? void 0 : text9;
+}
 function sendFieldsProblem(target, title, fields) {
-  const tooLong = (field, label, limit2, actual) => ({
-    code: "too_large",
-    message: `${label} is ${actual} characters; at most ${limit2} fit.`,
-    data: { field, limit: limit2, actual }
-  });
   if (!title.trim()) return { code: "missing_field", message: "Give it a title.", data: { field: "title" } };
   if (target.titleMax && sendLength(title) > target.titleMax) return tooLong("title", "The title", target.titleMax, sendLength(title));
   for (const name of Object.keys(fields)) {
     if (!target.fields.some((field) => field.name === name)) return { code: "invalid_request", message: `There is no field ${name} here.`, data: { field: name } };
   }
   for (const field of target.fields) {
-    const value = fields[field.name];
-    const data = { field: field.name };
-    if (value === void 0 || value === "") {
-      if (field.required) return { code: "missing_field", message: `${field.label} is needed.`, data };
-      continue;
-    }
-    if (field.type === "switch" ? typeof value !== "boolean" : typeof value !== "string") return { code: "invalid_request", message: `${field.label}: ${field.type === "switch" ? "true or false" : "a text"}.`, data };
-    if (typeof value !== "string") continue;
-    if (field.maxLength && sendLength(value) > field.maxLength) return tooLong(field.name, field.label, field.maxLength, sendLength(value));
-    if (field.type === "choice" && !field.choices?.some((choice) => choice.id === value)) return { code: "invalid_request", message: `${field.label}: ${(field.choices ?? []).map((choice) => choice.id).join(", ")}.`, data };
+    const problem = sendFieldProblem(field, fields[field.name]);
+    if (problem) return problem;
   }
   return null;
 }
-var SEND_FORMATS, isSendFormat, ARTICLE_PICTURE_SCHEME, ARTICLE_VIDEO_SCHEME, SEND_PROVIDERS, sendProviderOf, sendsDraftOnly, SEND_TARGET_NAME, SEND_COMMAND, SEND_KEY_ENV, SEND_SITE_KEY, SEND_SITE_PROPERTIES, SEND_ACTION, SEND_ERROR_CODES, SEND_LIBRARY_ROUTES, isRecord5, isLine, sendLength;
+var SEND_FORMATS, isSendFormat, ARTICLE_PICTURE_SCHEME, ARTICLE_VIDEO_SCHEME, SEND_PROVIDERS, sendProviderOf, sendsDraftOnly, SEND_TARGET_NAME, SEND_COMMAND, SEND_KEY_ENV, SEND_SITE_KEY, SEND_SITE_PROPERTIES, SEND_ACTION, SEND_ERROR_CODES, SEND_LIBRARY_ROUTES, isRecord5, isLine, sendLength, isSendAddress, tooLong, plainName, ALSO_CALLED, sendFilled;
 var init_send = __esm({
   "packages/protocol/src/send.ts"() {
     "use strict";
@@ -1988,7 +1998,7 @@ var init_send = __esm({
           { name: "author", label: "Author", type: "text", maxLength: 16 },
           { name: "digest", label: "Summary", type: "textarea", maxLength: 120 },
           { name: "cover", label: "Cover", type: "picture", help: "The first picture of the text when none is chosen." },
-          { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3 },
+          { name: "sourceUrl", label: "Original link", type: "text", maxLength: 1e3, format: "url" },
           { name: "comments", label: "Open comments", type: "switch", default: true },
           { name: "fansOnly", label: "Only followers can comment", type: "switch", help: "Counts only while comments are open." }
         ],
@@ -2121,6 +2131,23 @@ var init_send = __esm({
     isRecord5 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
     isLine = (value, max) => typeof value === "string" && value.trim() !== "" && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
     sendLength = (text9) => [...text9].length;
+    isSendAddress = (text9) => /^https?:\/\/[^\s/?#]/i.test(text9) && URL.canParse(text9);
+    tooLong = (field, label, limit2, actual) => ({
+      code: "too_large",
+      message: `${label} is ${actual} characters; at most ${limit2} fit.`,
+      data: { field, limit: limit2, actual }
+    });
+    plainName = (name) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+    ALSO_CALLED = {
+      digest: ["summary", "description", "excerpt"],
+      tags: ["keywords"],
+      sourceurl: ["originalurl"],
+      sourcetitle: ["originaltitle"]
+    };
+    sendFilled = (fields, facts, last = {}) => Object.fromEntries(fields.flatMap((field) => {
+      const own2 = Object.hasOwn(last, field.name) ? void 0 : sendFieldFrom(field, facts);
+      return own2 === void 0 ? [] : [[field.name, own2]];
+    }));
   }
 });
 
@@ -2997,6 +3024,12 @@ var init_type_server = __esm({
        */
       artifactInfo: "artifact.info",
       /**
+       * `POST` `TypeApiArtifactOutlineRequest` → `TypeApiArtifactOutline`: what a page that declares `artifacts` reads of
+       * the artifact a link names, without showing it: its id, type and title, a version that moves with every write, and
+       * for a doc its tabs with each one's words.
+       */
+      artifactOutline: "artifact.outline",
+      /**
        * `POST` `TypeApiArtifactSearchRequest` → `ArtifactMatches` (artifact-search.ts): the artifacts on this computer by
        * title, for the picker of a built-in editor. An artifact of any other type is refused.
        */
@@ -3191,8 +3224,8 @@ function annotationMarkLines(annotation, { sameUnits = true, place: place2 } = {
   return [`Marks (${marks.length}), ${elsewhere}${units}${seen2}:`, ...marks.map((mark, i) => `  ${i + 1}. ${annotationMarkPhrase(mark, annotation.targets ?? [], { steps: steps2 })}`)];
 }
 function annotationNote(annotation) {
-  const count7 = Array.isArray(annotation.marks) ? annotation.marks.length : 0;
-  const parts = [`${count7} mark${count7 === 1 ? "" : "s"}`, ...typeof annotation.picture === "string" && annotation.picture ? [`picture: ${annotation.picture}`] : []];
+  const count8 = Array.isArray(annotation.marks) ? annotation.marks.length : 0;
+  const parts = [`${count8} mark${count8 === 1 ? "" : "s"}`, ...typeof annotation.picture === "string" && annotation.picture ? [`picture: ${annotation.picture}`] : []];
   return `(${parts.join("; ")})`;
 }
 var ANNOTATION_DIR, ANNOTATION_PICTURE_FILE, ANNOTATION_LIMITS, ANNOTATION_COLORS, ANNOTATION_WIDTHS, AT_KEY_MAX, UNSAFE, COLOR_NAMES, point, unitWord;
@@ -3324,8 +3357,8 @@ function normalizeSelectionSnapshot(value) {
   const L = SELECTION_SNAPSHOT_LIMITS;
   const kind = snapshotString(given.kind, L.kind);
   const label = snapshotString(given.label, L.label);
-  const count7 = typeof given.count === "number" && Number.isFinite(given.count) ? Math.floor(given.count) : 0;
-  if (!kind || !label || count7 < 1) return void 0;
+  const count8 = typeof given.count === "number" && Number.isFinite(given.count) ? Math.floor(given.count) : 0;
+  if (!kind || !label || count8 < 1) return void 0;
   const items = [];
   if (Array.isArray(given.items)) {
     for (const raw of given.items) {
@@ -3344,7 +3377,7 @@ function normalizeSelectionSnapshot(value) {
   const snapshot = {
     kind,
     label,
-    count: Math.max(count7, items.length),
+    count: Math.max(count8, items.length),
     ...items.length ? { items } : {},
     ...where2 ? { where: where2 } : {},
     ...text9 ? { text: text9 } : {}
@@ -4844,14 +4877,14 @@ function shellToHostOf(received) {
     case "view_ended":
       return { openArtifacts: "view_ended" };
     case "model_use": {
-      const count7 = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+      const count8 = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
       return {
         openArtifacts: "model_use",
         artifact: hostText(value.artifact, 200),
         source: hostText(value.source, 200),
-        running: count7(value.running),
-        calls: count7(value.calls),
-        tokens: value.tokens === null || value.tokens === void 0 ? null : count7(value.tokens),
+        running: count8(value.running),
+        calls: count8(value.calls),
+        tokens: value.tokens === null || value.tokens === void 0 ? null : count8(value.tokens),
         approx: value.approx === true
       };
     }
@@ -5386,7 +5419,7 @@ var FRAME_BACKED_CAPABILITIES, FRAME_UNDECLARED_CAPABILITIES, FRAME_STUBBED_CAPA
 var init_page_capabilities = __esm({
   "packages/protocol/src/page-capabilities.ts"() {
     "use strict";
-    FRAME_BACKED_CAPABILITIES = Object.freeze(["db", "artifact", "assets", "downloads", "comments", "user", "room", "permissions", "network", "sample", "mcp", "media"]);
+    FRAME_BACKED_CAPABILITIES = Object.freeze(["db", "artifact", "assets", "downloads", "comments", "user", "room", "permissions", "network", "sample", "mcp", "media", "artifacts"]);
     FRAME_UNDECLARED_CAPABILITIES = Object.freeze(["embed"]);
     FRAME_STUBBED_CAPABILITIES = Object.freeze({
       tts: "capability_disabled",
@@ -5581,7 +5614,7 @@ var init_type_package = __esm({
 
 // packages/protocol/src/type-authoring.ts
 function capabilityStatus(name) {
-  if (name === "self" || FRAME_BACKED_CAPABILITIES.includes(name) || isDeviceCapability(name)) return "backed";
+  if (name === "self" || FRAME_BACKED_CAPABILITIES.includes(name) || FRAME_UNDECLARED_CAPABILITIES.includes(name) || isDeviceCapability(name)) return "backed";
   if (Object.hasOwn(FRAME_STUBBED_CAPABILITIES, name)) return "stubbed";
   if (name === "flags") return "config";
   return "unknown";
@@ -6165,13 +6198,13 @@ function shortToolDefinitions(definitions, builtins) {
   });
 }
 function idsLine(title, ids, room) {
-  const line2 = (count8) => {
-    const more = ids.length - count8;
-    return `${title}: ${ids.slice(0, count8).sort().join(", ")}${more ? `${count8 ? " and " : ""}${more} more (see quickstart)` : ""}.`;
+  const line2 = (count9) => {
+    const more = ids.length - count9;
+    return `${title}: ${ids.slice(0, count9).sort().join(", ")}${more ? `${count9 ? " and " : ""}${more} more (see quickstart)` : ""}.`;
   };
-  let count7 = ids.length;
-  while (count7 > 0 && byteLength(line2(count7)) > room) count7 -= 1;
-  return line2(count7);
+  let count8 = ids.length;
+  while (count8 > 0 && byteLength(line2(count8)) > room) count8 -= 1;
+  return line2(count8);
 }
 function typeIds(types2, room) {
   const builtin = types2.filter((t) => t.source === "builtin").map((t) => t.id).sort();
@@ -8236,15 +8269,15 @@ function mp3Seconds(bytes) {
     if (frames > 0) return hundredths(frames * first2.samples / first2.rate);
   }
   let seconds2 = 0;
-  let count7 = 0;
+  let count8 = 0;
   while (at3 + 4 <= bytes.length) {
     const frame = mp3Frame(bytes, at3);
     if (!frame) break;
     seconds2 += frame.samples / frame.rate;
-    count7++;
+    count8++;
     at3 += frame.length;
   }
-  return count7 ? hundredths(seconds2) : null;
+  return count8 ? hundredths(seconds2) : null;
 }
 function audioSeconds(bytes, mime) {
   const type = (mime ?? "").split(";")[0].trim().toLowerCase();
@@ -8463,7 +8496,7 @@ async function image({ made, by, store }, model, keep) {
 }
 async function clips({ request: request2, made, by, store }, model, keep) {
   const asked2 = request2;
-  const count7 = asked2.count ?? 1;
+  const count8 = asked2.count ?? 1;
   const stem = asked2.kind === "music" ? "music" : "sound";
   const out = [];
   const taken = (n2) => out.some((c) => c.n === n2);
@@ -8474,7 +8507,7 @@ async function clips({ request: request2, made, by, store }, model, keep) {
   };
   for (const file of made.files) {
     const measuredFile = measured(file, "audio", by.label);
-    const n2 = typeof file.n === "number" && Number.isInteger(file.n) && file.n >= 1 && file.n <= count7 && !taken(file.n) ? file.n : free();
+    const n2 = typeof file.n === "number" && Number.isInteger(file.n) && file.n >= 1 && file.n <= count8 && !taken(file.n) ? file.n : free();
     const ref = await store({ bytes: measuredFile.bytes, mime: measuredFile.mime, name: `${stem}-${n2}.${mediaExtension(measuredFile.mime)}` });
     out.push({ n: n2, ref, mime: measuredFile.mime, dur: measuredFile.dur ?? 0, bytes: measuredFile.bytes.length });
     keep(ref, {});
@@ -9937,7 +9970,7 @@ var init_statistics = __esm({
     countedAgent = (harness) => harness === null ? STATISTICS_NO_AGENT : STATISTICS_AGENTS.includes(harness) ? harness : STATISTICS_OTHER;
     countedPlatform = (platform, arch) => STATISTICS_PLATFORMS.includes(`${platform}-${arch}`) ? `${platform}-${arch}` : STATISTICS_OTHER;
     countedVersion = (version2) => /^\d{1,4}\.\d{1,4}\.\d{1,4}(?=$|[-+])/.exec(version2)?.[0] ?? "0.0.0";
-    clampCount = (count7) => typeof count7 === "number" && Number.isFinite(count7) && count7 >= 1 ? Math.min(Math.floor(count7), STATISTICS_COUNT_MAX) : 0;
+    clampCount = (count8) => typeof count8 === "number" && Number.isFinite(count8) && count8 >= 1 ? Math.min(Math.floor(count8), STATISTICS_COUNT_MAX) : 0;
     emptyDay = (version2, platform) => ({ version: version2, platform, created: { type: {}, agent: {}, template: {} }, comments: 0 });
     installStatistic = (template, version2) => ({ schema: STATISTICS_SCHEMA, marketplace: OFFICIAL_MARKETPLACE.name, template, version: version2 });
     says = (value) => value !== void 0 && !/^\s*(|0|false|no|off)\s*$/i.test(value);
@@ -12122,7 +12155,7 @@ var init_package = __esm({
   "packages/daemon/package.json"() {
     package_default = {
       name: "@openartifactsai/daemon",
-      version: "0.43.300",
+      version: "0.43.400",
       private: true,
       type: "module",
       description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -12136,14 +12169,14 @@ var init_package = __esm({
         "./light-launcher": "./src/light-launcher.ts"
       },
       dependencies: {
-        "@openartifactsai/design-system-core": "0.43.300",
-        "@openartifactsai/harness-kit": "0.43.300",
-        "@openartifactsai/library-page": "0.43.300",
-        "@openartifactsai/model-gateway": "0.43.300",
-        "@openartifactsai/motion-core": "0.43.300",
-        "@openartifactsai/protocol": "0.43.300",
-        "@openartifactsai/server-sdk": "0.43.300",
-        "@openartifactsai/whiteboard-core": "0.43.300"
+        "@openartifactsai/design-system-core": "0.43.400",
+        "@openartifactsai/harness-kit": "0.43.400",
+        "@openartifactsai/library-page": "0.43.400",
+        "@openartifactsai/model-gateway": "0.43.400",
+        "@openartifactsai/motion-core": "0.43.400",
+        "@openartifactsai/protocol": "0.43.400",
+        "@openartifactsai/server-sdk": "0.43.400",
+        "@openartifactsai/whiteboard-core": "0.43.400"
       },
       license: "Apache-2.0"
     };
@@ -24682,15 +24715,15 @@ function betaEditTool(ctx) {
           throw e;
         throw new ToolError(`edit: ${fsErrorMessage(e, file_path)}`);
       }
-      const count7 = data.split(old_string).length - 1;
-      if (count7 === 0)
+      const count8 = data.split(old_string).length - 1;
+      if (count8 === 0)
         throw new ToolError(`edit: old_string not found in ${file_path}`);
       let updated;
       if (replace_all) {
         updated = data.split(old_string).join(new_string);
       } else {
-        if (count7 > 1)
-          throw new ToolError(`edit: old_string appears ${count7} times in ${file_path} (must be unique)`);
+        if (count8 > 1)
+          throw new ToolError(`edit: old_string appears ${count8} times in ${file_path} (must be unique)`);
         updated = data.replace(old_string, () => new_string);
       }
       try {
@@ -24698,7 +24731,7 @@ function betaEditTool(ctx) {
       } catch (e) {
         throw new ToolError(`edit: write: ${fsErrorMessage(e, file_path)}`);
       }
-      return `edited ${file_path} (${replace_all ? count7 : 1} replacement(s))`;
+      return `edited ${file_path} (${replace_all ? count8 : 1} replacement(s))`;
     }
   });
 }
@@ -47858,10 +47891,10 @@ function cleanHarnessChoice(value) {
 function cleanLimits(value) {
   if (!isRecord13(value)) return void 0;
   const out = {};
-  const count7 = (n2) => typeof n2 === "number" && Number.isInteger(n2) && n2 >= 0;
-  if (count7(value.perArtifactPerHour)) out.perArtifactPerHour = value.perArtifactPerHour;
-  if (count7(value.maxOutputTokens) && value.maxOutputTokens > 0) out.maxOutputTokens = value.maxOutputTokens;
-  if (count7(value.perSourcePerDay)) out.perSourcePerDay = value.perSourcePerDay;
+  const count8 = (n2) => typeof n2 === "number" && Number.isInteger(n2) && n2 >= 0;
+  if (count8(value.perArtifactPerHour)) out.perArtifactPerHour = value.perArtifactPerHour;
+  if (count8(value.maxOutputTokens) && value.maxOutputTokens > 0) out.maxOutputTokens = value.maxOutputTokens;
+  if (count8(value.perSourcePerDay)) out.perSourcePerDay = value.perSourcePerDay;
   return Object.keys(out).length ? out : void 0;
 }
 function modelsFileOf(raw) {
@@ -49799,8 +49832,8 @@ async function runToolSource(p) {
 }
 async function clipCalls(p, entry2, caps, base2, parts) {
   const most = typeof caps.maxCount === "number" ? caps.maxCount : 1;
-  const count7 = Math.max(1, Math.min(most, Math.floor(Number(p.request.count ?? 1)) || 1));
-  const per = perCallOf(entry2) ?? count7;
+  const count8 = Math.max(1, Math.min(most, Math.floor(Number(p.request.count ?? 1)) || 1));
+  const per = perCallOf(entry2) ?? count8;
   const files2 = [];
   const failed2 = [];
   let model;
@@ -49808,9 +49841,9 @@ async function clipCalls(p, entry2, caps, base2, parts) {
   const fail4 = (from, to, code, message10) => {
     for (let n2 = from; n2 <= to; n2++) failed2.push({ n: n2, code, message: message10.slice(0, 500) });
   };
-  for (let start = 1; start <= count7; start += per) {
+  for (let start = 1; start <= count8; start += per) {
     if (p.signal.aborted) throw new MediaFailure("cancelled", "The call was cancelled.");
-    const asked2 = Math.min(per, count7 - start + 1);
+    const asked2 = Math.min(per, count8 - start + 1);
     const end = start + asked2 - 1;
     const name = `clips-${start}`;
     const outDir = parts.folder(name);
@@ -49820,7 +49853,7 @@ async function clipCalls(p, entry2, caps, base2, parts) {
     } catch (error) {
       const failure5 = error instanceof MediaFailure ? error : hostFailure(error, p.label, p.signal);
       if (failure5.code === "cancelled" || !files2.length) throw failure5;
-      fail4(start, count7, failure5.code, failure5.message);
+      fail4(start, count8, failure5.code, failure5.message);
       break;
     }
     if (result2.isError === true) {
@@ -49863,7 +49896,7 @@ async function clipCalls(p, entry2, caps, base2, parts) {
       fail4(start + local - 1, start + local - 1, "upstream_error", why);
     }
     if (made.length) model ??= parts.modelOf(result2);
-    p.onProgress?.({ done: end, total: count7 });
+    p.onProgress?.({ done: end, total: count8 });
   }
   if (!files2.length) throw first2 ?? new MediaFailure("upstream_error", `${p.label} made no ${p.request.kind === "music" ? "music" : "sound"}.`);
   failed2.sort((a, b) => a.n - b.n);
@@ -49983,9 +50016,9 @@ function placeIn(lines, id) {
   let place2 = 0;
   for (const line2 of listOf(lines)) {
     if (!isObject8(line2)) continue;
-    for (const [first2, count7] of listOf(line2.runs)) {
-      if (line2.base === base2 && n2 >= first2 && n2 < first2 + count7) return place2 + n2 - first2;
-      place2 += count7;
+    for (const [first2, count8] of listOf(line2.runs)) {
+      if (line2.base === base2 && n2 >= first2 && n2 < first2 + count8) return place2 + n2 - first2;
+      place2 += count8;
     }
   }
   return -1;
@@ -50614,9 +50647,9 @@ function sendNotesOf(value) {
     return [{ code: note2.code === "dropped" || note2.code === "kept_as_text" ? note2.code : "warning", what: note2.what.trim().slice(0, 500), count: Math.max(1, Math.floor(number(note2.count))) }];
   });
 }
-function sendNoteText({ code, what, count: count7 }) {
+function sendNoteText({ code, what, count: count8 }) {
   if (code === "warning") return what;
-  return `${code === "dropped" ? "Left out" : "Sent as plain text"}: ${what.replace(/_/g, " ")}${count7 > 1 ? ` (${count7})` : ""}.`;
+  return `${code === "dropped" ? "Left out" : "Sent as plain text"}: ${what.replace(/_/g, " ")}${count8 > 1 ? ` (${count8})` : ""}.`;
 }
 function exportedFile(folder2, asked2, said7) {
   for (const path4 of [asked2, ...typeof said7 === "string" && said7 ? [said7] : []]) {
@@ -56435,7 +56468,9 @@ function typeFromPage(record6, type, args, o) {
   const scope = scopeOf(args.scope);
   const name = nameOf(args.name ?? record6.title, id);
   const project = typeof args.project === "string" && args.project ? resolve20(args.project) : o.workspace ?? null;
-  const capabilities = record6.capabilities && typeof record6.capabilities === "object" ? record6.capabilities : {};
+  const declared = record6.capabilities && typeof record6.capabilities === "object" ? record6.capabilities : {};
+  const undeclared = capabilitiesUsed(html).inferred.filter((name2) => FRAME_UNDECLARED_CAPABILITIES.includes(name2) && !Object.hasOwn(declared, name2));
+  const capabilities = { ...declared, ...Object.fromEntries(undeclared.map((name2) => [name2, {}])) };
   const dir = makeFolder(authoringRoot(o.settings, scope, project), id);
   const uid = randomUUID2();
   try {
@@ -56528,7 +56563,7 @@ function importedCapabilities(html) {
   return found10;
 }
 function capabilitiesUsed(html) {
-  const known2 = /* @__PURE__ */ new Set([...FRAME_BACKED_CAPABILITIES, ...Object.keys(FRAME_STUBBED_CAPABILITIES)]);
+  const known2 = /* @__PURE__ */ new Set([...FRAME_BACKED_CAPABILITIES, ...FRAME_UNDECLARED_CAPABILITIES, ...Object.keys(FRAME_STUBBED_CAPABILITIES)]);
   const inferred = [];
   const unknown = [];
   const sites = importedCapabilities(html);
@@ -58672,7 +58707,7 @@ var init_harness2 = __esm({
        */
       recentSessions(ready2, now3 = Date.now(), waits = () => false) {
         const can = /* @__PURE__ */ new Map();
-        const count7 = /* @__PURE__ */ new Map();
+        const count8 = /* @__PURE__ */ new Map();
         const out = [];
         const seen2 = Object.entries(this.known).map(([key, s]) => ({ key, s, at: Date.parse(s.seenAt) })).filter(({ at: at3 }) => Number.isFinite(at3) && at3 >= now3 - RECENT_SESSION_WINDOW_MS).sort((a, b) => b.at - a.at);
         for (const { key, s } of seen2) {
@@ -58681,9 +58716,9 @@ var init_harness2 = __esm({
           const running3 = !waiting && this.idleWake(s.harness) === "session" && this.hookStatus(key, s.harness, now3) === "running" && this.usedLately(key, now3);
           if (!waiting && !running3) {
             if (!can.has(s.harness)) can.set(s.harness, ready2(s.harness));
-            const listed4 = count7.get(s.harness) ?? 0;
+            const listed4 = count8.get(s.harness) ?? 0;
             if (!can.get(s.harness) || listed4 >= RECENT_SESSIONS_MAX) continue;
-            count7.set(s.harness, listed4 + 1);
+            count8.set(s.harness, listed4 + 1);
           }
           const harnessTitle = this.titleOf(s.harness);
           out.push({ key, harness: s.harness, ...harnessTitle ? { harnessTitle } : {}, session: s.session, workspace: s.workspace || null, ...s.title ? { title: s.title } : {}, seenAt: s.seenAt, ...waiting ? { waiting } : {}, ...running3 ? { running: running3 } : {} });
@@ -62163,11 +62198,11 @@ var init_key_keeper = __esm({
               continue;
             }
             const before = new Set(slotsOf(file.kind, readJson2(file.path, null)).map(slotKey));
-            let count7 = 0;
+            let count8 = 0;
             for (const slot of slots) {
               const text9 = moved2.get(slotKey(slot));
               if (text9 === void 0) continue;
-              if (before.has(slotKey(slot))) count7++;
+              if (before.has(slotKey(slot))) count8++;
               slot.put(text9);
             }
             if (always || slots.some((slot) => moved2.get(slotKey(slot)) !== void 0)) {
@@ -62176,8 +62211,8 @@ var init_key_keeper = __esm({
             }
             if (slots.length && why) this.#problems.set(file.path, why);
             else this.#problems.delete(file.path);
-            if (count7) this.#log(`audit: moved ${count7} ${count7 === 1 ? "key" : "keys"} of ${basename11(file.path)} ${system ? `to ${this.#storeWords()}` : "back into the file"}`);
-            if (slots.length > count7 && why) this.#log(`${basename11(file.path)}: ${system ? "a key stays in the file" : "a key stays in the key store"}: ${why}`);
+            if (count8) this.#log(`audit: moved ${count8} ${count8 === 1 ? "key" : "keys"} of ${basename11(file.path)} ${system ? `to ${this.#storeWords()}` : "back into the file"}`);
+            if (slots.length > count8 && why) this.#log(`${basename11(file.path)}: ${system ? "a key stays in the file" : "a key stays in the key store"}: ${why}`);
             return { answer: built.answer };
           }
         } finally {
@@ -63245,7 +63280,7 @@ function listSharedFiles(root, cache = /* @__PURE__ */ new Map()) {
   const leftOut = { history: 0, comments: false, agent: false, hidden: 0, unservable: [] };
   const found10 = [];
   const seen2 = /* @__PURE__ */ new Set();
-  const count7 = (dir) => {
+  const count8 = (dir) => {
     let n2 = 0;
     let entries;
     try {
@@ -63253,7 +63288,7 @@ function listSharedFiles(root, cache = /* @__PURE__ */ new Map()) {
     } catch {
       return 0;
     }
-    for (const entry2 of entries) n2 += entry2.isDirectory() ? count7(join41(dir, entry2.name)) : entry2.isFile() ? 1 : 0;
+    for (const entry2 of entries) n2 += entry2.isDirectory() ? count8(join41(dir, entry2.name)) : entry2.isFile() ? 1 : 0;
     return n2;
   };
   const blobs = blobFilesOf(root);
@@ -63272,7 +63307,7 @@ function listSharedFiles(root, cache = /* @__PURE__ */ new Map()) {
         continue;
       }
       if (!rel && entry2.name === "history" && entry2.isDirectory()) {
-        leftOut.history += count7(full);
+        leftOut.history += count8(full);
         continue;
       }
       if (!rel && entry2.name === "comments.json") {
@@ -63280,11 +63315,11 @@ function listSharedFiles(root, cache = /* @__PURE__ */ new Map()) {
         continue;
       }
       if (!rel && entry2.name === ANNOTATION_DIR) {
-        leftOut.comments ||= entry2.isDirectory() && count7(full) > 0;
+        leftOut.comments ||= entry2.isDirectory() && count8(full) > 0;
         continue;
       }
       if (!archiveIncludes(path4) || entry2.name.startsWith(".")) {
-        leftOut.hidden += entry2.isDirectory() ? count7(full) : entry2.isFile() ? 1 : 0;
+        leftOut.hidden += entry2.isDirectory() ? count8(full) : entry2.isFile() ? 1 : 0;
         continue;
       }
       if (entry2.isDirectory()) {
@@ -66609,9 +66644,9 @@ function entryFiles(entry2) {
   }
   const listed4 = entry2.listed;
   if (!isObject14(listed4)) return null;
-  const count7 = Number(listed4.count);
+  const count8 = Number(listed4.count);
   const bytes = Number(listed4.bytes);
-  return Number.isInteger(count7) && count7 > 0 && Number.isInteger(bytes) && bytes >= 0 ? { count: count7, bytes } : null;
+  return Number.isInteger(count8) && count8 > 0 && Number.isInteger(bytes) && bytes >= 0 ? { count: count8, bytes } : null;
 }
 function cachedRead(name, source) {
   if (!MARKETPLACE_NAME.test(name)) return null;
@@ -75744,6 +75779,40 @@ var init_inbox = __esm({
   }
 });
 
+// packages/daemon/src/artifact-outline.ts
+function bareOutline(record6) {
+  return { id: record6.id, type: record6.type, title: record6.title, version: "" };
+}
+function docOutline(record6, answer) {
+  const bare3 = bareOutline(record6);
+  if (!isRecord19(answer) || !Array.isArray(answer.tabs)) return bare3;
+  const head = count6(answer.head);
+  const parts = [];
+  for (const tab of answer.tabs.slice(0, OUTLINE_MAX_PARTS)) {
+    if (!isRecord19(tab) || typeof tab.id !== "string" || typeof tab.name !== "string") continue;
+    const rev = count6(tab.rev);
+    const words2 = count6(tab.words);
+    if (rev === null || words2 === null) continue;
+    parts.push({ id: tab.id, name: tab.name, ...typeof tab.subtabOf === "string" ? { parent: tab.subtabOf } : {}, rev, words: words2 });
+  }
+  return {
+    ...bare3,
+    version: head === null ? "" : String(head),
+    ...typeof answer.updated === "string" && !Number.isNaN(Date.parse(answer.updated)) ? { updated: answer.updated } : {},
+    words: count6(answer.words) ?? parts.reduce((sum, part) => sum + part.words, 0),
+    parts
+  };
+}
+var OUTLINE_MAX_PARTS, isRecord19, count6;
+var init_artifact_outline = __esm({
+  "packages/daemon/src/artifact-outline.ts"() {
+    "use strict";
+    OUTLINE_MAX_PARTS = 2e3;
+    isRecord19 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+    count6 = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+  }
+});
+
 // packages/daemon/src/linked-artifacts.ts
 import { isAbsolute as isAbsolute25, resolve as resolve43 } from "node:path";
 function bare2(address3) {
@@ -76011,9 +76080,9 @@ var init_requests = __esm({
       }
       /** How many of the artifact's requests and threads wait for a session to take them. */
       waitingCount(artifactId) {
-        let count7 = 0;
-        for (const entry2 of this.entries.get(artifactId)?.values() ?? []) if (entry2.state === "waiting") count7 += 1;
-        return count7;
+        let count8 = 0;
+        for (const entry2 of this.entries.get(artifactId)?.values() ?? []) if (entry2.state === "waiting") count8 += 1;
+        return count8;
       }
       /** The artifact is gone: so is what was sent from it. */
       forget(artifactId) {
@@ -76580,11 +76649,11 @@ function localPicture(root, value) {
   return id && isAnnotationMessageId(id) ? join92(root, ANNOTATION_DIR, id, ANNOTATION_PICTURE_FILE) : void 0;
 }
 function localThreadPictures(thread, root) {
-  if (!isRecord19(thread) || !Array.isArray(thread.messages)) return thread;
+  if (!isRecord20(thread) || !Array.isArray(thread.messages)) return thread;
   return {
     ...thread,
     messages: thread.messages.map((message10) => {
-      if (!isRecord19(message10) || !isRecord19(message10.annotation) || !("picture" in message10.annotation)) return message10;
+      if (!isRecord20(message10) || !isRecord20(message10.annotation) || !("picture" in message10.annotation)) return message10;
       const { picture, ...rest } = message10.annotation;
       const local = localPicture(root, picture);
       return { ...message10, annotation: local ? { ...rest, picture: local } : rest };
@@ -76596,13 +76665,13 @@ function localWakePictures(item, root) {
   const { comment } = item.request;
   return comment ? { request: { ...item.request, comment: localThreadPictures(comment, root) } } : item;
 }
-var PICTURE, isRecord19;
+var PICTURE, isRecord20;
 var init_comment_pictures = __esm({
   "packages/daemon/src/comment-pictures.ts"() {
     "use strict";
     init_src();
     PICTURE = /(?:^|[\\/])_comments[\\/]([A-Za-z0-9_-]{1,64})[\\/]marked\.png$/;
-    isRecord19 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+    isRecord20 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
   }
 });
 
@@ -79005,7 +79074,7 @@ function initialLinks(role, offered = SHARE_ROLES_WIDEST_FIRST) {
 function liveChangeOf(sharing) {
   if (sharing.lan !== void 0) throw new OpenArtifactsError("invalid_argument", "sharing.lan: an artifact on a site is not shared on this network from there.");
   const roleMap = (value, field, nullable) => {
-    if (!isRecord20(value)) throw new OpenArtifactsError("invalid_argument", `sharing.${field}: an object.`);
+    if (!isRecord21(value)) throw new OpenArtifactsError("invalid_argument", `sharing.${field}: an object.`);
     for (const [key, role] of Object.entries(value)) {
       const ok2 = nullable ? role === null || SHARE_ROLES_WIDEST_FIRST.includes(role) : typeof role === "boolean";
       if (!ok2) throw new OpenArtifactsError("invalid_argument", `sharing.${field}.${key}: ${nullable ? "viewer, commenter, editor or null" : "true or false"}.`);
@@ -79029,7 +79098,7 @@ function liveChangeOf(sharing) {
   if (sharing.guests !== void 0) change.guests = roleMap(sharing.guests, "guests", true);
   if (sharing.members !== void 0) change.members = roleMap(sharing.members, "members", true);
   if (sharing.settings !== void 0) {
-    if (!isRecord20(sharing.settings)) throw new OpenArtifactsError("invalid_argument", "sharing.settings: an object.");
+    if (!isRecord21(sharing.settings)) throw new OpenArtifactsError("invalid_argument", "sharing.settings: an object.");
     change.settings = sharing.settings;
   }
   if (!Object.keys(change).length) throw new OpenArtifactsError("invalid_argument", "sharing: nothing to change.");
@@ -79059,7 +79128,7 @@ function convertFailure(error, step2, done) {
   if (!(error instanceof OpenArtifactsError) || error.current !== void 0) return error;
   return new OpenArtifactsError(error.code, error.message, { ...error.fix ? { fix: error.fix } : {}, ...error.status !== void 0 ? { status: error.status } : {}, current: { step: step2, done } });
 }
-var LIVE_SHARING_MS, LIVE_WAIT_MS, message6, isRecord20, ACCESS2, Shares2;
+var LIVE_SHARING_MS, LIVE_WAIT_MS, message6, isRecord21, ACCESS2, Shares2;
 var init_shares2 = __esm({
   "packages/daemon/src/shares.ts"() {
     "use strict";
@@ -79072,7 +79141,7 @@ var init_shares2 = __esm({
     LIVE_SHARING_MS = 15e3;
     LIVE_WAIT_MS = 1500;
     message6 = (error) => error?.message ?? String(error);
-    isRecord20 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+    isRecord21 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
     ACCESS2 = ["restricted", "link", "public"];
     Shares2 = class {
       o;
@@ -79981,7 +80050,7 @@ var init_shares2 = __esm({
         const data = bool(body.data, "data");
         const expiresIn = readExpiresIn(body.expires_in);
         const title = typeof body.title === "string" ? body.title : void 0;
-        const sharing = isRecord20(body.sharing) ? body.sharing : void 0;
+        const sharing = isRecord21(body.sharing) ? body.sharing : void 0;
         if (body.visibility !== void 0 && body.visibility !== null) {
           throw new OpenArtifactsError("invalid_argument", "visibility is not a setting: every snapshot has its own link, also in a shared folder.");
         }
@@ -79990,9 +80059,9 @@ var init_shares2 = __esm({
           if (sharing) {
             const change = {
               ...typeof sharing.lan === "boolean" ? { lan: sharing.lan } : {},
-              ...isRecord20(sharing.links) ? { links: sharing.links } : {},
+              ...isRecord21(sharing.links) ? { links: sharing.links } : {},
               ...Array.isArray(sharing.reset) ? { reset: sharing.reset } : {},
-              ...isRecord20(sharing.guests) ? { guests: sharing.guests } : {}
+              ...isRecord21(sharing.guests) ? { guests: sharing.guests } : {}
             };
             await (await this.o.local(record6)).update(change);
             this.o.changed(record6.id);
@@ -82863,14 +82932,14 @@ async function fetchClaudeCopy(source, o = {}) {
   let kind = CLAUDE_PAGE;
   const data = /* @__PURE__ */ new Map();
   let total2 = 0;
-  const count7 = (bytes2) => {
+  const count8 = (bytes2) => {
     total2 += bytes2;
     if (total2 > limits.totalBytes) throw new OpenArtifactsError("too_large", `The ${kind.noun} holds more than a copy may hold (${limits.totalBytes} bytes).`, { status: 413 });
   };
   let wanted = 1;
   if (!listed4) {
     const page = await documentOf(base2, link, limits.fileBytes, fileMs);
-    count7(page.byteLength);
+    count8(page.byteLength);
     data.set(CLAUDE_PAGE.index, page);
   } else {
     const paths = new Set(listed4.map((entry2) => entry2.path));
@@ -82892,7 +82961,7 @@ async function fetchClaudeCopy(source, o = {}) {
     await eachAtOnce([...kept.values()], async (entry2, stop) => {
       const got = await fileOf3(at(base2, entry2.path), entry2, limits.fileBytes, fileMs, stop);
       if (!got) throw new OpenArtifactsError("download_failed", `${at(base2, entry2.path)} is listed but not there: the artifact may have changed while it was copied; try again.`, { status: 502 });
-      count7(got.bytes.byteLength);
+      count8(got.bytes.byteLength);
       data.set(entry2.path, got.bytes);
     });
   }
@@ -82916,7 +82985,7 @@ async function fetchClaudeCopy(source, o = {}) {
       missing2.push(id);
       return;
     }
-    count7(got.bytes.byteLength);
+    count8(got.bytes.byteLength);
     const own2 = OWN_BLOB_ID.test(id) ? id : createHash25("sha256").update(got.bytes).digest("hex").slice(0, 32);
     uploads.set(id, { id: own2, type: got.type, bytes: got.bytes });
   });
@@ -83624,9 +83693,9 @@ import { join as join97 } from "node:path";
 function readProvenance(root) {
   const raw = readJson2(provenanceFile(root), null);
   const files2 = {};
-  if (isRecord21(raw) && isRecord21(raw.files)) {
+  if (isRecord22(raw) && isRecord22(raw.files)) {
     for (const [ref, value] of Object.entries(raw.files)) {
-      if (!isRecord21(value)) continue;
+      if (!isRecord22(value)) continue;
       const by = value.by === "agent" || value.by === "page" || value.by === "editor" ? value.by : "agent";
       const at3 = typeof value.at === "string" ? value.at : "";
       const record6 = mediaProvenanceOf(value, by, at3);
@@ -83647,13 +83716,13 @@ function recordProvenance(root, ref, record6, scrub) {
   for (const old of refs.slice(0, Math.max(0, refs.length - MEDIA_PROVENANCE_MAX_RECORDS))) delete file.files[old];
   writeJson(provenanceFile(root), file);
 }
-var isRecord21, provenanceFile;
+var isRecord22, provenanceFile;
 var init_provenance = __esm({
   "packages/daemon/src/media/provenance.ts"() {
     "use strict";
     init_src();
     init_paths();
-    isRecord21 = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+    isRecord22 = (value) => !!value && typeof value === "object" && !Array.isArray(value);
     provenanceFile = (root) => join97(root, ...MEDIA_PROVENANCE_FILE.split("/"));
   }
 });
@@ -85613,8 +85682,8 @@ import { basename as basename17, dirname as dirname37, isAbsolute as isAbsolute2
 import { fileURLToPath as fileURLToPath9 } from "node:url";
 import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
 function newStepsText(steps2) {
-  const count7 = (n2, one, many) => n2 ? [`${n2} new ${n2 === 1 ? one : many}`] : [];
-  return [...count7(steps2.addresses.length, "address", "addresses"), ...count7(steps2.commands.length, "command", "commands"), ...count7(steps2.scripts.length, "script", "scripts"), ...steps2.more ? [`${steps2.more} more`] : []].join(", ");
+  const count8 = (n2, one, many) => n2 ? [`${n2} new ${n2 === 1 ? one : many}`] : [];
+  return [...count8(steps2.addresses.length, "address", "addresses"), ...count8(steps2.commands.length, "command", "commands"), ...count8(steps2.scripts.length, "script", "scripts"), ...steps2.more ? [`${steps2.more} more`] : []].join(", ");
 }
 function ownMediaApp(caller) {
   if (!caller?.harness) return null;
@@ -85949,7 +86018,7 @@ var init_tools3 = __esm({
     OPEN_YOURSELF = `Nothing opens by itself here: once the content is written (never while it is empty), ${SHOW_IT}.`;
     OPEN_EARLY_YOURSELF = `Nothing opens by itself here: show the page right after the first playable batch (never while it is empty, before writing the rest or running check) so the person watches changes arrive live — ${SHOW_IT}.`;
     AFTER_CREATE_OPEN = "Ask first whatever the instructions say to ask before a first build, then write the files they describe into root. The page is open: it shows your writes as they land.";
-    changedNote = (count7) => `The person changed ${count7 === 1 ? "a file" : `${count7} files`} (changed_files) since you last read this artifact: read ${count7 === 1 ? "it" : "them"} before changing ${count7 === 1 ? "it" : "them"}.`;
+    changedNote = (count8) => `The person changed ${count8 === 1 ? "a file" : `${count8} files`} (changed_files) since you last read this artifact: read ${count8 === 1 ? "it" : "them"} before changing ${count8 === 1 ? "it" : "them"}.`;
     MAY_WORDS = {
       create: "create artifacts",
       modify: "change artifacts",
@@ -88130,14 +88199,18 @@ ${body}` : body,
           if (args.to === void 0) {
             const { facts, targets, last } = await send2.facts(record6.id, typeof args.tab === "string" ? args.tab : void 0);
             const mayModify = this.sessionMay(caller).modify !== false;
-            const places4 = targets.map((target) => ({
-              ...agentTarget(target, mayModify),
-              ...target.titleMax ? { titleMax: target.titleMax } : {},
-              fields: target.fields,
-              update: target.update,
-              ...target.problem ? { problem: target.problem } : {},
-              ...last[target.name] ? { last: last[target.name] } : {}
-            }));
+            const places4 = targets.map((target) => {
+              const filled4 = sendFilled(target.fields, facts, last[target.name]?.fields);
+              return {
+                ...agentTarget(target, mayModify),
+                ...target.titleMax ? { titleMax: target.titleMax } : {},
+                fields: target.fields,
+                ...Object.keys(filled4).length ? { filled: filled4 } : {},
+                update: target.update,
+                ...target.problem ? { problem: target.problem } : {},
+                ...last[target.name] ? { last: last[target.name] } : {}
+              };
+            });
             const allowed = places4.filter((target) => target.allowed);
             return {
               title: facts.title,
@@ -88426,12 +88499,12 @@ ${body}` : body,
         const text9 = `${JSON.stringify(data, null, 2)}
 `;
         writeFileSync24(file, text9);
-        const count7 = Array.isArray(data.docs) ? data.docs.length : Array.isArray(data.documents) ? data.documents.length : data.exists === true ? 1 : 0;
+        const count8 = Array.isArray(data.docs) ? data.docs.length : Array.isArray(data.documents) ? data.documents.length : data.exists === true ? 1 : 0;
         return {
           url: artifactUrl(record6.id),
           out_file: file,
           bytes: Buffer.byteLength(text9),
-          count: count7,
+          count: count8,
           ...typeof data.total === "number" ? { total: data.total } : {},
           ...typeof data.next_cursor === "string" ? { next_cursor: data.next_cursor } : {},
           ...notes ? { notes } : {},
@@ -88813,7 +88886,7 @@ var init_site = __esm({
           let events = false;
           if (!hub.streamOpen(name)) {
             const { delivered, acked } = await hub.handleEvents(name, (Array.isArray(news.events) ? news.events : []).filter(isEvent));
-            for (const [id, count7] of delivered) out.delivered.set(id, (out.delivered.get(id) ?? 0) + count7);
+            for (const [id, count8] of delivered) out.delivered.set(id, (out.delivered.get(id) ?? 0) + count8);
             events = acked && news.moreEvents === true && news.events.length > 0;
           }
           await step2("events");
@@ -89831,12 +89904,12 @@ function pairUp(base2, side, pool) {
       }
       return found10;
     };
-    const count7 = (list) => {
+    const count8 = (list) => {
       const found10 = /* @__PURE__ */ new Map();
       for (const { tag } of list) found10.set(tag, (found10.get(tag) ?? 0) + 1);
       return found10;
     };
-    const [tagsOld, tagsNow] = [count7(old), count7(now3)];
+    const [tagsOld, tagsNow] = [count8(old), count8(now3)];
     const isOnly = (b, x) => tagsOld.get(b.tag) === 1 && tagsNow.get(x.tag) === 1;
     const there = gap(now3, from, toBase, gapsNow, false);
     for (const [name, list] of gap(old, to, ofBase, gapsOld, true)) {
@@ -90083,18 +90156,18 @@ function joinLines(base2, mine, site, pool) {
   const added = (from) => joined2.parts.filter(({ part }) => part[0] === from).map(({ raw }) => raw);
   return { text: joined2.parts.map(({ raw }) => raw).join(""), mine: added(1), site: added(2) };
 }
-function joinOrder2(count7, mine, site, rules) {
+function joinOrder2(count8, mine, site, rules) {
   const present2 = (list) => {
-    const out2 = new Uint8Array(count7);
+    const out2 = new Uint8Array(count8);
     for (const item of list) if (item >= 0) out2[item] = 1;
     return out2;
   };
   const [inMine, inSite] = [present2(mine), present2(site)];
-  const [movedMine, movedSite] = [moved(mine, count7), moved(site, count7)];
-  const [mayMine, maySite] = [mayBeMoved(mine, count7), mayBeMoved(site, count7)];
-  for (let i = 0; i < count7; i++) if (inMine[i] && !inSite[i] && mayMine[i] || inSite[i] && !inMine[i] && maySite[i]) ask();
+  const [movedMine, movedSite] = [moved(mine, count8), moved(site, count8)];
+  const [mayMine, maySite] = [mayBeMoved(mine, count8), mayBeMoved(site, count8)];
+  for (let i = 0; i < count8; i++) if (inMine[i] && !inSite[i] && mayMine[i] || inSite[i] && !inMine[i] && maySite[i]) ask();
   const isFixed = (i) => Boolean(inMine[i] && inSite[i] && !movedMine[i] && !movedSite[i]);
-  const [atMine, atSite] = [placesIn(mine, count7), placesIn(site, count7)];
+  const [atMine, atSite] = [placesIn(mine, count8), placesIn(site, count8)];
   const turned = (x, y) => atMine[x] < atMine[y] !== x < y || atSite[x] < atSite[y] !== x < y;
   const gaps = (list, own2, other) => {
     const out2 = [[]];
@@ -90116,7 +90189,7 @@ function joinOrder2(count7, mine, site, rules) {
     }
   }
   const out = [];
-  const placed = new Uint8Array(count7);
+  const placed = new Uint8Array(count8);
   const put2 = (item) => {
     if ("base" in item && placed[item.base]++) ask();
     out.push(item);
@@ -90157,19 +90230,19 @@ function joinOrder2(count7, mine, site, rules) {
     }
     if (g < fixed.length) put2({ base: fixed[g], by: "both" });
   }
-  for (let i = 0; i < count7; i++) if ((inMine[i] && inSite[i] ? 1 : 0) !== placed[i]) ask();
-  keepsOrder(count7, mine, site, out.flatMap((item) => "base" in item ? [item.base] : []), (i) => Boolean(movedMine[i] || movedSite[i]));
+  for (let i = 0; i < count8; i++) if ((inMine[i] && inSite[i] ? 1 : 0) !== placed[i]) ask();
+  keepsOrder(count8, mine, site, out.flatMap((item) => "base" in item ? [item.base] : []), (i) => Boolean(movedMine[i] || movedSite[i]));
   return out;
 }
-function placesIn(list, count7) {
-  const out = new Int32Array(count7);
+function placesIn(list, count8) {
+  const out = new Int32Array(count8);
   list.forEach((item, i) => item >= 0 && (out[item] = i));
   return out;
 }
-function keepsOrder(count7, mine, site, joined2, isMoved) {
+function keepsOrder(count8, mine, site, joined2, isMoved) {
   const crossed = joined2.filter(isMoved);
   if (crossed.length * joined2.length > 4e6) ask();
-  const [x, y, now3] = [placesIn(mine, count7), placesIn(site, count7), placesIn(joined2, count7)];
+  const [x, y, now3] = [placesIn(mine, count8), placesIn(site, count8), placesIn(joined2, count8)];
   for (const one of crossed) {
     for (const other of joined2) {
       const was = one < other;
@@ -90178,8 +90251,8 @@ function keepsOrder(count7, mine, site, joined2, isMoved) {
     }
   }
 }
-function moved(list, count7) {
-  const out = new Uint8Array(count7);
+function moved(list, count8) {
+  const out = new Uint8Array(count8);
   const items = list.filter((item) => item >= 0);
   if (items.every((item, i) => i === 0 || item > items[i - 1])) return out;
   const ends = [];
@@ -90198,8 +90271,8 @@ function moved(list, count7) {
   for (let i = ends[ends.length - 1]; i >= 0; i = before[i]) out[items[i]] = 0;
   return out;
 }
-function mayBeMoved(list, count7) {
-  const out = new Uint8Array(count7);
+function mayBeMoved(list, count8) {
+  const out = new Uint8Array(count8);
   const items = list.filter((item) => item >= 0);
   if (items.every((item, i) => i === 0 || item > items[i - 1])) return out;
   const lengths = (some3) => {
@@ -90476,18 +90549,18 @@ function tagsHold(base2, ofMine, ofSite, ofResult) {
 function changes(base2, side, pairing, pool) {
   const out = /* @__PURE__ */ new Map();
   const add4 = (id, by) => void out.set(id, (out.get(id) ?? 0) + by);
-  const count7 = (text9, by) => add4(pool.id("p", text9), by);
+  const count8 = (text9, by) => add4(pool.id("p", text9), by);
   const walk3 = (node2, by, twins) => {
     if (twins[node2.index]?.same === node2.same) return;
     if (node2.open) {
-      count7(`<${node2.tag}`, by);
+      count8(`<${node2.tag}`, by);
       for (const attr of node2.open.attrs) {
-        if (attr.style) for (const one of attr.style) count7(`${attr.key} ${one.name}:${one.value}`, by);
-        else if (attr.words) for (const word of new Set(attr.words)) count7(`.${word}`, by);
-        else count7(attr.canon, by);
+        if (attr.style) for (const one of attr.style) count8(`${attr.key} ${one.name}:${one.value}`, by);
+        else if (attr.words) for (const word of new Set(attr.words)) count8(`.${word}`, by);
+        else count8(attr.canon, by);
       }
     }
-    if (node2.tag === "#note") count7(sourceOf3(node2), by);
+    if (node2.tag === "#note") count8(sourceOf3(node2), by);
     if (node2.tag === "#text" || node2.opaque) {
       const run3 = node2.opaque ? wordRun(contentOf(node2), false, pool) : runOf2(node2, pool);
       run3.ids.forEach((id, i) => (run3.weight[i] || SOLID.test(run3.raw[i])) && add4(id, by));
@@ -90576,7 +90649,7 @@ function joinDocs(base2, mine, site, tried = "nothing") {
   const ofResult = pairUp(b, result2, pool);
   if (pairByOther(ofResult, [ofMine, ofSite], pool)) byOther = true;
   const [idsMine, idsSite] = [idsOf2(m), idsOf2(s)];
-  for (const [id, count7] of idsOf2(result2)) if (count7 > 1 && count7 > Math.max(idsMine.get(id) ?? 0, idsSite.get(id) ?? 0)) ask();
+  for (const [id, count8] of idsOf2(result2)) if (count8 > 1 && count8 > Math.max(idsMine.get(id) ?? 0, idsSite.get(id) ?? 0)) ask();
   if (!tagsHold(b, ofMine, ofSite, ofResult)) ask();
   if (text9 !== mine && text9 !== site && !nothingLost(changes(b, m, ofMine, pool), changes(b, s, ofSite, pool), changes(b, result2, ofResult, pool))) ask();
   if (!namesHold(namesOf(m), namesOf(s), namesOf(result2))) ask();
@@ -90895,8 +90968,8 @@ var init_html_join = __esm({
           }
           if (SINGLE.has(node2.tag)) singles.set(node2.tag, (singles.get(node2.tag) ?? 0) + 1);
         }
-        for (const [tag, count7] of singles) {
-          if (count7 > Math.max(1, ...[m, s].map((parent) => parent.children.filter((child) => child.tag === tag).length))) ask();
+        for (const [tag, count8] of singles) {
+          if (count8 > Math.max(1, ...[m, s].map((parent) => parent.children.filter((child) => child.tag === tag).length))) ask();
         }
         return out + space(b.tail, m.tail, s.tail);
       }
@@ -90923,7 +90996,7 @@ var init_html_join = __esm({
       /** How often each word is in the bare text of an element, and in the elements in it. */
       wordsIn(node2) {
         const out = { bare: /* @__PURE__ */ new Map(), inside: /* @__PURE__ */ new Map(), raw: /* @__PURE__ */ new Map() };
-        const count7 = (text9, to) => {
+        const count8 = (text9, to) => {
           const run3 = runOf2(text9, this.pool);
           run3.ids.forEach((id, i) => {
             if (!SOLID.test(run3.raw[i])) return;
@@ -90935,7 +91008,7 @@ var init_html_join = __esm({
         const stack = node2.children.map((child) => ({ child, to: child.tag === "#text" ? out.bare : out.inside }));
         for (let next = stack.pop(); next; next = stack.pop()) {
           const { child, to } = next;
-          if (child.tag === "#text") count7(child, to);
+          if (child.tag === "#text") count8(child, to);
           else if (!child.opaque) for (const one of child.children) stack.push({ child: one, to: out.inside });
         }
         return out;
@@ -91049,8 +91122,8 @@ var init_html_join = __esm({
         const counts2 = /* @__PURE__ */ new Map();
         for (const node2 of this.base.nodes) {
           if (!node2.open || ofMine.ofBase[node2.index] || ofSite.ofBase[node2.index]) continue;
-          const count7 = counts2.get(node2.canon);
-          if (count7) count7[0]++;
+          const count8 = counts2.get(node2.canon);
+          if (count8) count8[0]++;
           else counts2.set(node2.canon, [1, 0, 0]);
         }
         for (const node2 of byMine) if (counts2.has(node2.canon)) counts2.get(node2.canon)[1]++;
@@ -96550,7 +96623,7 @@ function sourceMatcher(source) {
 function checkedSource(raw) {
   if (raw === void 0 || raw === null) return void 0;
   const bad3 = () => new OpenArtifactsError("invalid_argument", 'source: { kind: "project", project } or { kind: "session", harness, session }.');
-  if (!isRecord22(raw)) throw bad3();
+  if (!isRecord23(raw)) throw bad3();
   if (raw.kind === "project" && typeof raw.project === "string" && raw.project.trim()) {
     if (!isAbsolute28(raw.project)) throw new OpenArtifactsError("invalid_argument", "source.project: an absolute folder.");
     return { kind: "project", project: resolve48(raw.project) };
@@ -96560,7 +96633,7 @@ function checkedSource(raw) {
   }
   throw bad3();
 }
-var ACCESS3, ROLES, message9, isRecord22, now2, asError, notGranted, notFolder, FolderShares;
+var ACCESS3, ROLES, message9, isRecord23, now2, asError, notGranted, notFolder, FolderShares;
 var init_folder_shares2 = __esm({
   "packages/daemon/src/folder-shares.ts"() {
     "use strict";
@@ -96571,7 +96644,7 @@ var init_folder_shares2 = __esm({
     ACCESS3 = ["restricted", "link"];
     ROLES = ["viewer", "commenter", "editor"];
     message9 = (error) => error?.message ?? String(error);
-    isRecord22 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+    isRecord23 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
     now2 = () => (/* @__PURE__ */ new Date()).toISOString();
     asError = (error) => error instanceof OpenArtifactsError ? error : new OpenArtifactsError(error?.code ?? "error", message9(error));
     notGranted = (what) => new OpenArtifactsError("not_granted", personDecides(`${what} is`, "sharing", "run open-artifacts folder in their own terminal, or use the Library"), { status: 403 });
@@ -97080,7 +97153,7 @@ var init_folder_shares2 = __esm({
           skipped,
           places: { needed: uploads.length, left },
           can_share: !refusal2,
-          ...refusal2 ? { refusal: { code: refusal2.code, message: refusal2.message, ...isRecord22(refusal2.current) ? refusal2.current : {} } } : {},
+          ...refusal2 ? { refusal: { code: refusal2.code, message: refusal2.message, ...isRecord23(refusal2.current) ? refusal2.current : {} } } : {},
           ...terms
         };
       }
@@ -97417,7 +97490,7 @@ var init_folder_shares2 = __esm({
        */
       async endedMember(endpoint, error) {
         const { code, current } = error;
-        const named3 = (code === "conflict" || code === "not_found") && isRecord22(current) ? current.share : null;
+        const named3 = (code === "conflict" || code === "not_found") && isRecord23(current) ? current.share : null;
         if (typeof named3 !== "string") return null;
         const record6 = this.o.store.list().find((one) => one.share?.id === named3 && one.share.endpoint === endpoint);
         if (!record6) return null;
@@ -97570,7 +97643,7 @@ var init_folder_shares2 = __esm({
         if (share.sync === "live") {
           if (allowCopy !== void 0) throw new OpenArtifactsError("unsupported", `A folder on ${entry2.id} holds live artifacts: there is no copying to set.`, { status: 422 });
           if (body.sharing !== void 0) {
-            if (!isRecord22(body.sharing)) throw new OpenArtifactsError("invalid_argument", "sharing: the change of its sharing on the site (access, members, links, reset, guests).");
+            if (!isRecord23(body.sharing)) throw new OpenArtifactsError("invalid_argument", "sharing: the change of its sharing on the site (access, members, links, reset, guests).");
             const { id: _id, ...change } = body.sharing;
             for (const field of Object.keys(change)) {
               if (!["access", "members", "links", "reset", "guests"].includes(field)) throw new OpenArtifactsError("invalid_argument", `sharing.${field}: a folder's sharing has access, members, links, reset and guests (removal only).`);
@@ -98515,7 +98588,7 @@ var init_consent2 = __esm({
 
 // packages/daemon/src/models/grants.ts
 import { join as join105 } from "node:path";
-var grantsFile, isRecord23, GrantStore;
+var grantsFile, isRecord24, GrantStore;
 var init_grants2 = __esm({
   "packages/daemon/src/models/grants.ts"() {
     "use strict";
@@ -98523,7 +98596,7 @@ var init_grants2 = __esm({
     init_src3();
     init_paths();
     grantsFile = () => join105(openArtifactsHome2(), "grants.json");
-    isRecord23 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+    isRecord24 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
     GrantStore = class {
       file;
       constructor(file = grantsFile()) {
@@ -98532,7 +98605,7 @@ var init_grants2 = __esm({
       /** The file as it is now (a missing or broken one reads as no permissions). */
       read() {
         const raw = readJson2(this.file, null);
-        return isRecord23(raw) ? raw : {};
+        return isRecord24(raw) ? raw : {};
       }
       #write(file) {
         writeJson(this.file, file, 384);
@@ -98583,7 +98656,7 @@ var init_grants2 = __esm({
         const file = this.read();
         const artifacts = { ...file.artifacts };
         const entry2 = { ...artifacts[artifactId] };
-        const media2 = structuredClone(isRecord23(entry2.media) ? entry2.media : {});
+        const media2 = structuredClone(isRecord24(entry2.media) ? entry2.media : {});
         change(media2);
         for (const key of ["allow", "sources"]) if (media2[key] && !Object.keys(media2[key]).length) delete media2[key];
         if (Object.keys(media2).length) entry2.media = media2;
@@ -98601,7 +98674,7 @@ var init_grants2 = __esm({
         const file = this.read();
         const artifacts = { ...file.artifacts };
         const entry2 = { ...artifacts[artifactId] };
-        const devices = { ...isRecord23(entry2.devices) ? entry2.devices : {} };
+        const devices = { ...isRecord24(entry2.devices) ? entry2.devices : {} };
         for (const unit of units) {
           if (state) devices[unit] = state;
           else delete devices[unit];
@@ -98630,11 +98703,11 @@ var init_grants2 = __esm({
         if (!was) return false;
         const kept = {};
         if (was.sample && "denied" in was.sample) kept.sample = was.sample;
-        if (isRecord23(was.media)) {
+        if (isRecord24(was.media)) {
           const { allow: _taken, ...media2 } = was.media;
           if (Object.keys(media2).length) kept.media = media2;
         }
-        if (isRecord23(was.devices)) {
+        if (isRecord24(was.devices)) {
           const refused4 = Object.fromEntries(Object.entries(was.devices).filter(([, state]) => state === "denied"));
           if (Object.keys(refused4).length) kept.devices = refused4;
         }
@@ -99202,18 +99275,18 @@ async function finishClips(request2, result2, o) {
     if (!videos.length) throw new MediaFailure("upstream_error", `${o.label} made no video.`);
     return { videos, model: o.model, ...typeof result2.revisedPrompt === "string" && result2.revisedPrompt ? { revisedPrompt: result2.revisedPrompt.slice(0, 4e3) } : {} };
   }
-  const count7 = request2.count ?? 1;
+  const count8 = request2.count ?? 1;
   const stem = request2.kind === "music" ? "music" : "sound";
   const clips2 = [];
   for (const file of files2) {
     const made = o.made(file, "audio");
-    const n2 = typeof file.n === "number" && Number.isInteger(file.n) && file.n >= 1 && file.n <= count7 && !clips2.some((c) => c.n === file.n) ? file.n : clips2.length + 1;
+    const n2 = typeof file.n === "number" && Number.isInteger(file.n) && file.n >= 1 && file.n <= count8 && !clips2.some((c) => c.n === file.n) ? file.n : clips2.length + 1;
     const ref = await o.store({ path: made.path, mime: made.mime, name: `${stem}-${n2}.${mediaExtension(made.mime)}` });
     clips2.push({ n: n2, ref, mime: made.mime, dur: made.dur ?? 0, bytes: made.bytes.length });
     o.keep(ref);
   }
   clips2.sort((a, b) => a.n - b.n);
-  const failed2 = Array.isArray(result2.failed) ? result2.failed.filter((f) => isRecord24(f) && typeof f.n === "number").map((f) => ({ n: f.n, code: String(f.code ?? "upstream_error").slice(0, 40), message: String(f.message ?? "").slice(0, 500) })) : [];
+  const failed2 = Array.isArray(result2.failed) ? result2.failed.filter((f) => isRecord25(f) && typeof f.n === "number").map((f) => ({ n: f.n, code: String(f.code ?? "upstream_error").slice(0, 40), message: String(f.message ?? "").slice(0, 500) })) : [];
   if (!clips2.length) throw new MediaFailure("upstream_error", failed2[0]?.message ? `${o.label}: ${failed2[0].message}` : `${o.label} made no ${request2.kind === "music" ? "music" : "sound"}.`);
   return { clips: clips2, model: o.model, ...failed2.length ? { failed: failed2 } : {} };
 }
@@ -99224,14 +99297,14 @@ function clipUnits(result2) {
   }
   return { seconds: round(result2.clips.reduce((sum, c) => sum + c.dur, 0)) };
 }
-var isClipRequest, isRecord24;
+var isClipRequest, isRecord25;
 var init_clips = __esm({
   "packages/daemon/src/media/clips.ts"() {
     "use strict";
     init_src();
     init_command();
     isClipRequest = (request2) => request2.kind === "music" || request2.kind === "sfx" || request2.kind === "video";
-    isRecord24 = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+    isRecord25 = (value) => !!value && typeof value === "object" && !Array.isArray(value);
   }
 });
 
@@ -99241,7 +99314,7 @@ import { mkdtempSync as mkdtempSync9, readFileSync as readFileSync63, realpathSy
 import { tmpdir as tmpdir8 } from "node:os";
 import { join as join107, relative as relative19, resolve as resolve49, sep as sep24 } from "node:path";
 function descriptionOf2(value) {
-  if (!isRecord25(value)) return null;
+  if (!isRecord26(value)) return null;
   const kinds = Array.isArray(value.kinds) ? value.kinds.filter((k) => MEDIA_KINDS.includes(k)) : [];
   if (!kinds.length) return null;
   const label = typeof value.label === "string" && value.label.trim() ? value.label.trim().slice(0, 80) : "";
@@ -99250,12 +99323,12 @@ function descriptionOf2(value) {
     kinds: [...new Set(kinds)],
     label,
     ...typeof value.remote === "boolean" ? { remote: value.remote } : {},
-    ...isRecord25(value.speech) ? { speech: value.speech } : {},
-    ...isRecord25(value.transcript) ? { transcript: value.transcript } : {},
-    ...isRecord25(value.image) ? { image: value.image } : {},
-    ...isRecord25(value.music) ? { music: value.music } : {},
-    ...isRecord25(value.sfx) ? { sfx: value.sfx } : {},
-    ...isRecord25(value.video) ? { video: value.video } : {}
+    ...isRecord26(value.speech) ? { speech: value.speech } : {},
+    ...isRecord26(value.transcript) ? { transcript: value.transcript } : {},
+    ...isRecord26(value.image) ? { image: value.image } : {},
+    ...isRecord26(value.music) ? { music: value.music } : {},
+    ...isRecord26(value.sfx) ? { sfx: value.sfx } : {},
+    ...isRecord26(value.video) ? { video: value.video } : {}
   };
 }
 function adapterDescription(adapter) {
@@ -99264,12 +99337,12 @@ function adapterDescription(adapter) {
     kinds: adapterMediaKinds(caps),
     label: adapter.title,
     remote: caps.remote !== false,
-    ...isRecord25(caps.speech) ? { speech: caps.speech } : {},
-    ...isRecord25(caps.transcript) ? { transcript: caps.transcript } : {},
-    ...isRecord25(caps.image) ? { image: caps.image } : {},
-    ...isRecord25(caps.music) ? { music: caps.music } : {},
-    ...isRecord25(caps.sfx) ? { sfx: caps.sfx } : {},
-    ...isRecord25(caps.video) ? { video: caps.video } : {}
+    ...isRecord26(caps.speech) ? { speech: caps.speech } : {},
+    ...isRecord26(caps.transcript) ? { transcript: caps.transcript } : {},
+    ...isRecord26(caps.image) ? { image: caps.image } : {},
+    ...isRecord26(caps.music) ? { music: caps.music } : {},
+    ...isRecord26(caps.sfx) ? { sfx: caps.sfx } : {},
+    ...isRecord26(caps.video) ? { video: caps.video } : {}
   };
 }
 function adapterMediaFailure(error, title, signal) {
@@ -99306,7 +99379,7 @@ function silentWav(seconds2 = 1, rate = 16e3) {
   out.writeUInt32LE(data, 40);
   return out;
 }
-var DESCRIBE_KEEP_MS, mediaSetup, DESCRIBE_TIMEOUT_MS, TEST_TIMEOUT_MS, TEST_INLINE_MAX, BACKGROUND_ANSWER_WAIT_MS, OFFER_VOICES, KIND_CALLS, isRecord25, some2, MediaService;
+var DESCRIBE_KEEP_MS, mediaSetup, DESCRIBE_TIMEOUT_MS, TEST_TIMEOUT_MS, TEST_INLINE_MAX, BACKGROUND_ANSWER_WAIT_MS, OFFER_VOICES, KIND_CALLS, isRecord26, some2, MediaService;
 var init_service3 = __esm({
   "packages/daemon/src/media/service.ts"() {
     "use strict";
@@ -99336,7 +99409,7 @@ var init_service3 = __esm({
       sfx: "sound-effect calls",
       video: "video calls"
     };
-    isRecord25 = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+    isRecord26 = (value) => !!value && typeof value === "object" && !Array.isArray(value);
     some2 = (names) => names.length < 2 ? names[0] ?? "" : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
     MediaService = class {
       #o;
@@ -99433,7 +99506,7 @@ var init_service3 = __esm({
             signal: AbortSignal.timeout(DESCRIBE_TIMEOUT_MS + 5e3),
             label: "The media providers package",
             ...this.#o.tmpRoot ? { tmpRoot: this.#o.tmpRoot } : {},
-            use: (answer) => Array.isArray(answer) ? answer.filter((p) => isRecord25(p) && typeof p.provider === "string") : []
+            use: (answer) => Array.isArray(answer) ? answer.filter((p) => isRecord26(p) && typeof p.provider === "string") : []
           });
           this.#catalog = { entry: found10.entry, providers };
           return providers;
@@ -99804,7 +99877,7 @@ ${JSON.stringify(config2)}`;
         }
         const source = choice.config;
         const progress = (raw) => {
-          if (!context2.onProgress || !isRecord25(raw)) return;
+          if (!context2.onProgress || !isRecord26(raw)) return;
           const done = Number(raw.done);
           if (!Number.isFinite(done) || done < 0) return;
           const total2 = Number(raw.total);
@@ -99966,7 +100039,7 @@ ${JSON.stringify(config2)}`;
       }
       /** A file the command made, read and measured (inside its run folder only). */
       #made(file, dir, want) {
-        if (!isRecord25(file) || typeof file.path !== "string" || !file.path) throw new MediaFailure("upstream_error", "The source answered a file without a path.");
+        if (!isRecord26(file) || typeof file.path !== "string" || !file.path) throw new MediaFailure("upstream_error", "The source answered a file without a path.");
         const named3 = resolve49(dir, file.path);
         const rel = relative19(dir, named3);
         const check5 = (path5) => {
@@ -100005,7 +100078,7 @@ ${JSON.stringify(config2)}`;
         };
       }
       async #finish(context2, request2, inputs, answer, dir, description, source) {
-        if (!isRecord25(answer)) throw new MediaFailure("upstream_error", `${description.label} answered something that is not a result.`);
+        if (!isRecord26(answer)) throw new MediaFailure("upstream_error", `${description.label} answered something that is not a result.`);
         const result2 = answer;
         const model = typeof result2.model === "string" && result2.model ? result2.model.slice(0, 120) : description.label;
         const keep = (ref, made) => {
@@ -100024,12 +100097,12 @@ ${JSON.stringify(config2)}`;
             const made = this.#made(file, dir, "audio");
             const n2 = typeof file.n === "number" && Number.isInteger(file.n) && file.n >= 1 && file.n <= request2.lines.length ? file.n : clips2.length + 1;
             const ref = await context2.store({ path: made.path, mime: made.mime, name: `line-${String(n2).padStart(3, "0")}.${mediaExtension(made.mime)}` });
-            const words2 = Array.isArray(file.words) && request2.timestamps !== "none" ? file.words.filter((w) => isRecord25(w) && typeof w.text === "string" && typeof w.start === "number" && typeof w.end === "number") : void 0;
+            const words2 = Array.isArray(file.words) && request2.timestamps !== "none" ? file.words.filter((w) => isRecord26(w) && typeof w.text === "string" && typeof w.start === "number" && typeof w.end === "number") : void 0;
             clips2.push({ n: n2, ref, mime: made.mime, dur: made.dur ?? 0, bytes: made.bytes.length, ...words2?.length ? { words: words2 } : {} });
             keep(ref, { line: n2, ...typeof result2.voice === "string" && result2.voice ? { voice: result2.voice } : {} });
           }
           clips2.sort((a, b) => a.n - b.n);
-          const failed2 = Array.isArray(result2.failed) ? result2.failed.filter((f) => isRecord25(f) && typeof f.n === "number").map((f) => ({ n: f.n, code: String(f.code ?? "upstream_error").slice(0, 40), message: String(f.message ?? "").slice(0, 500) })) : [];
+          const failed2 = Array.isArray(result2.failed) ? result2.failed.filter((f) => isRecord26(f) && typeof f.n === "number").map((f) => ({ n: f.n, code: String(f.code ?? "upstream_error").slice(0, 40), message: String(f.message ?? "").slice(0, 500) })) : [];
           if (!clips2.length) throw new MediaFailure("upstream_error", failed2[0]?.message ? `${description.label}: ${failed2[0].message}` : `${description.label} made no audio.`);
           const out2 = { clips: clips2, model, voice: typeof result2.voice === "string" ? result2.voice : request2.voice ?? "" };
           if (failed2.length) out2.failed = failed2;
@@ -100041,7 +100114,7 @@ ${JSON.stringify(config2)}`;
         if (request2.kind === "transcript") {
           const text9 = typeof result2.text === "string" ? result2.text : "";
           const dur = inputs.audio ? audioSeconds(readFileSync63(inputs.audio.path), inputs.audio.mime) ?? void 0 : void 0;
-          let segments = Array.isArray(result2.segments) ? result2.segments.filter((s) => isRecord25(s) && typeof s.text === "string" && typeof s.start === "number" && typeof s.end === "number") : [];
+          let segments = Array.isArray(result2.segments) ? result2.segments.filter((s) => isRecord26(s) && typeof s.text === "string" && typeof s.start === "number" && typeof s.end === "number") : [];
           if (!segments.length && text9.trim()) segments = [{ start: 0, end: dur ?? 0, text: text9.trim() }];
           if (request2.granularity !== "word") segments = segments.map(({ words: _words, ...rest }) => rest);
           const out2 = { text: text9, segments, model, ...typeof result2.language === "string" ? { language: result2.language } : {}, ...dur !== void 0 ? { dur } : {} };
@@ -100269,7 +100342,7 @@ ${JSON.stringify(config2)}`;
             ...this.#o.tmpRoot ? { tmpRoot: this.#o.tmpRoot } : {},
             stderr: (line2) => this.#o.log(`media ${name} test: ${line2.slice(-1e3)}`),
             use: (answer, dir) => {
-              const result2 = isRecord25(answer) ? answer : {};
+              const result2 = isRecord26(answer) ? answer : {};
               const model = typeof result2.model === "string" ? result2.model : void 0;
               if (kind === "transcript") {
                 return { ok: true, message: `${description.label} answered.`, text: typeof result2.text === "string" ? result2.text.slice(0, 2e3) : "", ...model ? { model } : {} };
@@ -100451,6 +100524,15 @@ async function look(address3, request2) {
     throw new SendFailure("upstream_error", `${label} could not be reached${code ? ` (${code})` : ""}.`, { fix: "Check the network and try again." });
   }
 }
+async function isThere(address3, kind, { label, signal }) {
+  try {
+    const response = await fetch(address3, { method: "HEAD", redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(THERE_MS)]) });
+    return response.ok && (response.headers.get("content-type") ?? "").toLowerCase().startsWith(`${kind}/`);
+  } catch {
+    if (signal.aborted) throw stoppedFailure(signal, label, false);
+    return false;
+  }
+}
 async function firstOf3(response, limit2) {
   const reader = response.body?.getReader();
   const chunks = [];
@@ -100485,7 +100567,7 @@ function originOf2(real2, variable) {
 function isWebAddress(value) {
   return typeof value === "string" && URL.canParse(value) && /^https?:$/.test(new URL(value).protocol);
 }
-var REQUEST_MS2, UPLOAD_MS, ANSWER_BYTES, AGAIN_MS, SAID_LENGTH, NEVER_SENT, neverSent, isObject21, objectOf, textOf3, CONTROLS;
+var REQUEST_MS2, UPLOAD_MS, ANSWER_BYTES, AGAIN_MS, SAID_LENGTH, NEVER_SENT, neverSent, isObject21, objectOf, textOf3, THERE_MS, CONTROLS;
 var init_http2 = __esm({
   "packages/daemon/src/send/providers/http.ts"() {
     "use strict";
@@ -100501,6 +100583,7 @@ var init_http2 = __esm({
     isObject21 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
     objectOf = (value) => isObject21(value) ? value : {};
     textOf3 = (value) => typeof value === "string" && value !== "" ? value : void 0;
+    THERE_MS = 1e4;
     CONTROLS = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+/g;
   }
 });
@@ -101023,8 +101106,8 @@ var init_google3 = __esm({
 
 // packages/daemon/src/send/command.ts
 function limitsOf2(value, at3, known2, limits, wrong2) {
-  const types2 = isRecord26(value) && Array.isArray(value.types) ? known2.filter((type) => value.types.includes(type)) : [];
-  if (!isRecord26(value) || !types2.length) throw wrong2(`${at3}.types: some of ${known2.join(", ")}.`);
+  const types2 = isRecord27(value) && Array.isArray(value.types) ? known2.filter((type) => value.types.includes(type)) : [];
+  if (!isRecord27(value) || !types2.length) throw wrong2(`${at3}.types: some of ${known2.join(", ")}.`);
   const out = { types: types2 };
   for (const limit2 of limits) {
     if (value[limit2] === void 0) continue;
@@ -101033,21 +101116,21 @@ function limitsOf2(value, at3, known2, limits, wrong2) {
   return out;
 }
 function atLeastOne(value, at3, wrong2) {
-  const number2 = Math.floor(count6(value) ?? 0);
+  const number2 = Math.floor(count7(value) ?? 0);
   if (!number2) throw wrong2(`${at3}: a number above 0.`);
   return number2;
 }
 function fieldPart(field, at3, wrong2) {
-  if (!isRecord26(field)) throw wrong2(`${at3}: an object.`);
+  if (!isRecord27(field)) throw wrong2(`${at3}: an object.`);
   const name = field.name;
   if (typeof name !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(name)) throw wrong2(`${at3}.name: letters, digits, dash and underscore, a letter first (up to 40).`);
   if (name === "title") throw wrong2(`${at3}.name: every send has a title already.`);
   const type = field.type ?? "text";
   if (!FIELD_TYPES.includes(type)) throw wrong2(`${at3}.type: ${FIELD_TYPES.join(", ")}.`);
-  const choices = Array.isArray(field.choices) ? field.choices.slice(0, 100).flatMap((choice) => isRecord26(choice) && line(choice.id, 200) ? [{ id: String(choice.id), label: line(choice.label, 200) ?? String(choice.id) }] : []) : [];
+  const choices = Array.isArray(field.choices) ? field.choices.slice(0, 100).flatMap((choice) => isRecord27(choice) && line(choice.id, 200) ? [{ id: String(choice.id), label: line(choice.label, 200) ?? String(choice.id) }] : []) : [];
   if (type === "choice" && !choices.length) throw wrong2(`${at3}.choices: at least one {"id", "label"}.`);
   const help = line(field.help, 500);
-  const maxLength = count6(field.maxLength);
+  const maxLength = count7(field.maxLength);
   return {
     name,
     label: line(field.label, 80) ?? name,
@@ -101055,12 +101138,14 @@ function fieldPart(field, at3, wrong2) {
     ...field.required === true ? { required: true } : {},
     ...field.newOnly === true ? { newOnly: true } : {},
     ...maxLength ? { maxLength: Math.floor(maxLength) } : {},
+    // Another one is of a newer version: the field is asked as a plain text.
+    ...type === "text" && field.format === "url" ? { format: "url" } : {},
     ...help ? { help } : {},
     ...type === "choice" ? { choices } : {}
   };
 }
 function articlePart(value, wrong2) {
-  const article = isRecord26(value) ? value : {};
+  const article = isRecord27(value) ? value : {};
   const pictures = pictureLimitsOf(article.pictures, "article.pictures", wrong2);
   for (const [name, values] of [["links", ["notes", "keep"]], ["look", ["styled", "plain"]], ["markdown", [true, false]]]) {
     if (article[name] !== void 0 && !values.includes(article[name])) throw wrong2(`article.${name}: ${values.join(" or ")}.`);
@@ -101075,7 +101160,7 @@ function articlePart(value, wrong2) {
 }
 function sendDescriptionOf(value) {
   const wrong2 = (what) => new SendFailure("upstream_error", `The program's description is wrong: ${what}`, { fix: "Correct what it answers to describe." });
-  if (!isRecord26(value)) throw wrong2("an object is needed.");
+  if (!isRecord27(value)) throw wrong2("an object is needed.");
   const out = {};
   const label = labelPart(value.label);
   if (label) out.label = label;
@@ -101110,7 +101195,7 @@ function answerOf2(end, what) {
     throw new SendFailure("upstream_error", `${label} could not be started.`, { fix: `Check the program's path in ${placeName("settings", "Settings → Send targets")}.`, ...outcome.error ? { log: outcome.error.message } : {} });
   }
   if (answer?.error !== void 0) {
-    const error = isRecord26(answer.error) ? answer.error : {};
+    const error = isRecord27(answer.error) ? answer.error : {};
     const code = SEND_ERROR_CODES.includes(error.code) ? error.code : "upstream_error";
     const fix = line(error.fix, 500);
     throw new SendFailure(code, line(error.message, 1e3) ?? `${label} failed.`, fix ? { fix } : {});
@@ -101189,11 +101274,11 @@ function sendProgram(name, target, description, options = {}) {
         input: request2,
         label: info4.label,
         onProgress: (progress) => {
-          const step2 = isRecord26(progress) ? progress : {};
-          ctx.words?.(line(step2.step, 200), count6(step2.done), count6(step2.total));
+          const step2 = isRecord27(progress) ? progress : {};
+          ctx.words?.(line(step2.step, 200), count7(step2.done), count7(step2.total));
         }
       });
-      const result2 = isRecord26(answer) ? answer : {};
+      const result2 = isRecord27(answer) ? answer : {};
       const url = webAddress2(result2.url);
       const states = ["draft", "created", "updated"];
       return {
@@ -101205,7 +101290,7 @@ function sendProgram(name, target, description, options = {}) {
     }
   };
 }
-var DESCRIBE_LIMIT_MS, SEND_LIMIT_MS, isRecord26, line, count6, webAddress2, FIELD_TYPES, PICTURE_TYPES, VIDEO_TYPES, FIELDS_MOST, ARTICLE_DEFAULTS, pictureLimitsOf, videoLimitsOf, labelPart;
+var DESCRIBE_LIMIT_MS, SEND_LIMIT_MS, isRecord27, line, count7, webAddress2, FIELD_TYPES, PICTURE_TYPES, VIDEO_TYPES, FIELDS_MOST, ARTICLE_DEFAULTS, pictureLimitsOf, videoLimitsOf, labelPart;
 var init_command2 = __esm({
   "packages/daemon/src/send/command.ts"() {
     "use strict";
@@ -101217,9 +101302,9 @@ var init_command2 = __esm({
     init_http2();
     DESCRIBE_LIMIT_MS = 15e3;
     SEND_LIMIT_MS = 10 * 6e4;
-    isRecord26 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+    isRecord27 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
     line = (value, max) => typeof value === "string" && value.trim() ? value.replace(CONTROLS, " ").trim().slice(0, max) : void 0;
-    count6 = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : void 0;
+    count7 = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : void 0;
     webAddress2 = (value) => {
       if (typeof value !== "string" || value.length > 4096) return void 0;
       try {
@@ -101508,6 +101593,16 @@ var init_micropub_site = __esm({
         if (refused4.code === "bad_credentials" || refused4.code === "rate_limited") throw refused4;
         return { refused: refused4 };
       }
+      /**
+       * Whether a file that an earlier send put here is still served, asked as a reader would, without the token. The address
+       * is one the site gave: a name of this computer or a private network is asked only where the site itself is there.
+       */
+      async serves(address3, mime, media2) {
+        const url = new URL(address3);
+        const own2 = url.host === this.endpoint.host || url.host === media2.host;
+        if (!own2 && (url.protocol !== "https:" || httpAllowance(url.hostname) !== "refused")) return false;
+        return isThere(address3, mime.split("/")[0], { label: this.host, signal: this.ctx.signal });
+      }
       /** The address an answer gives in `Location`: a web address without the token in it, or undefined. */
       addressOf(answer, base2 = this.endpoint) {
         return this.webAddress(headerText(answer.headers.get("location")), base2);
@@ -101781,6 +101876,26 @@ function check3(job, description) {
   if (job.previous && description?.update === "none") {
     throw new SendFailure("unsupported", "This site cannot change a post that is there.", { fix: "Send it as a new one." });
   }
+  const own2 = (description?.fields ?? []).filter((field) => !isOurField(field.name) && field.type !== "picture" && !(field.newOnly && job.previous));
+  const problem = sendFieldsProblem({ fields: own2, ...description?.titleMax ? { titleMax: description.titleMax } : {} }, job.title, Object.fromEntries(own2.map(({ name }) => [name, job.fields[name]])));
+  if (problem) throw new SendFailure(problem.code, problem.message, { ...problem.fix ? { fix: problem.fix } : {}, ...problem.data ? { data: problem.data } : {} });
+}
+async function leftThere(files2, site, media2, ctx) {
+  const addresses = /* @__PURE__ */ new Map();
+  const left = files2.flatMap((file) => {
+    const address3 = site.webAddress(ctx.left?.get(file.key));
+    return address3 ? [{ file, address: address3 }] : [];
+  });
+  let next = 0;
+  const looker = async () => {
+    while (next < left.length) {
+      const { file, address: address3 } = left[next++];
+      if (await site.serves(address3, file.mime, media2)) addresses.set(file.key, address3);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(LOOKS, left.length) }, looker));
+  if (left.length) ctx.log(`${addresses.size} of ${left.length} files are there from a send that did not end well`);
+  return addresses;
 }
 function filesOf4(job) {
   const { pictures, videos = [] } = job.article;
@@ -101793,9 +101908,9 @@ function filesOf4(job) {
   for (const file of all) if (!distinct.has(file.key)) distinct.set(file.key, file);
   return [...distinct.values()];
 }
-async function uploadFiles(files2, site, config2, kept, ctx) {
+async function uploadFiles(files2, names, site, config2, kept, ctx) {
   const addresses = /* @__PURE__ */ new Map();
-  const missing2 = [];
+  let missing2 = [];
   for (const file of files2) {
     const address3 = site.webAddress(kept[file.key]);
     if (address3) addresses.set(file.key, address3);
@@ -101807,13 +101922,17 @@ async function uploadFiles(files2, site, config2, kept, ctx) {
     if (picture) throw new SendFailure("unsupported", `${site.host} takes no files, so ${picture.field === "cover" ? "the cover" : "its pictures"} cannot go along.`, { fix: `Send it without ${picture.field === "cover" ? "the cover" : "pictures"}, or give the site a media endpoint.`, data: { field: picture.field } });
     return addresses;
   }
+  for (const [key, address3] of await leftThere(missing2.filter((file) => !names.has(file.key)), site, media2, ctx)) addresses.set(key, address3);
+  missing2 = missing2.filter((file) => !addresses.has(file.key));
   if (!missing2.length) return addresses;
   site.allowFiles(media2);
   ctx.progress("pictures", 0, missing2.length);
   for (const [i, file] of missing2.entries()) {
     const outcome = await site.upload(media2, file, file.name, file.field);
-    if ("address" in outcome) addresses.set(file.key, outcome.address);
-    else if (file.field !== "videos") throw outcome.refused;
+    if ("address" in outcome) {
+      addresses.set(file.key, outcome.address);
+      if (!names.has(file.key)) ctx.left?.put(file.key, outcome.address);
+    } else if (file.field !== "videos") throw outcome.refused;
     else ctx.log(`a video was refused: ${outcome.refused.message}`);
     ctx.progress("pictures", i + 1, missing2.length);
   }
@@ -101953,10 +102072,10 @@ async function versionNow(site, address3, ctx, timing, stale2) {
   }
 }
 function keepOf(job, addresses) {
-  const named3 = new Set([...job.article.pictures, ...job.article.videos ?? []].filter((file) => file.key === file.name).map((file) => file.key));
+  const names = namesOf2(job.article);
   const before = Object.entries(job.previous?.keep ?? {}).filter(([key]) => key.startsWith(keptField("")) && !job.last?.fields[key.slice(keptField("").length)]);
   return Object.fromEntries([
-    ...[...addresses].filter(([key]) => !named3.has(key)),
+    ...[...addresses].filter(([key]) => !names.has(key)),
     ...before,
     ...Object.entries(job.pictures).map(([field, picture]) => [keptField(field), picture.key])
   ]);
@@ -101968,7 +102087,7 @@ async function deliver(job, ctx, timing) {
   check3(job, siteDescription(config2, site.host));
   const { previous } = job;
   const stands = previous ? await compare(site, job) : "";
-  const addresses = await uploadFiles(filesOf4(job), site, config2, previous?.keep ?? {}, ctx);
+  const addresses = await uploadFiles(filesOf4(job), namesOf2(job.article), site, config2, previous?.keep ?? {}, ctx);
   const filled4 = filledText(job.article, addresses);
   const content = contentOf2(filled4);
   const notes = [
@@ -102004,7 +102123,7 @@ function updateRefused(site, answer, seen2) {
     ...refusal2.log ? { log: refusal2.log } : {}
   });
 }
-var TIMING, text7, tagsOf, same2, attribute, inMarkdown, keptField, willDraft, fileName, pictureProperty, contentOf2, later2, micropubWith, micropub;
+var TIMING, text7, tagsOf, same2, attribute, inMarkdown, keptField, willDraft, LOOKS, namesOf2, fileName, pictureProperty, contentOf2, later2, micropubWith, micropub;
 var init_micropub = __esm({
   "packages/daemon/src/send/providers/micropub.ts"() {
     "use strict";
@@ -102021,6 +102140,8 @@ var init_micropub = __esm({
     inMarkdown = (address3) => address3.replace(/[()<>\s]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
     keptField = (name) => `field:${name}`;
     willDraft = (job, drafts) => !job.previous && job.fields.publish !== true && drafts !== "no";
+    LOOKS = 6;
+    namesOf2 = ({ pictures, videos = [] }) => new Set([...pictures, ...videos].filter((file) => file.key === file.name).map((file) => file.key));
     fileName = (kind, key) => `${kind}-${key.replace(/[^A-Za-z0-9]+/g, "").slice(0, 16) || "file"}`;
     pictureProperty = (field) => field === "cover" ? "featured" : field;
     contentOf2 = ({ html, markdown }) => [{ html, ...markdown === void 0 ? {} : { value: markdown } }];
@@ -102106,8 +102227,13 @@ async function formOf(picture, name) {
   return form;
 }
 async function uploadPictures(pictures, account, ctx) {
-  const distinct = [...new Map(pictures.map((picture) => [picture.key, picture])).values()];
   const addresses = /* @__PURE__ */ new Map();
+  const distinct = [...new Map(pictures.map((picture) => [picture.key, picture])).values()].filter(({ key, name }) => {
+    const address3 = key === name ? void 0 : ctx.left?.get(key);
+    if (isWebAddress(address3)) addresses.set(key, address3);
+    return !addresses.has(key);
+  });
+  const had = addresses.size;
   let next = 0;
   let failed2 = false;
   if (distinct.length) ctx.progress("pictures", 0, distinct.length);
@@ -102118,7 +102244,8 @@ async function uploadPictures(pictures, account, ctx) {
         const answer = await account.call("media/uploadimg", { form: await formOf(picture, `picture-${next}`), timeoutMs: UPLOAD_MS });
         if (!isWebAddress(answer.url)) throw new SendFailure("upstream_error", "WeChat took a picture but gave no address for it.", { fix: "Try again." });
         addresses.set(picture.key, answer.url);
-        ctx.progress("pictures", addresses.size, distinct.length);
+        if (picture.key !== picture.name) ctx.left?.put(picture.key, answer.url);
+        ctx.progress("pictures", addresses.size - had, distinct.length);
       } catch (error) {
         failed2 = true;
         throw error;
@@ -102189,9 +102316,15 @@ async function deliver2(job, ctx) {
   let { content } = filled4;
   const bytes = Buffer.byteLength(content);
   if (bytes >= CONTENT_BYTES) throw tooLarge3("text", `The text is ${bytes} bytes with its formatting; WeChat takes less than ${CONTENT_BYTES}.`, CONTENT_BYTES, bytes, "Shorten it, or send it in parts (a tab at a time).");
-  const kept = previous?.keep?.[cover.key];
+  const coverKey = `cover:${cover.key}`;
+  const newCover = async () => {
+    const id = await uploadCover(cover, "image", account);
+    ctx.left?.put(coverKey, id);
+    return id;
+  };
+  const kept = previous?.keep?.[cover.key] ?? ctx.left?.get(coverKey);
   if (!kept) ctx.progress("upload");
-  let coverId = kept ?? await uploadCover(cover, "image", account);
+  let coverId = kept ?? await newCover();
   let comments = job.fields.comments === true;
   const digest3 = typeof job.fields.digest === "string" ? text8(job.fields.digest) : [...article.digest].slice(0, DIGEST_LENGTH).join("");
   const articleWith = (thumb) => ({
@@ -102220,7 +102353,7 @@ async function deliver2(job, ctx) {
   let unlinked2 = 0;
   let refusal2;
   let uncommented = false;
-  if (kept) others.push(() => uploadCover(cover, "image", account));
+  if (kept) others.push(newCover);
   if (cover.mime === "image/jpeg" && cover.bytes <= THUMB_BYTES) others.push(() => uploadCover(cover, "thumb", account));
   for (; ; ) {
     try {
@@ -102412,8 +102545,8 @@ import { existsSync as existsSync51 } from "node:fs";
 function rawTargets(file) {
   if (!existsSync51(file)) return {};
   const read5 = readJson2(file, null);
-  if (!isRecord27(read5)) return null;
-  return isRecord27(read5.targets) ? read5.targets : {};
+  if (!isRecord28(read5)) return null;
+  return isRecord28(read5.targets) ? read5.targets : {};
 }
 function readSend(file = files.send()) {
   const targets = {};
@@ -102533,7 +102666,7 @@ function sendTargetView(name, target, info4, state, env = process.env) {
     ...state.problem ? { problem: state.problem } : {}
   };
 }
-var isRecord27, sendTargetOf, filled2, sendSecretNames, sendPlaceOf, sendBindingOf, secretLost;
+var isRecord28, sendTargetOf, filled2, sendSecretNames, sendPlaceOf, sendBindingOf, secretLost;
 var init_config4 = __esm({
   "packages/daemon/src/send/config.ts"() {
     "use strict";
@@ -102542,7 +102675,7 @@ var init_config4 = __esm({
     init_config();
     init_config3();
     init_paths();
-    isRecord27 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+    isRecord28 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
     sendTargetOf = (config2, name) => Object.hasOwn(config2.targets, name) ? config2.targets[name] : void 0;
     filled2 = (map) => Object.fromEntries(Object.entries(map ?? {}).map(([name, text9]) => [name, text9.trim()]).filter(([, text9]) => text9));
     sendSecretNames = (target) => target.command ? [{ name: "key", label: "The key", required: false }] : (sendProviderOf(target.provider)?.settings ?? []).filter((s) => s.secret).map((s) => ({ name: s.name, label: s.label, required: s.required === true }));
@@ -102555,14 +102688,15 @@ var init_config4 = __esm({
 // packages/daemon/src/send/records.ts
 import { readdirSync as readdirSync37, rmSync as rmSync39 } from "node:fs";
 import { join as join108 } from "node:path";
-var isRecord28, usable, SendRecords;
+var isRecord29, usable, LEFT_MS, SendRecords;
 var init_records2 = __esm({
   "packages/daemon/src/send/records.ts"() {
     "use strict";
     init_src();
     init_paths();
-    isRecord28 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-    usable = (value) => isRecord28(value) && typeof value.to === "string" && isRecord28(value.remote) && typeof value.remote.id === "string" && typeof value.title === "string" && isRecord28(value.fields) && typeof value.at === "string";
+    isRecord29 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+    usable = (value) => isRecord29(value) && typeof value.to === "string" && isRecord29(value.remote) && typeof value.remote.id === "string" && typeof value.title === "string" && isRecord29(value.fields) && typeof value.at === "string";
+    LEFT_MS = 7 * 24 * 60 * 6e4;
     SendRecords = class {
       #dir;
       constructor(dir) {
@@ -102572,9 +102706,33 @@ var init_records2 = __esm({
         if (!ARTIFACT_ID.test(artifact)) throw new TypeError(`Not an artifact id: ${artifact}`);
         return join108(this.#dir(), `${artifact}.json`);
       }
-      list(artifact) {
+      #read(artifact) {
         const read5 = readJson2(this.#file(artifact), null);
-        return isRecord28(read5) && Array.isArray(read5.records) ? read5.records.filter(usable) : [];
+        const { records, left } = isRecord29(read5) ? read5 : {};
+        const good = (file) => isRecord29(file) && typeof file.is === "string" && typeof file.at === "string" && Date.now() - Date.parse(file.at) < LEFT_MS;
+        return {
+          records: Array.isArray(records) ? records.filter(usable) : [],
+          left: isRecord29(left) ? Object.fromEntries(Object.entries(left).map(([to, of]) => [to, isRecord29(of) ? Object.fromEntries(Object.entries(of).filter(([, file]) => good(file))) : {}])) : {}
+        };
+      }
+      list(artifact) {
+        return this.#read(artifact).records;
+      }
+      /** The files that sends to a target left there without ending well, by their fingerprint. */
+      left(artifact, to) {
+        return Object.fromEntries(Object.entries(this.#read(artifact).left[to] ?? {}).map(([key, { is }]) => [key, is]));
+      }
+      /** Writes one down as soon as it is there. */
+      leave(artifact, to, key, is) {
+        const { records, left } = this.#read(artifact);
+        this.#write(artifact, records, { ...left, [to]: { ...left[to], [key]: { is, at: (/* @__PURE__ */ new Date()).toISOString() } } });
+      }
+      /** Forgets those of `keys`: a post has them now. */
+      settle(artifact, to, keys2) {
+        const { records, left } = this.#read(artifact);
+        const settled = new Set(keys2);
+        if (!Object.keys(left[to] ?? {}).some((key) => settled.has(key))) return;
+        this.#write(artifact, records, { ...left, [to]: Object.fromEntries(Object.entries(left[to]).filter(([key]) => !settled.has(key))) });
       }
       /**
        * The last send of one part (none: the whole, whose one part is `only` when it has no other) to one target. A part
@@ -102591,8 +102749,9 @@ var init_records2 = __esm({
         const replaced = (other) => other.to === record6.to && (other.tab === record6.tab || !!record6.remote.id && other.remote.id === record6.remote.id);
         this.#write(artifact, [...this.list(artifact).filter((other) => !replaced(other)), record6]);
       }
-      #write(artifact, records) {
-        if (records.length) writeJson(this.#file(artifact), { records }, 384);
+      #write(artifact, records, left = this.#read(artifact).left) {
+        const some3 = Object.entries(left).filter(([, files2]) => Object.keys(files2).length);
+        if (records.length || some3.length) writeJson(this.#file(artifact), { records, ...some3.length ? { left: Object.fromEntries(some3) } : {} }, 384);
         else this.forget(artifact);
       }
       /** The artifact is gone for good. */
@@ -102602,9 +102761,10 @@ var init_records2 = __esm({
       /** A target is gone, or is another service now: what was sent to it means nothing any more. */
       forgetTarget(to) {
         for (const artifact of this.#artifacts()) {
-          const records = this.list(artifact);
-          const left = records.filter((record6) => record6.to !== to);
-          if (left.length !== records.length) this.#write(artifact, left);
+          const { records, left } = this.#read(artifact);
+          const { [to]: files2, ...others } = left;
+          const kept = records.filter((record6) => record6.to !== to);
+          if (files2 || kept.length !== records.length) this.#write(artifact, kept, others);
         }
       }
       /** Takes out the records of artifacts that are neither in the library nor in its trash. */
@@ -102746,7 +102906,7 @@ var init_signin = __esm({
 });
 
 // packages/daemon/src/send/tokens.ts
-var EARLY_MS, isRecord29, optionalNumber, optionalText, isTokens, signInNeeded, SendTokenStore;
+var EARLY_MS, isRecord30, optionalNumber, optionalText, isTokens, signInNeeded, SendTokenStore;
 var init_tokens2 = __esm({
   "packages/daemon/src/send/tokens.ts"() {
     "use strict";
@@ -102754,10 +102914,10 @@ var init_tokens2 = __esm({
     init_person_step();
     init_provider();
     EARLY_MS = 6e4;
-    isRecord29 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+    isRecord30 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
     optionalNumber = (value) => value === void 0 || typeof value === "number";
     optionalText = (value) => value === void 0 || typeof value === "string";
-    isTokens = (value) => isRecord29(value) && typeof value.accessToken === "string" && typeof value.expiresAt === "number" && optionalText(value.refreshToken) && optionalNumber(value.refreshExpiresAt) && optionalText(value.account);
+    isTokens = (value) => isRecord30(value) && typeof value.accessToken === "string" && typeof value.expiresAt === "number" && optionalText(value.refreshToken) && optionalNumber(value.refreshExpiresAt) && optionalText(value.account);
     signInNeeded = (label, again = false) => new SendFailure("needs_sign_in", again ? `The sign-in of ${label} has ended.` : `${label} is not signed in.`, {
       fix: personStep("settings", `sign in${again ? " again" : ""} on this computer`, `The person signs in${again ? " again" : ""} on this computer: Settings → Send targets on the home page, or open-artifacts send targets signin <name>.`)
     });
@@ -102781,7 +102941,7 @@ var init_tokens2 = __esm({
       }
       #read() {
         const read5 = readJson2(this.#file(), null);
-        const targets = isRecord29(read5) && isRecord29(read5.targets) ? read5.targets : {};
+        const targets = isRecord30(read5) && isRecord30(read5.targets) ? read5.targets : {};
         return Object.fromEntries(Object.entries(targets).filter((entry2) => isTokens(entry2[1])));
       }
       #write(name, tokens2) {
@@ -102876,7 +103036,7 @@ function providerInfo(info4, description, called) {
   return { ...info4, ...label ? { label } : {}, ...article ? { article } : {}, ...titleMax ? { titleMax } : {}, ...fields ? { fields } : {}, ...update ? { update } : {} };
 }
 function requestOf2(value) {
-  if (!isRecord30(value)) throw invalid4("A send says what goes where: {artifact, to}.");
+  if (!isRecord31(value)) throw invalid4("A send says what goes where: {artifact, to}.");
   const known2 = ["artifact", "to", "tab", "title", "fields", "mode", "force"];
   const other = Object.keys(value).find((key) => !known2.includes(key));
   if (other !== void 0) throw invalid4(`A send takes no ${other.slice(0, 80)}; it takes ${known2.slice(1).join(", ")}.`, other.slice(0, 80));
@@ -102886,7 +103046,7 @@ function requestOf2(value) {
   line2("to");
   line2("tab");
   line2("title");
-  if (value.fields !== void 0 && (!isRecord30(value.fields) || Object.values(value.fields).some((v) => typeof v !== "boolean" && (typeof v !== "string" || v.length > 1e5)))) throw invalid4("fields: an object of texts, true and false.", "fields");
+  if (value.fields !== void 0 && (!isRecord31(value.fields) || Object.values(value.fields).some((v) => typeof v !== "boolean" && (typeof v !== "string" || v.length > 1e5)))) throw invalid4("fields: an object of texts, true and false.", "fields");
   if (value.mode !== void 0 && value.mode !== "new" && value.mode !== "update") throw invalid4("mode: new or update.", "mode");
   if (value.force !== void 0 && typeof value.force !== "boolean") throw invalid4("force: true or false.", "force");
   return value;
@@ -102894,13 +103054,17 @@ function requestOf2(value) {
 function filled3(view3, facts, asked2, given) {
   const title = (asked2 ?? facts.title).replace(/\s+/g, " ").trim();
   const fields = { ...given };
+  for (const field of view3.fields) {
+    const own2 = fields[field.name] === void 0 ? sendFieldFrom(field, facts) : void 0;
+    if (own2 !== void 0) fields[field.name] = own2;
+  }
   const digest3 = view3.fields.find((field) => field.name === DIGEST_FIELD && (field.type === "text" || field.type === "textarea"));
   if (digest3 && fields[DIGEST_FIELD] === void 0 && facts.digest) {
     fields[DIGEST_FIELD] = digest3.maxLength && sendLength(facts.digest) > digest3.maxLength ? [...facts.digest].slice(0, digest3.maxLength).join("") : facts.digest;
   }
   for (const field of view3.fields) if (field.default !== void 0) fields[field.name] ??= field.default;
   const problem = sendFieldsProblem(view3, title, fields);
-  if (problem) throw new SendFailure(problem.code, problem.message, problem.data ? { data: problem.data } : {});
+  if (problem) throw new SendFailure(problem.code, problem.message, { ...problem.fix ? { fix: problem.fix } : {}, ...problem.data ? { data: problem.data } : {} });
   return { title, fields };
 }
 function notReady(name, view3) {
@@ -102932,7 +103096,7 @@ function afterAbort(work, signal, graceMs) {
     });
   });
 }
-var LIMITS, RUNS, DIGEST_FIELD, TOKEN_MS, isRecord30, invalid4, DRAFT_UNSURE, sendSettings, SendService;
+var LIMITS, RUNS, DIGEST_FIELD, TOKEN_MS, isRecord31, invalid4, DRAFT_UNSURE, sendSettings, SendService;
 var init_service4 = __esm({
   "packages/daemon/src/send/service.ts"() {
     "use strict";
@@ -102974,7 +103138,7 @@ var init_service4 = __esm({
     RUNS = 200;
     DIGEST_FIELD = "digest";
     TOKEN_MS = 3e4;
-    isRecord30 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+    isRecord31 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
     invalid4 = (message10, field) => new SendFailure("invalid_request", message10, field ? { data: { field } } : {});
     DRAFT_UNSURE = "The site does not say whether it keeps drafts, so the post may be public already: ask the person to open it and look.";
     sendSettings = () => placeName("settings", "Settings → Send targets on the home page");
@@ -103294,14 +103458,15 @@ var init_service4 = __esm({
         const ask3 = async (part) => {
           if (!source.facts) return { title: source.title, digest: "", tabs: [], pictures: [] };
           const { answer } = await source.export({ facts: true, ...part ? { tab: part } : {} });
-          const said7 = isRecord30(answer.facts) ? answer.facts : {};
-          const list = (value) => Array.isArray(value) ? value.filter(isRecord30) : [];
+          const said7 = isRecord31(answer.facts) ? answer.facts : {};
+          const list = (value) => Array.isArray(value) ? value.filter(isRecord31) : [];
           return {
             title: typeof said7.title === "string" && said7.title.trim() ? said7.title : source.title,
             digest: typeof said7.digest === "string" ? said7.digest : "",
             tabs: list(said7.tabs).filter((t) => typeof t.id === "string" && t.id).map((t) => ({ id: t.id, name: typeof t.name === "string" ? t.name : t.id })),
             ...typeof said7.only === "string" && said7.only ? { only: said7.only } : {},
-            pictures: list(said7.pictures).filter((p) => typeof p.ref === "string").map((p) => ({ ref: p.ref, alt: typeof p.alt === "string" ? p.alt : "", w: Number(p.w) || 0, h: Number(p.h) || 0 }))
+            pictures: list(said7.pictures).filter((p) => typeof p.ref === "string").map((p) => ({ ref: p.ref, alt: typeof p.alt === "string" ? p.alt : "", w: Number(p.w) || 0, h: Number(p.h) || 0 })),
+            ...isRecord31(said7.properties) ? { properties: Object.fromEntries(Object.entries(said7.properties).filter((one) => typeof one[1] === "string")) } : {}
           };
         };
         const whole3 = await ask3();
@@ -103421,7 +103586,8 @@ var init_service4 = __esm({
         const live = {
           run: { id: `snd_${randomBytes30(9).toString("hex")}`, artifact: request2.artifact, to: name, label: this.#look(name, target).view.label, state: "running", step: "convert", startedAt: (/* @__PURE__ */ new Date()).toISOString() },
           controller,
-          ended: Promise.resolve()
+          ended: Promise.resolve(),
+          files: /* @__PURE__ */ new Set()
         };
         this.#remember(key, live);
         this.#emitRun(live);
@@ -103430,12 +103596,15 @@ var init_service4 = __esm({
           (result2) => {
             live.run.state = "done";
             live.run.result = result2;
+            this.#settle(live);
             this.#log(`send ${request2.artifact} to ${name}: ${result2.state}`);
           },
           (error) => {
             const failure5 = this.#ending(live, error);
             live.run.state = failure5.code === "cancelled" ? "cancelled" : "failed";
             live.run.error = failure5.toError();
+            if (failure5.code === "uncertain") this.#settle(live);
+            else if (live.files.size) live.run.kept = live.files.size;
             this.#logFailure(`send ${request2.artifact} to ${name}`, failure5);
             if (failure5.code === "needs_sign_in") this.#changed();
           }
@@ -103568,10 +103737,44 @@ var init_service4 = __esm({
           notes: [...article ? article.notes : sendNotesOf(answer.notes), ...sendNotesOf(warnings)]
         };
       }
+      /** Whether what a send left still means something: its target goes to the same place, and the artifact is there. */
+      #stands(artifact, name, sentTo) {
+        const now3 = sendTargetOf(readSend(this.#o.files?.targets), name);
+        return !!now3 && sendPlaceOf(now3) === sendPlaceOf(sentTo) && this.#o.known(artifact);
+      }
+      /** What a send of `live` finds at its target from sends that did not end well, and writes down for the next. */
+      #leftFiles(live, name, config2) {
+        const { artifact } = live.run;
+        const found10 = this.#records.left(artifact, name);
+        return {
+          get: (key) => {
+            if (!Object.hasOwn(found10, key)) return void 0;
+            live.files.add(key);
+            return found10[key];
+          },
+          put: (key, is) => {
+            if (this.#scrub.holds(is) || !this.#stands(artifact, name, config2)) return;
+            try {
+              this.#records.leave(artifact, name, key, is);
+              live.files.add(key);
+            } catch (error) {
+              this.#log(`send ${artifact} to ${name}: a file that went up was not written down (${error?.message ?? error})`);
+            }
+          }
+        };
+      }
+      /** The files of a send are a post's now, or may be: the next send does not take them for left over. */
+      #settle(live) {
+        if (!live.files.size) return;
+        try {
+          this.#records.settle(live.run.artifact, live.run.to, live.files);
+        } catch (error) {
+          this.#log(`send ${live.run.artifact} to ${live.run.to}: the record was not written (${error?.message ?? error})`);
+        }
+      }
       /** Writes what was sent down, unless its target or the artifact is gone meanwhile; a note when it could not be. */
       #keep(artifact, name, sentTo, record6) {
-        const now3 = sendTargetOf(readSend(this.#o.files?.targets), name);
-        if (!now3 || sendPlaceOf(now3) !== sendPlaceOf(sentTo) || !this.#o.known(artifact)) return null;
+        if (!this.#stands(artifact, name, sentTo)) return null;
         try {
           this.#records.put(artifact, record6);
           return null;
@@ -103731,7 +103934,7 @@ var init_service4 = __esm({
           words: (stepText, done, total2) => {
             if (live) this.#progress(live, live.run.step ?? "upload", { stepText, done, total: total2 });
           },
-          ...live ? { artifact: live.run.artifact } : {},
+          ...live ? { artifact: live.run.artifact, left: this.#leftFiles(live, name, config2) } : {},
           ...now3.tab ? { tab: now3.tab } : {},
           token: async ({ renew } = {}) => {
             const { signIn: signIn5 } = provider;
@@ -105170,8 +105373,8 @@ async function watchInnerPage(cdp, top, page) {
   return {
     screen: async (n2, max) => {
       const frame = await pageFrame();
-      const count7 = frame ? await evaluate(frame.session, screenScript(n2, max)) : null;
-      return typeof count7 === "number" ? count7 : null;
+      const count8 = frame ? await evaluate(frame.session, screenScript(n2, max)) : null;
+      return typeof count8 === "number" ? count8 : null;
     },
     prepare: async () => {
       const initialOffset = page.scrollOffsets?.length ? page.scrollOffsets[0] : void 0;
@@ -106056,6 +106259,7 @@ var init_daemon2 = __esm({
     init_harness_embed();
     init_idle_wait();
     init_inbox();
+    init_artifact_outline();
     init_linked_artifacts();
     init_requests();
     init_link2();
@@ -107208,6 +107412,18 @@ data: ${JSON.stringify({ view: view3, key: claimed.key, session: claimed.session
       }
       typeOf(record6) {
         return this.types.get(record6.type, record6.owner?.workspace ?? void 0);
+      }
+      /** What is read of an artifact without showing it: a doc on this computer tells its tabs and their words. */
+      async outlineOf(record6) {
+        const type = this.typeOf(record6);
+        if (!type || type.scope !== "builtin" || type.id !== "docs") return bareOutline(record6);
+        try {
+          const args = { call: { payload: { kind: "count" } } };
+          return docOutline(record6, await this.servers.call(type, "POST", `${TYPE_SERVER_ROUTES.actions}read`, { id: record6.id, root: this.store.authorizedRoot(record6), args }, void 0, ACTION_CALL_MS));
+        } catch (error) {
+          this.log(`outline of ${record6.id}: ${error instanceof Error ? error.message : String(error)}`);
+          return bareOutline(record6);
+        }
       }
       agentNameOf(record6) {
         return this.harnesses.agentNameOf(record6.owner?.harness);
@@ -109670,6 +109886,14 @@ data: ${JSON.stringify(e)}
             theirs(request2.id);
             const links = Array.isArray(request2.links) ? request2.links.filter((link) => typeof link === "string" && link.length <= 4096).slice(0, ARTIFACT_INFO_MAX_LINKS) : [];
             const answer = { artifacts: links.length ? linkedArtifacts(links, this.store.list()) : {} };
+            return sendJson(res, 200, answer);
+          }
+          case TYPE_API_ROUTES.artifactOutline: {
+            const request2 = body;
+            theirs(request2.id);
+            const link = typeof request2.link === "string" && request2.link.length <= 4096 ? request2.link : "";
+            const found10 = link ? linkedRecord(link, this.store.list()) : null;
+            const answer = { outline: found10 ? await this.outlineOf(found10) : null };
             return sendJson(res, 200, answer);
           }
           case TYPE_API_ROUTES.artifactSearch: {
@@ -113279,11 +113503,12 @@ function sendFactsText({ facts, targets, last }) {
   for (const target of targets) {
     lines.push(`${target.name}: ${target.label}${target.ready ? "" : ` (not ready: ${target.problem ?? "something is missing"})`}`);
     if (target.drafts) lines.push(`  ${DRAFTS[target.drafts]}`);
-    for (const field of target.fields) {
-      const how = [field.type === "switch" ? "true or false" : field.type === "choice" ? (field.choices ?? []).map((c) => c.id).join(" | ") : field.type === "picture" ? "a picture file" : "text", ...field.default ? ["true unless you say false"] : [], ...field.required ? ["needed"] : [], ...field.newOnly ? ["for a new one only"] : [], ...field.maxLength ? [`up to ${field.maxLength} characters`] : []];
-      lines.push(`  --field ${field.name}=…  ${field.label} (${how.join(", ")})`);
-    }
     const sent = Object.hasOwn(last, target.name) ? last[target.name] : void 0;
+    const filled4 = sendFilled(target.fields, facts, sent?.fields);
+    for (const field of target.fields) {
+      const how = [field.type === "switch" ? "true or false" : field.type === "choice" ? (field.choices ?? []).map((c) => c.id).join(" | ") : field.type === "picture" ? "a picture file" : field.format === "url" ? "a web address" : "text", ...field.default ? ["true unless you say false"] : [], ...field.required ? ["needed"] : [], ...field.newOnly ? ["for a new one only"] : [], ...field.maxLength ? [`up to ${field.maxLength} characters`] : []];
+      lines.push(`  --field ${field.name}=…  ${field.label} (${how.join(", ")})${filled4[field.name] ? `; from the doc: ${filled4[field.name]}` : ""}`);
+    }
     if (sent) lines.push(`  Last sent ${sent.at}: ${sent.title}${sent.url ? ` ${sent.url}` : ""}${target.update === "replace" ? " (the next send replaces it; --new makes another)" : ""}`);
   }
   return lines.join("\n");
@@ -113355,7 +113580,7 @@ async function sendOne(artifact, io) {
   }
   if (run3.state !== "done") process.exitCode = 1;
   if (json) return io.out(run3);
-  if (!run3.result) return io.out(run3.error ? errorLines(run3.error) : "It was not sent.");
+  if (!run3.result) return io.out([run3.error ? errorLines(run3.error) : "It was not sent.", ...run3.kept ? [`Files already there: ${run3.kept}. The next send does not upload them again.`] : []].join("\n"));
   io.out([`${madeText(run3, target?.drafts)}${run3.result.url ? ` ${run3.result.url}` : ""}`, ...run3.result.notes.map((note2) => `  ${sendNoteText(note2)}`)].join("\n"));
 }
 async function secretOf(io) {
@@ -115751,10 +115976,10 @@ var registrationStep = {
     if (run3.blocked || !run3.artifact) return blocked("registration", run3);
     const id = run3.artifact.id;
     const seen2 = () => run3.events.filter((e) => e.type === "artifacts/changed" && e.id === id).length;
-    const wait2 = async (count7) => {
+    const wait2 = async (count8) => {
       const deadline3 = Date.now() + EVENT_MS;
-      while (seen2() < count7 && Date.now() < deadline3) await new Promise((done) => setTimeout(done, 25));
-      return seen2() >= count7;
+      while (seen2() < count8 && Date.now() < deadline3) await new Promise((done) => setTimeout(done, 25));
+      return seen2() >= count8;
     };
     const found10 = [];
     const onCreate = await wait2(1);
