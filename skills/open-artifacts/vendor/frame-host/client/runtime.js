@@ -1059,7 +1059,7 @@
       artifacts: [2e4, "upstream_error", 0]
     };
     const PREFIX = { media: "g", mcp: "c", sample: "a", downloads: "d", assets: "e", permissions: "p", user: "u", artifact: "s", room: "r", comments: "k", db: "b", embed: "m", artifacts: "o" };
-    const ACTIVATED = { "permissions.request": true, "sample.request": true, "sample.manage": true, "room.sendToAgentSession": true };
+    const ACTIVATED = { "permissions.request": true, "sample.request": true, "sample.manage": true, "room.sendToAgentSession": true, "artifacts.open": true };
     let seq = 0;
     const salt = new Uint32Array(1);
     const pending = /* @__PURE__ */ new Map();
@@ -2533,6 +2533,7 @@
       list: () => call("comments", "list", {}).then((r) => r.threads),
       sendToAgent: (o) => call("comments", "sendToAgent", { ...clone(o || {}), ...withPlace(o && !o.threadId ? placeOfAnchor(o.anchor) : void 0) }),
       canSendToAgent: () => call("comments", "canSendToAgent", {}),
+      agentStatus: () => call("comments", "agentStatus", {}),
       onSendToAgent: (fn) => {
         sendListeners.add(fn);
         return () => sendListeners.delete(fn);
@@ -3952,13 +3953,16 @@ ${e.shown.inputText}`;
     const ARTIFACTS_WATCH_MIN_MS = 1e3;
     const artifacts = {
       info: (link) => call("artifacts", "info", { link: typeof link === "string" ? link : "" }, "ArtifactsError"),
+      open: (link) => call("artifacts", "open", { link: typeof link === "string" ? link : "" }, "ArtifactsError"),
       watch(link, handler, options) {
         if (typeof handler !== "function") throw frameError("invalid_argument", "watch(link, handler, options?): handler is a function.", null, "ArtifactsError");
         const listener = handler;
         const asked = isRecord(options) ? Number(options.every) : NaN;
         const every = Math.max(ARTIFACTS_WATCH_MIN_MS, Number.isFinite(asked) ? asked : ARTIFACTS_WATCH_MS);
+        const onError = isRecord(options) && typeof options.onError === "function" ? options.onError : null;
         let stopped = false;
         let last = null;
+        let failing = null;
         let timer;
         let looking = false;
         const look = async () => {
@@ -3969,15 +3973,25 @@ ${e.shown.inputText}`;
             try {
               const info = await artifacts.info(link);
               const seen = JSON.stringify(info);
-              if (!stopped && seen !== last) {
+              if (!stopped && (seen !== last || failing !== null)) {
                 last = seen;
+                failing = null;
                 try {
                   listener(info);
                 } catch (e) {
                   console.error("openArtifacts.artifacts watch handler threw:", e);
                 }
               }
-            } catch {
+            } catch (error) {
+              const code = isRecord(error) && typeof error.code === "string" ? error.code : "upstream_error";
+              if (!stopped && onError && code !== failing) {
+                failing = code;
+                try {
+                  onError(error);
+                } catch (e) {
+                  console.error("openArtifacts.artifacts watch onError threw:", e);
+                }
+              }
             }
             looking = false;
           }

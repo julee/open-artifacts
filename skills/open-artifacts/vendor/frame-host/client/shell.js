@@ -990,6 +990,23 @@
       if (found.path) url.searchParams.set("path", found.path);
       return { id: found.id, type: String(found.type ?? ""), title: String(found.title ?? ""), url: url.href, open: open.href };
     }
+    async function openArtifact(a, gesture) {
+      if (session?.snapshot) throw { code: "unsupported", message: "A snapshot opens no other artifact." };
+      if (!outer) throw { code: "unsupported", message: "Another artifact opens only inside an Open Artifacts Shell." };
+      if (session?.outsideLinks === false) {
+        tellBlocked("link");
+        throw { code: "not_permitted", message: "The page of this type opens no links." };
+      }
+      const activation = navigator.userActivation;
+      if (!gesture && activation?.isActive !== true) throw { code: "not_permitted", message: "open() follows a click or a key press of the person." };
+      const link = typeof a.link === "string" ? a.link : "";
+      const found = await cap("artifacts", "info", { link });
+      if (typeof found?.id !== "string" || !found.id) throw { code: "upstream_error", message: "The artifact could not be found." };
+      const at = link.indexOf("#");
+      const part = at < 0 ? "" : link.slice(at);
+      followLink(artifactAt(found.id, EMBED_PART.test(part) ? part : "").href, true);
+      return { id: found.id };
+    }
     function artifactAt(id, part, path) {
       const url = new URL(`/a/${encodeURIComponent(id)}`, outerOrigin);
       if (path) url.searchParams.set("path", path);
@@ -1245,6 +1262,7 @@
       if (ACKED.has(key)) toPage({ __frame_cap_ack: true, id: m.id });
       try {
         if (key === "embed.resolve") return reply({ result: await resolveEmbed(a) });
+        if (key === "artifacts.open") return reply({ result: await openArtifact(a, gesture) });
         if (key === "db.subscribe") {
           if (typeof a.sub !== "string") throw { code: "invalid_argument", message: "subscribe needs an id." };
           subs.set(a.sub, { kind: a.kind === "doc" ? "doc" : "query", path: String(a.path), spec: a.spec || null, gen: 0 });

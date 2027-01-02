@@ -1328,9 +1328,9 @@ var DATA_SCHEMA = {
       description: "query: [{field, op, value}], all must hold. op: ==, !=, <, <=, >, >=, in, not-in (up to 30 values), array-contains."
     },
     order_by: { type: "object", additionalProperties: true, description: 'query: {field, dir: "asc" | "desc"}.' },
-    limit: { type: "integer", description: "list / query: how many documents (default 100, at most 1000)." },
+    limit: { type: "integer", description: "list / query: how many documents (default 100, at most 1000). 0 answers only total, how many there are: to check what you wrote without reading it back." },
     cursor: { type: "string", description: "list / query: the next_cursor of the previous page." },
-    out_file: { type: "string", description: "get / list / query: write the result to this JSON file (absolute, or relative to the workspace) and return only its path and counts." },
+    out_file: { type: "string", description: "get / list / query: write the result to this JSON file (absolute, or relative to the workspace) and return only its path and counts. batch: the row of each write goes there, and the answer has {written, ops}: how many were made and of which kind (a batch is written whole or not at all)." },
     writes: {
       type: "array",
       items: { type: "object", additionalProperties: true },
@@ -1389,7 +1389,7 @@ var DESCRIPTIONS = {
     "- delete {url}: forget an artifact; its folder stays. Only when the person asks.",
     "- help {name?}: what an action takes, or one of the topics it lists without a name."
   ].join("\n"),
-  ArtifactData: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. Replacing or deleting an existing document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
+  ArtifactData: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. The writes differ in what they need: set over an existing document and delete need if_match (the sha256 you read, or "*"), update and str_replace do not. Your writes show live on open pages.',
   ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads, each with its stable number n (#12 on its pin); a message the person drew on carries annotation: marks in the artifact's own units (space), the things they touch (targets), and picture, the path of a PNG in the artifact folder with the marks on it (on this computer, open it with your file tools). reply answers one (thread_id is after ";thread=" in the message, the thread's "#12", or, for what the person typed in the Ask pane or on the page, the ID on the message's "Request:" line), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only what was sent to you, and threads the person asked you about in this conversation (for one that was not sent to you, pass asked_in: "chat"), in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
 };
 var descriptionsFor = (builtins) => Object.fromEntries(Object.entries(DESCRIPTIONS).map(([name, text2]) => [name, offeredText(text2, builtins)]));
@@ -1664,7 +1664,7 @@ var SHORT_TEXTS = {
     }
   },
   ArtifactData: {
-    description: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one. Replacing or deleting a document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
+    description: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one. set over a document and delete need if_match; update, str_replace do not. Your writes show live on open pages.',
     arguments: {
       action: "",
       url: "open-artifacts://artifact/<id>.",
@@ -1679,9 +1679,9 @@ var SHORT_TEXTS = {
       new: "str_replace: what replaces it.",
       where: "query: [{field, op, value}], all must hold. op: ==, !=, <, <=, >, >=, in, not-in, array-contains.",
       order_by: 'query: {field, dir: "asc" | "desc"}.',
-      limit: "list, query: default 100, at most 1000.",
+      limit: "list, query: default 100, at most 1000; 0: only total.",
       cursor: "next_cursor of the previous page.",
-      out_file: "get, list, query: write the result to this JSON file; the answer has its path and counts.",
+      out_file: "get, list, query, batch: write the result to this JSON file and answer its path and counts.",
       writes: "batch: [{op, path, data | file_path, if_match?, field?, old?, new?}], at most 500."
     }
   },
@@ -1758,7 +1758,7 @@ var LEAN_TOOLS = {
     }
   },
   ArtifactData: {
-    description: 'Reads and writes the document store of an artifact whose instructions name this tool. Replacing or deleting a document needs if_match: the sha256 you read. What each action takes: {action: "help"}.',
+    description: 'Reads and writes the document store of an artifact whose instructions name this tool. set over a document and delete need if_match, the sha256 you read; update does not. What each action takes: {action: "help"}.',
     arguments: { action: "", url: "", path: "<collection>/<doc_id>, or <collection>", data: "", if_match: "", args: "What is not listed here" }
   },
   ArtifactComments: {
@@ -1803,7 +1803,7 @@ var SHORT_DESCRIPTION = "Make decks, designs, whiteboards and diagrams, dashboar
 var HEADING = "# Make an artifact: `/{{command}} <type or template> <what to make>`";
 var TYPED = `**Typed as a command, the words after this text end in an artifact, however small the request**, never in an answer in your
 reply (\`translate <one sentence>\` too). For a new one, first \`Artifact {action: "quickstart", type: "<first word>", intent: "<the rest>"}\`.`;
-var SEND_DOC = `{{#docs}}**Send an existing doc to a service.** Before trying other tools, check \`send_targets\` in \`Artifact {action: "read", url}\`.
+var SEND_DOC = `{{#docs}}**Send an existing doc or a page's \`data-oa-article\` part to a service.** Before other tools, check \`send_targets\` in \`Artifact {action: "read", url}\`.
 For a local page link (\`/a/art_\u2026#\u2026\`), pass it to \`read\` and use the returned \`url\` (\`open-artifacts://artifact/art_\u2026\`) below.
 \`Artifact {action: "call", url, name: "send", args: {}}\` lists destinations and fields. For a \`ready\`, \`allowed\` target,
 use its \`to\` and requested \`fields\` in \`args\`. Omit \`tab\` unless listed. WeChat (\u5FAE\u4FE1\u516C\u4F17\u53F7) saves a draft for the person to publish.{{/}}`;
@@ -1978,11 +1978,13 @@ var STEP_CREATE = `**Create it:** \`Artifact {action: "publish", type_url: "open
    ${FOLDER_RULE}`;
 var STEP_CREATE_QUICKSTART = `**Create it** with the \`create\` call of this answer, with a short title in place of \`<name>\`.
    ${FOLDER_RULE}`;
-var STEP_FILL = `**Fill it.** The result carries the artifact's \`url\`, its \`root\` folder, its \`view_url\` and the type's
-   \`instructions\`. Follow them exactly: they say which files to write into \`root\` (with your own file tools, or, when
-   you have none, with \`Artifact {action: "publish", url, files}\`) and how to check them
+var FILL_FILES = `they say which files to write into \`root\` (with your own file tools, or, when
+   you have none, with \`Artifact {action: "publish", url, files}\`)`;
+var FILL_CHECK = ` and how to check them
    (\`Artifact {action: "call", url, name: "check"}\`); fix what the check reports. When you can look at images,
-   \`Artifact {action: "call", url, name: "snapshot"}\` returns a screenshot's path. Never run the type's own
+   \`Artifact {action: "call", url, name: "snapshot"}\` returns a screenshot's path.`;
+var STEP_FILL = `**Fill it.** The result carries the artifact's \`url\`, its \`root\` folder, its \`view_url\` and the type's
+   \`instructions\`. Follow them exactly: ${FILL_FILES}${FILL_CHECK} Never run the type's own
    \`scripts/cli.mjs open | serve | share | wait\`: the daemon serves the page. For pictures, speech, transcripts,
    music, sound effects and video the instructions start with what makes each now and how to call it (\`media\` with
    \`kind\` needs \`modify\`, even for transcription; a video answers as a task). A file you made with a tool of your own
@@ -2060,8 +2062,11 @@ var TOPIC_ITEMS = {
   \`changed\`, \`read\` lists the files they touched in \`changed_files\`, and \`notes\` say so: read those files again
   before writing. When you write through the tools, pass the \`sha256\` you read as \`if_match\`
   (\`Artifact {action: "publish", url, files, if_match}\`; \`ArtifactData\` \`set\` and \`delete\` of an existing document
-  need it). On a \`conflict\`, merge your change into \`current\` and write again; \`executionStatus: "not_executed"\` on
-  it means nothing was written.`,
+  need it, \`update\` and \`str_replace\` do not). On a \`conflict\`, merge your change into \`current\` and write again;
+  \`executionStatus: "not_executed"\` on it means nothing was written.`,
+    `Many records: an \`ArtifactData\` \`batch\` is written whole or not at all, and with \`out_file\` its answer is
+  \`{written, ops}\` (the row of each write goes to the file). \`list\` or \`query\` with \`limit: 0\` answers \`total\`
+  and no documents: enough to check what you wrote.`,
     `Some apps keep you to your workspace: there a folder or a file path outside it (an action's \`file\` or \`out\`,
   ArtifactData's \`file_path\` or \`out_file\`) answers \`not_granted\`. Use a path inside the workspace instead.`
   ],
@@ -4920,7 +4925,7 @@ import { join as join6, resolve as resolve3 } from "node:path";
 // packages/harness-kit/package.json
 var package_default = {
   name: "@openartifactsai/harness-kit",
-  version: "0.43.400",
+  version: "0.43.500",
   private: true,
   type: "module",
   description: "The SDK an agent app uses to integrate Open Artifacts: find or start the local daemon, hold a Harness API connection that reconnects, register the tools, take comment wakes and page opens, and follow the artifacts its sessions make.",
@@ -4931,7 +4936,7 @@ var package_default = {
     "./legacy": "./src/legacy.ts"
   },
   dependencies: {
-    "@openartifactsai/protocol": "0.43.400"
+    "@openartifactsai/protocol": "0.43.500"
   },
   sideEffects: false,
   engines: {

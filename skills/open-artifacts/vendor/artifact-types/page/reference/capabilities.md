@@ -55,6 +55,23 @@ const stop = notes.onSnapshot((s) => render(s.docs), (err) => console.warn(err.c
 - Data is plain JSON. A `Map`, bytes, a `Blob` or a circular object is refused with `invalid_argument` and nothing is
   written; store a file with `assets` and keep its `url` in the document.
 - `doc.acquire({ ttlMs })` / `doc.release()`: a short lease, so only one view does something at a time.
+- `records` in the declaration says what a record of a collection holds, so a record an agent writes with
+  `ArtifactData` is refused when it does not fit, with the field named, and is never answered as written and found
+  broken on the page later:
+
+  ```js
+  var capabilities = { db: { records: {
+    chapters: { required: ['title', 'order'], fields: { title: 'string', order: 'integer', status: ['draft', 'done'] }, closed: true },
+    'books/{id}/notes': { fields: { text: 'string', tags: 'string[]' } },
+  } } };
+  ```
+
+  A field takes a kind (`string`, `number`, `integer`, `boolean`, `object`, `array`, `string[]`, `number[]`) or the
+  list of the values it may hold; a name with a dot is a field inside an object (`meta.pov`). `required` lists the
+  fields every record has, and `closed: true` refuses any field not named. A refusal reads `chapters/c2: order is
+  "two"; it takes a whole number.`, names every record of a batch that does not fit, and nothing of the batch is
+  written. Only the agent's writes are checked: what your page writes is your own code, and a field the agent leaves
+  as it found it is not held against its write. A collection without a shape takes anything.
 
 ### `network`
 
@@ -128,6 +145,11 @@ only for the page's own calls below.
   `delete(threadId, commentId?)`.
 - Offer sending when `await canSendToAgent()` returns `available`. A site's owner can enable it for editors. The
   other results are `off`, `writers_only` and `no_session`.
+- `available` means the comment can be sent, not that an agent is waiting. `await agentStatus()` returns
+  `{ send, session, listening, name, waiting? }`: `send` is that same word, `session` is `online`, `offline` or
+  `none`, and `listening` is true when what is sent now starts a turn in the agent's session or reaches the one it
+  runs. With `listening: false` the comment is saved and the agent takes it at its next turn: say so beside the
+  button ("Saved for the agent. Ask it to check the comments."). Ask again before each send: the session comes and goes.
 - `sendToAgent({ threadId })` sends an existing discussion. Include `text` only to add a message. The host returns
   `threadId`, `commentId` and a status. `inbox` means the agent has yet to collect it. With `failed` the comment
   was saved and delivery failed. With `unknown` check the discussion before deciding to resend.
@@ -637,12 +659,38 @@ view.onMessage(({ doc }) => {
 - The person can still change tab inside the doc (a link in its text to another tab). The doc then tells the tab it
   shows: set your input's `tab` to it, as above. An `update` whose input says nothing new is sent to nobody, so a page
   that skips this cannot name its last tab again.
+- `ask`: a mark of your own for one asking (a string of up to 64 characters, or a whole number). The doc says it
+  back as `asked` in every message from then on, so a message without your latest mark is from before that asking.
+  An input with a new mark is a new asking: the doc opens its `tab` again, even when the input before named the same
+  tab, so a page that sends a new mark each time need not follow the doc's tab as above.
+- When the doc has no tab by the id the input names, it stays at the tab it shows and its message has `missing`, that
+  id (also for a `tab` that is not an id at all). It is told at once when the doc opens at a missing tab.
+- `heading`: a heading of that tab to go to (of the tab shown, when the input names none): its id, or its place
+  among the tab's headings counting from 0. The doc opens the section it is folded in, brings the heading to the top
+  and puts the cursor at its start, while the keyboard stays with your page. Like `tab`, the same heading said again
+  goes nowhere: send a new `ask` with it to go there again. A heading the tab does not have moves nothing, and the
+  message has `missingHeading`, what you asked for. Remove `heading` from the input whenever you change `tab` for
+  another reason (a chapter picked, or following the doc to the tab it went to), or the doc looks for it there.
+- `headings: true`: the message also has `headings`, the shown tab's headings in order, each
+  `{ id, level, words, punctuation }`, and `heading`, the id of the one the cursor stands under (`null` above the
+  first). `words` is the length from that heading to the next heading of any level, its own words included, so what
+  stands before the first heading is the tab's `words` less their sum, and a heading with deeper ones under it is
+  the sum down to the next one as shallow. Only headings that are blocks of the tab itself are listed (not those in
+  a table, a quote or a list), the first 500. With `headings: true` the doc also speaks when the cursor crosses a
+  heading. The message never carries a heading's words, and a heading is not found by them: read the words with
+  [`artifacts`](#artifacts-what-another-artifact-holds), whose `headings` have the same ids.
 - `tools: 'writing'` keeps the doc's toolbar at the foot, its mode (Editing, Suggesting, Viewing) and whether the words
   are saved in sight, and keeps the line being written clear of the toolbar. Without it the doc shows its text alone.
+- `askAgent: false` leaves the doc's own Ask Agent out (the toolbar's button, the @ menu's entry, the box under an
+  empty doc): for a page with its own way to ask the agent. What the doc's Ask Agent sends is a comment on the doc,
+  not on your artifact.
 - The doc emits `{ doc: { tab, words, documentWords, rev, saved, state } }` when it opens and as the person types:
   the tab shown, its length, the whole doc's (`null` until known), the tab's revision, and `state` (`saved`, `saving`,
   `unsaved`, `reconnecting`, `stopped`, `readonly`; `saved` is true for the first and the last). Lengths count each
-  Chinese or Japanese character and punctuation mark as one, and each Western word or number as one.
+  Chinese or Japanese character and punctuation mark as one, and each Western word or number as one. `punctuation`
+  and `documentPunctuation` say how many of them are punctuation marks: take them off for a length without the
+  marks. `asked`, `missing` and `missingHeading` are there only when they have something to say, `headings` and
+  `heading` only for an input with `headings: true`.
 
 ### `artifacts`: what another artifact holds
 
@@ -662,10 +710,20 @@ const stop = artifacts?.watch('art_…', (info) => draw(info));
 - `info(link)` takes any address of the artifact, or its id. Every artifact answers `id`, `type` and `title`. A doc
   also answers `version` (another value after every write to it), `updated`, `words` and `parts`: its tabs in the
   order the doc shows them, each with its `id`, `name`, `rev` (raised by each write to that tab), `words` and, for a
-  subtab, `parent`. Another type answers `version: ''` and no parts. It rejects `not_found` for a link that names no
+  subtab, `parent`. `punctuation`, on the doc and on each part, is how many of the words are punctuation marks
+  (`words - punctuation` is the length without them). Each part also has `headings`, that tab's headings with the
+  length under each, as the embedded doc tells them with `headings: true` (above) and with their words: `{ id,
+  level, text, words, punctuation }`, `text` cut at 120 characters. An `id` is what the embed's input takes as
+  `heading`. A doc with more than 10,000 headings
+  leaves them out of the tabs past that. Another type answers `version: ''` and no parts. It rejects `not_found` for a link that names no
   artifact here.
-- `watch(link, fn, { every })` calls `fn` with the info now and after each change, looking every `every` milliseconds
-  (3000 by default, 1000 at least) while the page is in sight. It returns the function that stops it.
+- `watch(link, fn, { every, onError })` calls `fn` with the info now and after each change, looking every `every`
+  milliseconds (3000 by default, 1000 at least) while the page is in sight. It returns the function that stops it.
+  A look that fails is tried again at the next; `onError(error)` hears it once for as long as it fails the same way
+  (`error.code` is `not_found` once the artifact is deleted), and the first look that works again calls `fn`.
+- `open(link)` opens the artifact in a new tab, at the part after `#` when the link has one
+  (`artifacts.open(doc + '#' + tabId)`). Call it from a click or a key press: without one it rejects
+  `not_permitted`. The page knows no web address of another artifact, so an `<a href>` to one cannot be written.
 - To tell what changed since the page last looked, keep each part's `rev` (in `db`, or the type's own content) and
   compare. The text itself is not read this way: the agent reads it, or the person does in an [embed](#embed-another-artifact-live-in-the-page).
 

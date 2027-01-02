@@ -2707,9 +2707,9 @@ var init_tools = __esm({
           description: "query: [{field, op, value}], all must hold. op: ==, !=, <, <=, >, >=, in, not-in (up to 30 values), array-contains."
         },
         order_by: { type: "object", additionalProperties: true, description: 'query: {field, dir: "asc" | "desc"}.' },
-        limit: { type: "integer", description: "list / query: how many documents (default 100, at most 1000)." },
+        limit: { type: "integer", description: "list / query: how many documents (default 100, at most 1000). 0 answers only total, how many there are: to check what you wrote without reading it back." },
         cursor: { type: "string", description: "list / query: the next_cursor of the previous page." },
-        out_file: { type: "string", description: "get / list / query: write the result to this JSON file (absolute, or relative to the workspace) and return only its path and counts." },
+        out_file: { type: "string", description: "get / list / query: write the result to this JSON file (absolute, or relative to the workspace) and return only its path and counts. batch: the row of each write goes there, and the answer has {written, ops}: how many were made and of which kind (a batch is written whole or not at all)." },
         writes: {
           type: "array",
           items: { type: "object", additionalProperties: true },
@@ -2762,7 +2762,7 @@ var init_tools = __esm({
         "- delete {url}: forget an artifact; its folder stays. Only when the person asks.",
         "- help {name?}: what an action takes, or one of the topics it lists without a name."
       ].join("\n"),
-      ArtifactData: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. Replacing or deleting an existing document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
+      ArtifactData: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. The writes differ in what they need: set over an existing document and delete need if_match (the sha256 you read, or "*"), update and str_replace do not. Your writes show live on open pages.',
       ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads, each with its stable number n (#12 on its pin); a message the person drew on carries annotation: marks in the artifact's own units (space), the things they touch (targets), and picture, the path of a PNG in the artifact folder with the marks on it (on this computer, open it with your file tools). reply answers one (thread_id is after ";thread=" in the message, the thread's "#12", or, for what the person typed in the Ask pane or on the page, the ID on the message's "Request:" line), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only what was sent to you, and threads the person asked you about in this conversation (for one that was not sent to you, pass asked_in: "chat"), in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
     };
     descriptionsFor = (builtins) => Object.fromEntries(Object.entries(DESCRIPTIONS).map(([name, text]) => [name, offeredText(text, builtins)]));
@@ -3029,7 +3029,7 @@ var init_short_tools = __esm({
         }
       },
       ArtifactData: {
-        description: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one. Replacing or deleting a document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
+        description: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one. set over a document and delete need if_match; update, str_replace do not. Your writes show live on open pages.',
         arguments: {
           action: "",
           url: "open-artifacts://artifact/<id>.",
@@ -3044,9 +3044,9 @@ var init_short_tools = __esm({
           new: "str_replace: what replaces it.",
           where: "query: [{field, op, value}], all must hold. op: ==, !=, <, <=, >, >=, in, not-in, array-contains.",
           order_by: 'query: {field, dir: "asc" | "desc"}.',
-          limit: "list, query: default 100, at most 1000.",
+          limit: "list, query: default 100, at most 1000; 0: only total.",
           cursor: "next_cursor of the previous page.",
-          out_file: "get, list, query: write the result to this JSON file; the answer has its path and counts.",
+          out_file: "get, list, query, batch: write the result to this JSON file and answer its path and counts.",
           writes: "batch: [{op, path, data | file_path, if_match?, field?, old?, new?}], at most 500."
         }
       },
@@ -3075,6 +3075,20 @@ var init_action_arguments = __esm({
     "use strict";
     init_errors();
     init_tools();
+  }
+});
+
+// packages/protocol/src/data-answer.ts
+var init_data_answer = __esm({
+  "packages/protocol/src/data-answer.ts"() {
+    "use strict";
+  }
+});
+
+// packages/protocol/src/db-records.ts
+var init_db_records = __esm({
+  "packages/protocol/src/db-records.ts"() {
+    "use strict";
   }
 });
 
@@ -3112,7 +3126,7 @@ var init_lean_tools = __esm({
         }
       },
       ArtifactData: {
-        description: 'Reads and writes the document store of an artifact whose instructions name this tool. Replacing or deleting a document needs if_match: the sha256 you read. What each action takes: {action: "help"}.',
+        description: 'Reads and writes the document store of an artifact whose instructions name this tool. set over a document and delete need if_match, the sha256 you read; update does not. What each action takes: {action: "help"}.',
         arguments: { action: "", url: "", path: "<collection>/<doc_id>, or <collection>", data: "", if_match: "", args: "What is not listed here" }
       },
       ArtifactComments: {
@@ -3139,7 +3153,7 @@ var init_quickstart = __esm({
 });
 
 // packages/protocol/src/skill.ts
-var CALLS_CLI_QUOTES, CALLS_CLI_MEANS, CALLS_CLI_ONLY_MEANS, FOLDER_RULE, STEP_CREATE, STEP_CREATE_QUICKSTART, WHEN_WRITTEN, STEP_SHOW_HOST, STEP_SHOW_AGENT_BROWSER, STEP_SHOW_SYSTEM, STEP_SHOW_LINK, NEW_TYPE_TEXT;
+var CALLS_CLI_QUOTES, CALLS_CLI_MEANS, CALLS_CLI_ONLY_MEANS, FOLDER_RULE, STEP_CREATE, STEP_CREATE_QUICKSTART, FILL_FILES, FILL_CHECK, STEP_FILL, WHEN_WRITTEN, STEP_SHOW_HOST, STEP_SHOW_AGENT_BROWSER, STEP_SHOW_SYSTEM, STEP_SHOW_LINK, NEW_TYPE_TEXT;
 var init_skill = __esm({
   "packages/protocol/src/skill.ts"() {
     "use strict";
@@ -3164,6 +3178,18 @@ ${CALLS_CLI_QUOTES}`;
    ${FOLDER_RULE}`;
     STEP_CREATE_QUICKSTART = `**Create it** with the \`create\` call of this answer, with a short title in place of \`<name>\`.
    ${FOLDER_RULE}`;
+    FILL_FILES = `they say which files to write into \`root\` (with your own file tools, or, when
+   you have none, with \`Artifact {action: "publish", url, files}\`)`;
+    FILL_CHECK = ` and how to check them
+   (\`Artifact {action: "call", url, name: "check"}\`); fix what the check reports. When you can look at images,
+   \`Artifact {action: "call", url, name: "snapshot"}\` returns a screenshot's path.`;
+    STEP_FILL = `**Fill it.** The result carries the artifact's \`url\`, its \`root\` folder, its \`view_url\` and the type's
+   \`instructions\`. Follow them exactly: ${FILL_FILES}${FILL_CHECK} Never run the type's own
+   \`scripts/cli.mjs open | serve | share | wait\`: the daemon serves the page. For pictures, speech, transcripts,
+   music, sound effects and video the instructions start with what makes each now and how to call it (\`media\` with
+   \`kind\` needs \`modify\`, even for transcription; a video answers as a task). A file you made with a tool of your own
+   goes in with \`upload\`: add \`provenance: {kind, app: true, request?: {prompt?, text?}}\` for a tool your app has
+   built in, or \`{kind, source, model?, request?}\` for another, never a key.`;
     WHEN_WRITTEN = `once the content is written \u2014 or right after the first playable batch when the type's
    instructions ask to show progress live (never while it is empty) \u2014`;
     STEP_SHOW_HOST = `**Show it.** Your app shows the page by itself: with \`open: "after_first_write"\` (the default) it opens once you
@@ -3701,6 +3727,14 @@ var init_page_mcp = __esm({
   }
 });
 
+// packages/protocol/src/article-html.ts
+var init_article_html = __esm({
+  "packages/protocol/src/article-html.ts"() {
+    "use strict";
+    init_send();
+  }
+});
+
 // packages/protocol/src/declaration.ts
 var DECLARATION_MAX_CHARS, DECLARATION_NAMES, VALUE_NAMES;
 var init_declaration = __esm({
@@ -4162,6 +4196,8 @@ var init_src = __esm({
     init_tools();
     init_short_tools();
     init_action_arguments();
+    init_data_answer();
+    init_db_records();
     init_lean_tools();
     init_offered_text();
     init_prompt();
@@ -4186,6 +4222,7 @@ var init_src = __esm({
     init_media_site();
     init_page_mcp();
     init_send();
+    init_article_html();
     init_declaration();
     init_type_authoring();
     init_type_package();
@@ -15604,7 +15641,7 @@ function docPathsOf(relPaths) {
   }
   return out;
 }
-var DB_DIR, DOC_MAX_BYTES, DEPTH_MAX, SEGMENT, OPS, SHA, READ_MAX, dbError, IF_MATCH_FIX, typeRank, same, DbStore;
+var DB_DIR, DOC_MAX_BYTES, DEPTH_MAX, SEGMENT, OPS, SHA, READ_MAX, dbError, IF_MATCH_FIX, typeRank, same, PROBLEMS_SHOWN, DbStore;
 var init_db = __esm({
   "packages/server-sdk/src/frame/db.ts"() {
     "use strict";
@@ -15620,6 +15657,7 @@ var init_db = __esm({
     IF_MATCH_FIX = 'Read the document with ArtifactData {action: "get"} and pass its sha256 as if_match, or pass "*" to replace it anyway.';
     typeRank = (v) => v === null ? 0 : typeof v === "boolean" ? 1 : typeof v === "number" ? 2 : typeof v === "string" ? 3 : Array.isArray(v) ? 4 : 5;
     same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    PROBLEMS_SHOWN = 10;
     DbStore = class extends EventEmitter {
       root;
       dir;
@@ -15838,9 +15876,12 @@ var init_db = __esm({
         const seen = /* @__PURE__ */ new Set();
         const conflicts = {};
         const unguarded = [];
+        const refused4 = [];
         const checkDocument2 = (path25, next, before) => {
           const problem = opts.documentProblem?.(path25, next, before);
-          if (problem) throw dbError("invalid_argument", `${path25}: ${problem} Nothing was written.`);
+          if (!problem) return;
+          if (!opts.everyProblem) throw dbError("invalid_argument", `${path25}: ${problem} Nothing was written.`);
+          refused4.push(`${path25}: ${problem}`);
         };
         const plan2 = writes.map((w) => {
           const op = w?.op;
@@ -15903,6 +15944,14 @@ var init_db = __esm({
           checkDocument2(p, result, have);
           return { op, path: p, data: data2 };
         });
+        if (refused4.length) {
+          const more = refused4.length - PROBLEMS_SHOWN;
+          throw dbError(
+            "invalid_argument",
+            refused4.length === 1 ? `${refused4[0]} Nothing was written.` : `${refused4.length} documents do not fit. ${refused4.slice(0, PROBLEMS_SHOWN).join(" ")}${more > 0 ? ` And ${more} more.` : ""} Nothing was written.`,
+            { fix: "Correct the fields named, then send the whole batch again." }
+          );
+        }
         const conflicted = Object.keys(conflicts);
         if (conflicted.length) {
           throw dbError("conflict", `${conflicted.length === 1 ? `${conflicted[0]} changed` : `${conflicted.length} documents changed`} since you read it: nothing was written.`, {
@@ -19939,7 +19988,7 @@ function contentsLines(headings, opensWithTitle) {
     return { heading, indent };
   });
 }
-function levelOf(block) {
+function headingLevel(block) {
   if (block.type !== "paragraph") return 0;
   const heading = block.attrs?.heading;
   return typeof heading === "number" && heading > 0 ? Math.min(Math.floor(heading), 6) : 0;
@@ -19947,7 +19996,7 @@ function levelOf(block) {
 function contentsOf(blocks) {
   const headings = [];
   for (const { block } of walk(blocks)) {
-    const level = levelOf(block);
+    const level = headingLevel(block);
     if (level && hasWords(block)) headings.push({ block, level });
   }
   const first = blocks[0];
@@ -19999,10 +20048,10 @@ function uniqueSlugs() {
   };
 }
 function blockHref(block, slug) {
-  const hint2 = slug ?? (headingLevel(block) ? pageSlug(pageWords(block)) : "");
+  const hint2 = slug ?? (headingLevel2(block) ? pageSlug(pageWords(block)) : "");
   return SLUG_HINT.test(hint2) ? `#${block.id}~${hint2}` : `#${block.id}`;
 }
-var BLOCK_ID, OLD_BLOCK_ID, SLUG_HINT, TAB_PLACE, headingLevel, pageSlug, githubSlug, tabBlockHref, DocAnchors;
+var BLOCK_ID, OLD_BLOCK_ID, SLUG_HINT, TAB_PLACE, headingLevel2, pageSlug, githubSlug, tabBlockHref, DocAnchors;
 var init_anchors2 = __esm({
   "packages/docs-core/src/anchors.ts"() {
     "use strict";
@@ -20011,7 +20060,7 @@ var init_anchors2 = __esm({
     OLD_BLOCK_ID = /^(bk_[0-9a-f]{6})(?:[-~](.*))?$/;
     SLUG_HINT = /^[A-Za-z0-9._-]{1,80}$/;
     TAB_PLACE = /^([0-9a-f]{8}-[0-9a-f]{4})\.(.+)$/;
-    headingLevel = (block) => {
+    headingLevel2 = (block) => {
       const level = Number(block.attrs?.heading);
       return block.type === "paragraph" && Number.isInteger(level) && level >= 1 ? Math.min(level, 6) : 0;
     };
@@ -20034,7 +20083,7 @@ var init_anchors2 = __esm({
           const github = uniqueSlugs();
           for (const { block, parent } of walk(tab.blocks)) {
             this.blocks.set(block.id, { tab: index, block });
-            if (!headingLevel(block)) continue;
+            if (!headingLevel2(block)) continue;
             const words4 = pageWords(block);
             if (fileWide) {
               const all2 = (block.inline ?? []).map((item) => isAtom(item) ? "" : item.ch).join("").trim();
@@ -26791,31 +26840,32 @@ function countSegmentedWords(text) {
   }
   return count2;
 }
-function byCharacter(stretch) {
+function byCharacter(stretch, length2) {
   const chars = [...stretch];
-  let count2 = 0;
   let run4 = "";
   const endRun = () => {
-    if (run4) count2 += countSegmentedWords(run4);
+    if (run4) length2.words += countSegmentedWords(run4);
     run4 = "";
   };
   chars.forEach((ch, index) => {
-    const counted = BY_ITSELF.test(ch) || isMark(ch) && !(inWord(chars[index - 1]) && inWord(chars[index + 1]));
-    if (!counted) run4 += ch;
+    const mark = !BY_ITSELF.test(ch) && isMark(ch) && !(inWord(chars[index - 1]) && inWord(chars[index + 1]));
+    if (!mark && !BY_ITSELF.test(ch)) run4 += ch;
     else {
       endRun();
-      count2++;
+      length2.words++;
+      if (mark) length2.punctuation++;
     }
   });
   endRun();
-  return count2;
 }
-function countWords(text) {
-  let count2 = 0;
+function countLength(text) {
+  const length2 = { words: 0, punctuation: 0 };
   for (const stretch of spaced(text).split(/\s+/u)) {
-    if (stretch) count2 += BY_ITSELF.test(stretch) ? byCharacter(stretch) : countSegmentedWords(stretch);
+    if (!stretch) continue;
+    if (BY_ITSELF.test(stretch)) byCharacter(stretch, length2);
+    else length2.words += countSegmentedWords(stretch);
   }
-  return count2;
+  return length2;
 }
 function drawnFormulaChars(inline) {
   const drawn = /* @__PURE__ */ new Set();
@@ -26844,9 +26894,12 @@ function drawnFormulaChars(inline) {
   return drawn;
 }
 function tabText(doc, chips2) {
+  return blocksText2(doc.blocks, chips2);
+}
+function blocksText2(blocks, chips2) {
   let text = "";
-  const read2 = (blocks) => {
-    for (const block of blocks) {
+  const read2 = (blocks2) => {
+    for (const block of blocks2) {
       if (block.suggest?.op === "ins" && !isBreak(block)) continue;
       if (!isText4(block)) {
         if (block.children) read2(block.children);
@@ -26868,14 +26921,34 @@ function tabText(doc, chips2) {
       }
     }
   };
-  read2(doc.blocks);
+  read2(blocks);
   return text;
 }
-var NO_SPACES, HAS_NO_SPACE_SCRIPT, NO_SPACE_RUN, HAS_LETTER, BETWEEN_WORDS, ZERO_WIDTH, segmenters, spaced, BY_ITSELF, isMark, inWord, DATE_AS_WORD, tabWords;
+function headingText(characters2) {
+  return characters2.replace(/\s+/gu, " ").trim().slice(0, HEADING_TEXT_MAX).trim();
+}
+function headingOf2(block) {
+  const level = headingLevel(block);
+  if (!level || block.suggest?.op === "ins" && !isBreak(block)) return null;
+  const text = headingText((block.inline ?? []).map((item) => isAtom(item) || item.suggest?.op === "ins" ? "" : item.ch).join(""));
+  return text ? { id: block.id, level, text } : null;
+}
+function tabHeadings(doc, lookup2) {
+  const found = [];
+  for (const block of doc.blocks) {
+    const heading = found.length < TAB_HEADINGS_MAX ? headingOf2(block) : null;
+    if (heading) found.push({ heading, read: "" });
+    const under = found.at(-1);
+    if (under) under.read += blocksText2([block], { lookup: lookup2 });
+  }
+  return found.map(({ heading, read: read2 }) => ({ ...heading, ...countLength(read2) }));
+}
+var NO_SPACES, HAS_NO_SPACE_SCRIPT, NO_SPACE_RUN, HAS_LETTER, BETWEEN_WORDS, ZERO_WIDTH, segmenters, spaced, BY_ITSELF, isMark, inWord, DATE_AS_WORD, tabLength, TAB_HEADINGS_MAX, HEADING_TEXT_MAX;
 var init_word_count = __esm({
   "packages/docs-core/src/word-count.ts"() {
     "use strict";
     init_chip_text();
+    init_contents();
     init_drawn_code();
     init_inline_math();
     init_model2();
@@ -26891,7 +26964,9 @@ var init_word_count = __esm({
     isMark = (ch) => new RegExp("\\p{P}", "u").test(ch) || /[\u3001-\u303F\uFF01-\uFFEF]/u.test(ch) && !/[\p{L}\p{N}\p{M}]/u.test(ch);
     inWord = (ch) => ch !== void 0 && HAS_LETTER.test(ch) && !BY_ITSELF.test(ch);
     DATE_AS_WORD = "1";
-    tabWords = (doc, lookup2) => countWords(tabText(doc, { lookup: lookup2 }));
+    tabLength = (doc, lookup2) => countLength(tabText(doc, { lookup: lookup2 }));
+    TAB_HEADINGS_MAX = 500;
+    HEADING_TEXT_MAX = 120;
   }
 });
 
@@ -79281,6 +79356,10 @@ async function watchInnerPage(cdp, top, page2) {
       const count2 = frame ? await evaluate(frame.session, screenScript(n2, max)) : null;
       return typeof count2 === "number" ? count2 : null;
     },
+    read: async (expression) => {
+      const frame = await pageFrame();
+      return frame ? await evaluate(frame.session, expression, true) ?? null : null;
+    },
     prepare: async () => {
       const initialOffset = page2.scrollOffsets?.length ? page2.scrollOffsets[0] : void 0;
       if (page2.scroll !== void 0) {
@@ -79365,6 +79444,8 @@ async function watchInnerPage(cdp, top, page2) {
           }
         }
         const readAfter = !screenOffsets && pictures.length && read2 ? await read2() : void 0;
+        const frameAfter = readAfter === void 0 ? null : await pageFrame().catch(() => null);
+        const clickableAfter = frameAfter ? String(await evaluate(frameAfter.session, CLICKABLE_SCRIPT).catch(() => "") ?? "") : void 0;
         return {
           trouble: [...loads.values(), ...consoles.values()],
           leftOut,
@@ -79375,7 +79456,8 @@ async function watchInnerPage(cdp, top, page2) {
           ...scrollFailed ? { scrollFailed } : {},
           ...failed ? { failed } : {},
           ...motion ? { motion } : {},
-          ...readAfter === void 0 ? {} : { readAfter }
+          ...readAfter === void 0 ? {} : { readAfter },
+          ...clickableAfter === void 0 ? {} : { clickableAfter }
         };
       } finally {
         stop();
@@ -79504,6 +79586,8 @@ var init_snapshot_look = __esm({
     return line;
   };
   const ROLE = /^role=([a-z]+)(?:\[name=(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')(?:\s*([is]))?\])?$/i;
+  const TEXT = /^text=(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|(.+))$/i;
+  const NO_TEXT = /^(script|style|noscript|template|head|title|meta|link)$/;
   /** Everything the selector finds on screen, in the page's order; throws on a selector that is not one. */
   const findAll = (raw) => {
     let selector = selectorPart(String(raw)).trim();
@@ -79525,6 +79609,19 @@ var init_snapshot_look = __esm({
         const has = nameOf(el);
         return exact ? has === squash(name) : has.toLowerCase().includes(squash(name).toLowerCase());
       });
+    } else if (TEXT.test(selector)) {
+      const text = TEXT.exec(selector);
+      const quoted = text[1] ?? text[2];
+      const want = squash((quoted ?? text[3]).replace(/\\(.)/g, '$1'));
+      const low = want.toLowerCase();
+      const has = (el) => {
+        if (NO_TEXT.test(el.localName) || !squash(el.textContent).toLowerCase().includes(low) || !shown(el)) return false;
+        const words = squash(el.innerText);
+        return quoted === undefined ? words.toLowerCase().includes(low) : words === want;
+      };
+      const all = new Set(want ? [...document.querySelectorAll('body, body *')].filter(has) : []);
+      // The innermost: an element none of whose children shows the words too.
+      found = [...all].filter((el) => ![...el.children].some((child) => all.has(child)));
     } else {
       found = [...document.querySelectorAll(selector)].filter(shown);
     }
@@ -79842,6 +79939,18 @@ async function stayOnOrigin(page2, origin2) {
   });
   await page2.send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] });
 }
+async function openPage(page2, url, ready3) {
+  const loaded = page2.loaded();
+  const navigated = await page2.send("Page.navigate", { url });
+  if (navigated.errorText) throw new Error(`the page did not load: ${navigated.errorText}`);
+  await withDeadline(loaded, 15e3, void 0);
+  const until = Date.now() + 1e4;
+  while (Date.now() < until) {
+    if (await page2.evaluate(`!!(${ready3})`) === true) break;
+    await sleep2(50);
+  }
+  return until;
+}
 async function capturePage(chrome, request, format2, frameCapture = false) {
   const options = { width: request.width, height: request.height, scale: request.scale, timeoutMs: request.timeoutMs ?? 45e3, timeoutMessage: "the page took too long to draw" };
   return withChromePage(chrome, options, async (page2) => {
@@ -79855,16 +79964,7 @@ async function capturePage(chrome, request, format2, frameCapture = false) {
     if (request.scheme) await page2.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: request.scheme }] });
     const inner = request.page ? await watchInnerPage(page2.devtools, page2.sessionId, request.page) : null;
     if (request.stay) await stayOnOrigin(page2, new URL(request.url).origin);
-    const loaded = page2.loaded();
-    const navigated = await page2.send("Page.navigate", { url: request.url });
-    if (navigated.errorText) throw new Error(`the page did not load: ${navigated.errorText}`);
-    await withDeadline(loaded, 15e3, void 0);
-    const ready3 = request.ready ?? DEFAULT_READY;
-    const until = Date.now() + 1e4;
-    while (Date.now() < until) {
-      if (await page2.evaluate(`!!(${ready3})`) === true) break;
-      await sleep2(50);
-    }
+    const until = await openPage(page2, request.url, request.ready ?? DEFAULT_READY);
     let clip2 = request.area ? areaIn(await page2.evaluate(request.area), request) : null;
     while (request.area && !clip2 && Date.now() < until) {
       await sleep2(100);
@@ -81135,13 +81235,14 @@ function docChips(store, person) {
     person
   };
 }
-function docLength(store, chips2) {
+function docLength(store, chips2, { headings = false } = {}) {
   const tabs = store.tabIds().map((id) => {
     const tab = store.tab(id);
     const doc = store.doc(id);
-    return { id, name: tab.name, ...tab.subtabOf ? { subtabOf: tab.subtabOf } : {}, rev: doc.rev, words: tabWords(doc, chips2) };
+    return { id, name: tab.name, ...tab.subtabOf ? { subtabOf: tab.subtabOf } : {}, rev: doc.rev, ...tabLength(doc, chips2), ...headings ? { headings: tabHeadings(doc, chips2) } : {} };
   });
-  return { head: store.manifest.head, updated: store.manifest.updated, words: tabs.reduce((sum3, tab) => sum3 + tab.words, 0), tabs };
+  const sum3 = (of) => tabs.reduce((total, tab) => total + of(tab), 0);
+  return { head: store.manifest.head, updated: store.manifest.updated, words: sum3((tab) => tab.words), punctuation: sum3((tab) => tab.punctuation), tabs };
 }
 var init_word_count2 = __esm({
   "packages/type-server/src/docs/word-count.ts"() {
@@ -81845,7 +81946,7 @@ ${blocks.map((block) => blockXml(block, { hashes: true, form: "agent" })).join("
         if (this.fromPage && payload.kind === "restored") return { restored: isId2(payload.id) ? this.store.manifest.restored?.[payload.id] ?? null : null };
         if (payload.kind === "count") {
           let people;
-          const length2 = docLength(this.store, docChips(this.store, (id) => (people ??= DocPeople.open(this.store)).nameOf(id) ?? null));
+          const length2 = docLength(this.store, docChips(this.store, (id) => (people ??= DocPeople.open(this.store)).nameOf(id) ?? null), { headings: payload.headings === true });
           return { id: this.store.id, name: this.store.manifest.name, ...length2 };
         }
         return this.projectValue();
@@ -85236,11 +85337,11 @@ function measure2(blocks) {
   return { text: lines.join("\n"), figures, open: open5 };
 }
 function sectionsOf(blocks) {
-  const level = blocks.some((block) => headingOf2(block) === 2) ? 2 : 1;
-  if (level === 1 && blocks.filter((block) => headingOf2(block) === 1).length < 2) return [];
+  const level = blocks.some((block) => headingOf3(block) === 2) ? 2 : 1;
+  if (level === 1 && blocks.filter((block) => headingOf3(block) === 1).length < 2) return [];
   const sections2 = [];
   for (const block of blocks) {
-    if (headingOf2(block) === level) sections2.push({ title: wordsOf6(block.inline).replace(/\s+/g, " ").trim(), blocks: [block] });
+    if (headingOf3(block) === level) sections2.push({ title: wordsOf6(block.inline).replace(/\s+/g, " ").trim(), blocks: [block] });
     else sections2.at(-1)?.blocks.push(block);
   }
   const last = sections2.at(-1);
@@ -85312,7 +85413,7 @@ function rangesOf2(given) {
 function tabCoverage(store, tab, source2, options) {
   return coverageOf(store.tab(tab).name, committed(store.doc(tab)).blocks, source2, options);
 }
-var FLAGS, headingOf2, wordsOf6, TIME3, TIMES, CAPTION, TIME_WITHIN, round4;
+var FLAGS, headingOf3, wordsOf6, TIME3, TIMES, CAPTION, TIME_WITHIN, round4;
 var init_coverage2 = __esm({
   "packages/type-server/src/docs/coverage.ts"() {
     "use strict";
@@ -85324,7 +85425,7 @@ var init_coverage2 = __esm({
       fuller: "Longer than what was said: check that nothing was added in a speaker\u2019s name.",
       open: "Still to be written."
     };
-    headingOf2 = (block) => block.type === "paragraph" ? Number(block.attrs?.heading) || 0 : 0;
+    headingOf3 = (block) => block.type === "paragraph" ? Number(block.attrs?.heading) || 0 : 0;
     wordsOf6 = (inline) => (inline ?? []).map((item) => isAtom(item) ? " " : item.ch).join("");
     TIME3 = /(?:\d{1,2}:)?\d{1,2}:\d{2}(?!\d)/;
     TIMES = new RegExp(TIME3.source, "g");
@@ -87620,6 +87721,13 @@ function openStore(root) {
     throw error;
   }
 }
+function wholeCall(name, call) {
+  if (name === "batch" && Array.isArray(call)) return { batch: call };
+  if (!isRecord22(call)) return {};
+  if (name !== "update" || isRecord22(call.ref) || !(Array.isArray(call.ops) || isRecord22(call.payload))) return call;
+  const { tab: _tab, ...payload } = isRecord22(call.payload) ? call.payload : call;
+  return { ref: { object: "node", id: typeof call.tab === "string" ? call.tab : "" }, payload };
+}
 async function runDocAction(name, args, context) {
   const { root, owner, host } = context;
   switch (name) {
@@ -87647,7 +87755,7 @@ async function runDocAction(name, args, context) {
     case "update":
     case "delete":
     case "batch": {
-      const given = isRecord22(args.call) ? args.call : {};
+      const given = wholeCall(name, args.call);
       if (name === "read" && given.engine === "widget" && isRecord22(given.payload) && given.payload.kind === "screenshot") {
         const store2 = host?.store ?? openStore(root);
         if (!(store2 instanceof DocStore)) return store2;
@@ -87678,6 +87786,8 @@ async function runDocAction(name, args, context) {
 }
 async function exportAction(args, context) {
   const { root, owner, host, workspace, hosted } = context;
+  const relative5 = outRefusal(args);
+  if (relative5) return relative5;
   if (args.facts === true || args.format === "article") return articleAction(args, context);
   const given = typeof args.format === "string" ? args.format === "md" ? "markdown" : args.format : "markdown";
   if (!isExportFormat(given)) return refused2(400, "bad_format", `No export as ${given}: markdown, docx, pdf, html or text.`);
@@ -87781,7 +87891,7 @@ function refusalOf2(error) {
   if (error instanceof StoreError) return refused2(404, error.code.toLowerCase(), error.message);
   throw error;
 }
-var EXPORTS_DIR, DOC_ACTIONS, isDocAction, isRecord22, refused2, answerOf;
+var EXPORTS_DIR, DOC_ACTIONS, isDocAction, isRecord22, refused2, answerOf, RELATIVE_OUT, outRefusal;
 var init_actions = __esm({
   "packages/type-server/src/docs/actions.ts"() {
     "use strict";
@@ -87817,9 +87927,9 @@ var init_actions = __esm({
       },
       {
         name: "update",
-        title: "Ops on a tab body, or a change to a drawing, a tab, a dropdown list or the doc: {call: {ref, payload}}",
+        title: "Ops on a tab body ({call: {tab?, ops, ifRev?}}), or a change to a drawing, a tab, a dropdown list or the doc: {call: {ref, payload}}",
         effect: "write",
-        schema: { type: "object", properties: { call: { type: "object", description: "{ref: {object, id}, payload: {ops, ifRev?} | \u2026}." } }, required: ["call"] }
+        schema: { type: "object", properties: { call: { type: "object", description: "{tab?, ops, ifRev?} for a tab body, or {ref: {object, id}, payload: {ops, ifRev?} | \u2026}." } }, required: ["call"] }
       },
       {
         name: "delete",
@@ -87831,7 +87941,7 @@ var init_actions = __esm({
         name: "batch",
         title: "Several members in one transaction: {call: {batch: [members]}} (tabs, drawings, dropdown lists, ops)",
         effect: "write",
-        schema: { type: "object", properties: { call: { type: "object", description: "{batch: [{verb, object | ref, payload, $lid?}, \u2026]}." } }, required: ["call"] }
+        schema: { type: "object", properties: { call: { type: ["object", "array"], description: "{batch: [{verb, object | ref, payload, $lid?}, \u2026]}, or the list of members alone." } }, required: ["call"] }
       },
       {
         name: "export",
@@ -87887,6 +87997,8 @@ var init_actions = __esm({
     isRecord22 = (value3) => typeof value3 === "object" && value3 !== null && !Array.isArray(value3);
     refused2 = (status, code, message) => ({ status, body: { ok: false, code, message } });
     answerOf = (outcome) => ({ status: outcome.status, body: outcome.body });
+    RELATIVE_OUT = "out is an absolute path: a relative one is not read against your folder. Give the whole path of the file to write.";
+    outRefusal = (args) => typeof args.out === "string" && args.out && !path23.isAbsolute(args.out) ? refused2(400, "bad_request", RELATIVE_OUT) : null;
   }
 });
 

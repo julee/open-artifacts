@@ -1166,9 +1166,9 @@ var DATA_SCHEMA = {
       description: "query: [{field, op, value}], all must hold. op: ==, !=, <, <=, >, >=, in, not-in (up to 30 values), array-contains."
     },
     order_by: { type: "object", additionalProperties: true, description: 'query: {field, dir: "asc" | "desc"}.' },
-    limit: { type: "integer", description: "list / query: how many documents (default 100, at most 1000)." },
+    limit: { type: "integer", description: "list / query: how many documents (default 100, at most 1000). 0 answers only total, how many there are: to check what you wrote without reading it back." },
     cursor: { type: "string", description: "list / query: the next_cursor of the previous page." },
-    out_file: { type: "string", description: "get / list / query: write the result to this JSON file (absolute, or relative to the workspace) and return only its path and counts." },
+    out_file: { type: "string", description: "get / list / query: write the result to this JSON file (absolute, or relative to the workspace) and return only its path and counts. batch: the row of each write goes there, and the answer has {written, ops}: how many were made and of which kind (a batch is written whole or not at all)." },
     writes: {
       type: "array",
       items: { type: "object", additionalProperties: true },
@@ -1227,7 +1227,7 @@ var DESCRIPTIONS = {
     "- delete {url}: forget an artifact; its folder stays. Only when the person asks.",
     "- help {name?}: what an action takes, or one of the topics it lists without a name."
   ].join("\n"),
-  ArtifactData: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. Replacing or deleting an existing document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
+  ArtifactData: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. The writes differ in what they need: set over an existing document and delete need if_match (the sha256 you read, or "*"), update and str_replace do not. Your writes show live on open pages.',
   ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads, each with its stable number n (#12 on its pin); a message the person drew on carries annotation: marks in the artifact's own units (space), the things they touch (targets), and picture, the path of a PNG in the artifact folder with the marks on it (on this computer, open it with your file tools). reply answers one (thread_id is after ";thread=" in the message, the thread's "#12", or, for what the person typed in the Ask pane or on the page, the ID on the message's "Request:" line), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only what was sent to you, and threads the person asked you about in this conversation (for one that was not sent to you, pass asked_in: "chat"), in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
 };
 var descriptionsFor = (builtins) => Object.fromEntries(Object.entries(DESCRIPTIONS).map(([name, text2]) => [name, offeredText(text2, builtins)]));
@@ -1502,7 +1502,7 @@ var SHORT_TEXTS = {
     }
   },
   ArtifactData: {
-    description: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one. Replacing or deleting a document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
+    description: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one. set over a document and delete need if_match; update, str_replace do not. Your writes show live on open pages.',
     arguments: {
       action: "",
       url: "open-artifacts://artifact/<id>.",
@@ -1517,9 +1517,9 @@ var SHORT_TEXTS = {
       new: "str_replace: what replaces it.",
       where: "query: [{field, op, value}], all must hold. op: ==, !=, <, <=, >, >=, in, not-in, array-contains.",
       order_by: 'query: {field, dir: "asc" | "desc"}.',
-      limit: "list, query: default 100, at most 1000.",
+      limit: "list, query: default 100, at most 1000; 0: only total.",
       cursor: "next_cursor of the previous page.",
-      out_file: "get, list, query: write the result to this JSON file; the answer has its path and counts.",
+      out_file: "get, list, query, batch: write the result to this JSON file and answer its path and counts.",
       writes: "batch: [{op, path, data | file_path, if_match?, field?, old?, new?}], at most 500."
     }
   },
@@ -1566,7 +1566,7 @@ var LEAN_TOOLS = {
     }
   },
   ArtifactData: {
-    description: 'Reads and writes the document store of an artifact whose instructions name this tool. Replacing or deleting a document needs if_match: the sha256 you read. What each action takes: {action: "help"}.',
+    description: 'Reads and writes the document store of an artifact whose instructions name this tool. set over a document and delete need if_match, the sha256 you read; update does not. What each action takes: {action: "help"}.',
     arguments: { action: "", url: "", path: "<collection>/<doc_id>, or <collection>", data: "", if_match: "", args: "What is not listed here" }
   },
   ArtifactComments: {
@@ -1593,6 +1593,18 @@ var STEP_CREATE = `**Create it:** \`Artifact {action: "publish", type_url: "open
    ${FOLDER_RULE}`;
 var STEP_CREATE_QUICKSTART = `**Create it** with the \`create\` call of this answer, with a short title in place of \`<name>\`.
    ${FOLDER_RULE}`;
+var FILL_FILES = `they say which files to write into \`root\` (with your own file tools, or, when
+   you have none, with \`Artifact {action: "publish", url, files}\`)`;
+var FILL_CHECK = ` and how to check them
+   (\`Artifact {action: "call", url, name: "check"}\`); fix what the check reports. When you can look at images,
+   \`Artifact {action: "call", url, name: "snapshot"}\` returns a screenshot's path.`;
+var STEP_FILL = `**Fill it.** The result carries the artifact's \`url\`, its \`root\` folder, its \`view_url\` and the type's
+   \`instructions\`. Follow them exactly: ${FILL_FILES}${FILL_CHECK} Never run the type's own
+   \`scripts/cli.mjs open | serve | share | wait\`: the daemon serves the page. For pictures, speech, transcripts,
+   music, sound effects and video the instructions start with what makes each now and how to call it (\`media\` with
+   \`kind\` needs \`modify\`, even for transcription; a video answers as a task). A file you made with a tool of your own
+   goes in with \`upload\`: add \`provenance: {kind, app: true, request?: {prompt?, text?}}\` for a tool your app has
+   built in, or \`{kind, source, model?, request?}\` for another, never a key.`;
 var WHEN_WRITTEN = `once the content is written — or right after the first playable batch when the type's
    instructions ask to show progress live (never while it is empty) —`;
 var STEP_SHOW_HOST = `**Show it.** Your app shows the page by itself: with \`open: "after_first_write"\` (the default) it opens once you
@@ -2992,7 +3004,7 @@ function pluginOff(env = process.env) {
 // packages/daemon/package.json
 var package_default = {
   name: "@openartifactsai/daemon",
-  version: "0.43.400",
+  version: "0.43.500",
   private: true,
   type: "module",
   description: "The Open Artifacts daemon (`open-artifacts`): type registry, artifact library, type servers, agent tools, wake routing, the Harness API, MCP and the Shell.",
@@ -3006,14 +3018,14 @@ var package_default = {
     "./light-launcher": "./src/light-launcher.ts"
   },
   dependencies: {
-    "@openartifactsai/design-system-core": "0.43.400",
-    "@openartifactsai/harness-kit": "0.43.400",
-    "@openartifactsai/library-page": "0.43.400",
-    "@openartifactsai/model-gateway": "0.43.400",
-    "@openartifactsai/motion-core": "0.43.400",
-    "@openartifactsai/protocol": "0.43.400",
-    "@openartifactsai/server-sdk": "0.43.400",
-    "@openartifactsai/whiteboard-core": "0.43.400"
+    "@openartifactsai/design-system-core": "0.43.500",
+    "@openartifactsai/harness-kit": "0.43.500",
+    "@openartifactsai/library-page": "0.43.500",
+    "@openartifactsai/model-gateway": "0.43.500",
+    "@openartifactsai/motion-core": "0.43.500",
+    "@openartifactsai/protocol": "0.43.500",
+    "@openartifactsai/server-sdk": "0.43.500",
+    "@openartifactsai/whiteboard-core": "0.43.500"
   },
   license: "Apache-2.0"
 };
@@ -3257,10 +3269,10 @@ function safeTarPath(raw) {
   if (parts.includes("..")) throw new OpenArtifactsError("bad_archive", `The package has a path that leaves its folder: ${JSON.stringify(raw)}.`);
   return parts;
 }
-function readTarball(gz) {
+function readTarball(gz, limit = MAX_UNPACKED) {
   let tar;
   try {
-    tar = gunzipSync(gz, { maxOutputLength: MAX_UNPACKED });
+    tar = gunzipSync(gz, { maxOutputLength: limit });
   } catch (error) {
     throw new OpenArtifactsError("bad_archive", `The package is not a gzip tarball, or unpacks to too much: ${error?.message ?? error}`);
   }
@@ -3366,21 +3378,34 @@ async function installVersion(manifest, registry, options) {
   const staging = stagingFolder(options.home, version);
   try {
     writeEntries(entries, staging);
-    const pkg = readJsonFile2(join5(staging, "package.json"), null);
-    if (pkg?.name !== RUNTIME_PACKAGE || pkg.version !== version) {
-      throw new OpenArtifactsError("bad_archive", `The tarball is not ${RUNTIME_PACKAGE}@${version} (its package.json says ${String(pkg?.name)}@${String(pkg?.version)}).`);
-    }
-    if (!existsSync4(join5(staging, RUNTIME_ENTRY))) throw new OpenArtifactsError("bad_archive", `The tarball has no ${RUNTIME_ENTRY.split(sep3).join("/")}.`);
-    const record = { version, integrity: String(manifest.dist.integrity), tarball, registry, installedAt: (/* @__PURE__ */ new Date()).toISOString(), attestation: attestationOf(manifest) };
-    writeFileSync(join5(staging, ".install.json"), `${JSON.stringify(record, null, 2)}
-`);
-    const dir = publishFolder(options.home, staging, version);
-    options.log?.(`installed ${RUNTIME_PACKAGE}@${version} in ${dir} (sha512 verified; attestation ${record.attestation.present ? "present, not verified" : "absent"})`);
-    return dir;
+    return finishInstall(staging, manifest, registry, options);
   } catch (error) {
     rmSync3(staging, { recursive: true, force: true });
     throw error;
   }
+}
+function finishInstall(staging, manifest, registry, options, delta) {
+  const version = manifest.version;
+  const pkg = readJsonFile2(join5(staging, "package.json"), null);
+  if (pkg?.name !== RUNTIME_PACKAGE || pkg.version !== version) {
+    throw new OpenArtifactsError("bad_archive", `The tarball is not ${RUNTIME_PACKAGE}@${version} (its package.json says ${String(pkg?.name)}@${String(pkg?.version)}).`);
+  }
+  if (!existsSync4(join5(staging, RUNTIME_ENTRY))) throw new OpenArtifactsError("bad_archive", `The tarball has no ${RUNTIME_ENTRY.split(sep3).join("/")}.`);
+  const record = {
+    version,
+    integrity: String(manifest.dist.integrity),
+    tarball: String(manifest.dist.tarball),
+    registry,
+    installedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    attestation: attestationOf(manifest),
+    ...delta ? { delta } : {}
+  };
+  writeFileSync(join5(staging, ".install.json"), `${JSON.stringify(record, null, 2)}
+`);
+  const dir = publishFolder(options.home, staging, version);
+  const how = delta ? `made from ${delta.from} here and a delta of ${delta.bytes} bytes; content verified` : "sha512 verified";
+  options.log?.(`installed ${RUNTIME_PACKAGE}@${version} in ${dir} (${how}; attestation ${record.attestation.present ? "present, not verified" : "absent"})`);
+  return dir;
 }
 
 // packages/daemon/src/light-launcher.ts
